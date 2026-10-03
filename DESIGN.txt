@@ -1,0 +1,360 @@
+                         esh - design notes
+                         ------------------
+
+This document records the principles, trade-offs and internal mechanisms
+of esh, so that it can be extended later without having to rediscover
+them. README describes the language for users, PORTING.txt the port
+interface and how to add commands. This file explains *why* things are
+the way they are.
+
+
+1. Goals and constraints
+------------------------
+
+  - Interactive console for small systems (ESP8266 first, ESP32, x86
+    boards, any Unix) in the spirit of BASIC or NodeMCU: connect over a
+    serial line or TCP, inspect and change variables, call functions,
+    edit and run scripts stored on the device, run device-specific
+    commands, without reflashing.
+  - Language close to the Bourne shell so that it needs no learning,
+    plus bash-like integer arithmetic and conveniences for line/field
+    oriented files.
+  - Footprint of an ESP8266: 20-40 kB of free RAM, a few kB of task
+    stack, ~50-60 kB of flash for the shell. Everything is bounded and
+    configurable (include/sh_config.h).
+  - Portable C99 with a thin port layer (include/sh_port.h). The core
+    only uses a few string functions, strtol/atoi and an allocator; it
+    has its own printf-like formatter.
+  - Several sessions may run in parallel (UART + telnet): there is no
+    global mutable state in the core except the registered command
+    tables. Everything lives in struct sh_ctx.
+
+
+2. Source layout
+----------------
+
+  include/sh.h         public API (contexts, commands, I/O, variables)
+  include/sh_port.h    what a port must provide (time, flat FS, sockets,
+                       console streams)
+  include/sh_config.h  limits and feature switches
+  src/sh_priv.h        internal structures, shared by the core modules
+  src/lex.c            tokenizer working on the source text
+  src/exec.c           parser + executor (the heart, see section 3)
+  src/expand.c         word expansion
+  src/expr.c           integer expressions
+  src/vars.c           variables, local frames, functions
+  src/io.c             I/O objects, descriptors, console, printf helpers
+  src/format.c         sh_snprintf()/sh_vsnprintf()
+  src/lineedit.c       line editor, history, completion
+  src/shell.c          contexts, command registry, REPL, sh_run/sh_source
+  src/util.c           string buffers, glob matching, misc helpers
+  src/cmd_*.c          builtins: core, files, edit, net
+  port/unix/           Unix port: compat.h (libc/nolibc), port_unix.c
+                       (fs, sockets, console streams), cmds_unix.c
+                       (mem/peek/poke/msr, external programs), main.c
+  tests/               test suite (section 12)
+
+
+3. Execution model: no syntax tree
+----------------------------------
+
+This is the central design choice. Scripts are executed directly from
+their text by a recursive-descent parser. Every parse function takes an
+"ex" flag: when set it executes what it parses, otherwise it only skips
+over it (still checking the syntax). RUN(c, ex) also turns execution off
+once an error or a pending break/continue/return/exit is set, so that
+the rest of a construct is simply skipped by parsing it.
+
+  - No AST means no memory proportional to the script size besides the
+    text itself, and no separate compiler. The price is that loops
+    re-tokenize their body at each iteration: the source pointer is
+    saved at the loop start (struct sh_src is copied) and restored for
+    each iteration. This is fast enough on small targets for console
+    use.
+  - Functions keep a copy of their text (from "{" to "}" or the end of
+    whatever compound command forms the body) and run it with
+    exec_text(). Functions are reference-counted so that redefining a
+    function while it runs is safe.
+  - Words are returned by the lexer as raw spans (quotes included) and
+    only expanded when the command really runs, so skipping never
+    expands nor runs $(..).
+  - A simple command is expanded while it is parsed (words, assignments,
+    redirection targets), then run once its end is known.
+  - Redirections and pipes of a *compound* command ("while ...; done
+    <file", "{ ...; } | cmd") are only known after its end. The body is
+    first skipped to find them, the redirections are applied, then the
+    source is rewound and the body executed (parse_compound()). The
+    here-doc state (below) is saved and restored around this. This
+    double parse is the main cost of the approach; it only affects
+    compound commands that are executed.
+  - Here-documents: when "<<EOF" is parsed, heredoc_locate() searches
+    the body after the end of the current line (or after the previous
+    here-doc of the same line), and records in the source state where
+    the body ends (hd_end) and where the operator was (hd_op). The lexer
+    jumps over the body when it reaches the newline following hd_op.
+    Bodies before hd_op (when a compound body is re-executed) are not
+    affected.
+  - Before running anything, a whole script (file, -c string, REPL
+    input, edit buffer) is parsed once with ex=0 by sh_check(): syntax
+    errors are reported before anything runs, and the REPL uses the
+    same pass to detect incomplete input (SH_EINCOMPLETE), in which
+    case it reads more lines with the PS2 prompt. Unterminated quotes,
+    missing fi/done/esac, here-docs without delimiter and trailing
+    backslashes or operators are all detected this way.
+
+Errors and control flow are two separate states in the context:
+
+  - c->err (SH_ESYNTAX, SH_EINCOMPLETE, SH_EINTR, SH_EFATAL): unwinds
+    everything up to the top level, where sh_finish() reports and resets
+    it. Fatal errors are bad ${..}, arithmetic errors in $((..)),
+    runaway recursion; at the prompt they only abort the current line.
+  - c->flow (FL_BREAK/CONTINUE with a count, FL_RETURN, FL_EXIT): turns
+    execution off until the construct that consumes it (loop_flow() for
+    loops, call_func() for return, the top level for exit). $(..) and
+    function calls clear break/continue/return so that they do not leak.
+
+
+4. Lexer
+--------
+
+  - Tokens: words, newlines, ; ;; & && | || ( ) and redirections with
+    their optional descriptor ("2>", "{var}>"). Keywords (if, then, do,
+    {, }...) are ordinary words recognized by the parser only where a
+    command starts, as in the Bourne shell.
+  - "#" starts a comment at the beginning of a word. (An earlier version
+    used "#3" for file handles, which required a special case here; it
+    was replaced by Bourne-style descriptors, see section 7.)
+  - The scanners for quotes, ${..}, $(..) and $((..)) are mutually
+    recursive; their depth is bounded by SH_MAX_NEST so that hostile
+    input cannot exhaust a small stack. Backquotes are not supported.
+
+
+5. Expansion and simplifications
+--------------------------------
+
+expand() works in four modes: X_FIELDS (command words: quote removal and
+field splitting), X_STR (assignments, redirection targets: one string),
+X_PAT (case patterns and ${x#pat}: quoted glob characters are escaped),
+X_HD (here-docs and arithmetic: only $ and \ are special).
+
+Deliberate simplifications, to keep the code small:
+
+  - No pathname globbing (there are no directories anyway). Hence "*" is
+    safe in arithmetic, e.g. "x := a * 2".
+  - All IFS characters behave like white space (no empty fields between
+    two non-blank separators). "read -F sep" covers field splitting with
+    empty fields for structured files.
+  - No subshells: "( )", $(..) and pipeline stages run in the current
+    context. Variables set in "cmd | while read l; do n+=1; done" are
+    kept, which is convenient on a device. Only break/continue/return/
+    exit are confined to $(..).
+  - Pipelines run their stages sequentially: each stage's output is
+    collected in a memory buffer (bounded by SH_CAPTURE_MAX) which
+    becomes the next stage's input. There is no concurrency at all, so
+    no scheduler is needed.
+  - No eval, no background jobs, no arrays, no export/environment, no
+    traps.
+  - Prefix assignments ("x=1 cmd") are permanent, not limited to cmd.
+
+
+6. Integers
+-----------
+
+Integers are C longs (the platform word). expr.c is a precedence-
+climbing evaluator with all C operators, assignments and ++/--, bare
+variable names and 0x/0b/0/'c' literals. Every recursion goes through
+ev_unary(), which bounds the depth.
+
+Arithmetic commands are recognized from the raw text before word
+splitting (arith_assign_at()): "name := ...", "name op= ..." (spaces
+allowed), and "name++"/"name--" only when nothing follows (so that
+"c++ file.c" stays a command). The expression is the raw text up to
+";", newline, "#", "&&" or "||" at parenthesis depth 0; the latter two
+end it so that "test x && n+=1 || n:=0" works. "(( expr ))" is a command
+whose status is the C truth value. $vars and $(..) in expressions are
+expanded first (X_HD), then the text is evaluated.
+
+
+7. I/O objects, descriptors and redirections
+--------------------------------------------
+
+Everything a command reads or writes is a struct sh_io (getch/write/
+seek/close operations): the console, files, memory buffers, sockets, the
+null device. The context has a descriptor table c->fd[0..SH_MAX_FD-1].
+Commands only use their stdin/stdout/stderr (sh_getc(c, 0, ...),
+sh_write(c, 1, ...)); everything else is done by redirections, exactly
+like in the Bourne shell. This principle replaced the initial "#3"
+handles which every command had to accept as an argument.
+
+  - I/O objects are reference-counted: sh_io_init() gives the creator
+    one reference, each descriptor holds one. "exec 4>&3; exec 3>&-"
+    leaves fd 4 working. close() is called on the last unref. Static
+    objects (console, null device) have no close() and are immortal.
+  - Temporary redirections save the previous object of the descriptor
+    in a struct rsave and restore it afterwards (redir_undo()). The
+    rsave owns the saved reference, so a command which permanently
+    changes the same descriptor (with exec) cannot free it.
+  - "exec" with only redirections makes them permanent (handled in
+    parse_simple(), the "exec" builtin only reports other uses).
+  - "{var}<file" allocates the first free descriptor >= 3 and stores its
+    number in $var; "{var}<&-" closes the descriptor stored in $var.
+  - Extensions to the Bourne syntax: ">@var"/">>@var" capture output in
+    a variable (trailing newlines removed), "<@var" reads a variable.
+    "/dev/null" and "/dev/tcp/host/port" are recognized by name.
+  - $(..) installs a capture buffer on fd 1 with its own reference, so
+    "exec 4>&1" inside it is safe; bufio_take() copies the data if the
+    buffer is still referenced.
+  - Files go through the port's flat file system (port_fs_*), with a
+    small read buffer in the core.
+
+Console specifics:
+
+  - The console stream is in raw mode for the line editor. Commands
+    reading the interactive console are served like on a cooked
+    terminal (con_getc()): a whole line is typed with the line editor,
+    ^D on an empty line is EOF, ^C interrupts; with a timeout, only the
+    first key is waited for. "inkey" reads raw keys. Unread input is
+    dropped at the end of the command line.
+  - ^C while commands run: sh_break() polls the console at most every
+    50 ms without blocking. Other keys typed meanwhile are kept in a
+    small type-ahead buffer. Loops, sleep, network waits and long
+    commands call sh_break(). Ports also get port_yield() there (feed
+    watchdogs).
+  - SH_STREAM_CRLF translates "\n" for serial/telnet consoles; the Unix
+    terminal keeps OPOST for that.
+
+
+8. Memory and stack
+-------------------
+
+  - Heap: variables (name + value per node), function texts, the text
+    being executed, captured output (bounded), redirection lists (only
+    allocated when a command has redirections). Lists are linear: the
+    expected number of variables/functions/commands is small.
+  - Stack: the recursive parser is the main consumer. Measured on
+    x86_64, one level of "function call + $(..)" costs about 4 kB
+    (estimated 2-3 kB on 32-bit), each exec_text() nesting about half.
+    Large per-command arrays were moved to the heap and the biggest
+    parse functions are SH_NOINLINE so that their frames do not add up.
+    SH_MAX_DEPTH (calls, $(..), source) and SH_MAX_NEST (compound
+    commands, expansions, expressions, quote scanning) are what really
+    protects the stack: lower them on small targets (PORTING.txt).
+  - Glob matching (pmatch()) is iterative and only backtracks on the
+    last '*', so it is linear and uses no stack.
+  - Code size: about 61 kB of x86 32-bit -Os text for the full core
+    ("make size"); tcp/udp and edit can each be disabled (~3.5 kB).
+
+
+9. Formatting
+-------------
+
+format.c implements %[-+ 0#][width|*][.prec|.*][h|l|ll|z|j] with
+d i u x X o c s p %, validated against glibc on ~40000 combinations. It
+exists because small libcs have reduced printf implementations (nolibc
+has no flags/precision/'*') or heavy ones. nolibc's snprintf was
+considered but is only ~250 bytes smaller and lacks what is needed. The
+printf builtin copies each conversion specification as is and lets
+sh_snprintf() do the work (see sb_printf()).
+
+
+10. Ports
+---------
+
+A port provides time, a flat file system, optionally sockets (SH_NET),
+and console streams (struct sh_stream: getch with timeout/poll, write,
+optional mode() for raw/cooked switching and ctl() for stty). It creates
+one context per console with sh_new() and calls sh_repl().
+
+Unix port specifics:
+
+  - compat.h is the only place touching the system headers. With glibc
+    it just includes them; with nolibc (make nolibc) it implements the
+    missing pieces with raw syscalls: BSD sockets, termios through
+    ioctls, rename, statfs, rt_sigaction (only SIG_IGN/SIG_DFL are used
+    so no signal restorer is needed), process_vm_readv/writev, and
+    directory iteration with getdents64 (nolibc's readdir_r() truncates
+    64-bit directory offsets and stops after the first entry on ext4).
+    Without DNS in nolibc, only numeric IPv4 addresses and "localhost"
+    are accepted.
+  - Files are plain descriptors (no stdio FILE).
+  - Names which are neither functions nor builtins run external
+    programs (unix_exec(), registered with sh_set_notfound()). The
+    child inherits the terminal when stdin/stdout/stderr are the real
+    console; otherwise its stdin is a memfd filled with the shell's
+    stdin and its stdout/stderr go through pipes to the shell's fd 1/2,
+    so redirections, pipes, $(..) and >@var work with them.
+  - mem/peek/poke turn bad addresses into errors: with glibc through
+    SIGSEGV/SIGBUS + siglongjmp with exact access widths, with nolibc
+    (no setjmp) through process_vm_readv() on the own pid (width not
+    guaranteed; peek/poke/msr are not built there).
+  - "esh -l port" serves telnet clients: the stream negotiates character
+    mode (WILL ECHO, WILL SGA), strips telnet commands and uses CRLF.
+
+Embedded targets: use an RTOS SDK (ESP8266_RTOS_SDK, ESP-IDF), since the
+shell blocks while waiting for input; the NONOS SDK is not suitable.
+
+
+11. Commands
+------------
+
+  - A command is int fn(struct sh_ctx *, argc, argv) returning the exit
+    status, registered in a table with SH_CMD_TABLE() and sh_register().
+    sh_subcmd() dispatches "cmd sub args". The help string is the usage
+    line shown by "help cmd" and on errors (sh_usage()).
+  - Conventions: read stdin and write stdout (never take a descriptor
+    argument, redirections are there for that); errors go to stderr
+    with a message, a failure must never be silent; long operations
+    call sh_break(); numeric arguments use sh_arg_int() which also
+    accepts expressions ("mem read base+4"); results meant to be
+    captured are printed alone (n=$(size f)), or stored in variables.
+  - Lookup order: functions, builtins, then the port's notfound hook.
+  - The "edit" command is a small BASIC-like line editor (numbered
+    lines, "10 text" replaces line 10, "10" edits it in place).
+
+
+12. Testing
+-----------
+
+  - make test: tests/*.esh run as scripts (with args "a1" "b 2") and
+    tests/*.in typed into the REPL on stdin, each in a scratch directory
+    (-d), output compared with *.out (UPDATE=1 regenerates them; always
+    review the diff). tests/pty_edit.py drives a pseudo-terminal for the
+    line editor, ^C/^D handling, console input of commands and stty.
+    make test-nolibc runs the same against esh-nolibc (ESH=... selects
+    the binary).
+  - Tests must not depend on external programs except the python3 UDP
+    peer in net.esh and sh -c to start it.
+  - Robustness checks used during development (not automated): the
+    suite under -fsanitize=address,undefined with leak detection, and a
+    random token-soup fuzzer feeding thousands of programs to esh -c
+    (crashes or sanitizer reports only, infinite loops are legitimate).
+    Worth re-running after parser or I/O changes.
+
+
+13. Development conventions
+---------------------------
+
+  - Commits follow the HAProxy style: one commit per feature, each one
+    building and passing the tests on its own, subject
+    "TAG: subsystem: summary" (MAJOR/MEDIUM/MINOR/BUG/CLEANUP/BUILD/DOC/
+    REGTESTS...), explanatory body, no Co-Authored-By trailer. Revert and
+    redo rather than amending published history.
+  - Code style: Linux kernel style (tabs, K&R braces), comments where
+    the code is not obvious, no dead runtime checks for impossible
+    conditions (explain them in a comment instead).
+
+
+14. Known limitations and ideas
+-------------------------------
+
+  - Only one console reads at a time in a context; there is no job
+    control, so a command waiting on a socket blocks the console (^C
+    still works).
+  - SH_MAX_FD is limited to 10 because redirections only parse a single
+    digit.
+  - No backquotes, no "local -", no "set -e", no traps.
+  - Possible extensions: an ESP8266/ESP32 port (UART + telnet tasks,
+    SPIFFS/LittleFS, wifi/gpio commands), a stack guard asking the port
+    for the remaining stack, "read -u fd" style shortcuts if
+    redirections prove too verbose, compiled caching of loop bodies if
+    speed ever matters.
