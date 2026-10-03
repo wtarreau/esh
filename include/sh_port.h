@@ -1,0 +1,73 @@
+/*
+ * esh - the interface a port must provide. Nothing else from the platform
+ * is used by the core besides a few libc string functions, snprintf and
+ * the allocator configured in sh_config.h.
+ */
+#ifndef SH_PORT_H
+#define SH_PORT_H
+
+#include "sh_config.h"
+
+#define SH_EOF      (-1)
+#define SH_TIMEOUT  (-2)
+
+#define SH_SEEK_SET 0
+#define SH_SEEK_CUR 1
+#define SH_SEEK_END 2
+
+/* stream flags */
+#define SH_STREAM_TTY   1   /* interactive: line editing, prompts, ^C polling */
+#define SH_STREAM_CRLF  2   /* translate "\n" to "\r\n" on output */
+
+/*
+ * A console stream (UART, telnet socket, stdin/stdout...). One shell
+ * context runs on one stream, several contexts may run in parallel.
+ */
+struct sh_stream {
+	/* returns a byte, SH_EOF or SH_TIMEOUT. timeout_ms < 0 waits forever,
+	 * 0 only polls.
+	 */
+	int  (*getc)(struct sh_stream *s, int timeout_ms);
+	int  (*write)(struct sh_stream *s, const void *buf, int len);
+	/* optional (may be NULL): raw=1 for the shell, raw=0 when handing the
+	 * terminal to an external program.
+	 */
+	void (*mode)(struct sh_stream *s, int raw);
+	int flags;
+	void *priv;
+};
+
+/* time */
+unsigned long port_ms(void);              /* monotonic milliseconds */
+void port_sleep_ms(unsigned long ms);
+void port_yield(void);                    /* feed watchdogs, let other tasks run */
+
+/* flat file system: names only, no directories nor devices */
+void *port_fs_open(const char *name, const char *mode);  /* "r", "w", "a", "r+", "w+" */
+int   port_fs_read(void *f, void *buf, int len);         /* bytes read, 0 at EOF, <0 error */
+int   port_fs_write(void *f, const void *buf, int len);
+long  port_fs_seek(void *f, long off, int whence);       /* new position or <0 */
+void  port_fs_close(void *f);
+int   port_fs_remove(const char *name);                  /* 0 on success */
+int   port_fs_rename(const char *from, const char *to);
+/* calls cb() for each file; stops if cb() returns non-zero */
+int   port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg);
+int   port_fs_info(long *total, long *used);             /* <0 if unsupported */
+
+#if SH_NET
+/* sockets are small non-negative integers chosen by the port */
+int  port_tcp_connect(const char *host, int port);
+int  port_tcp_listen(int port);
+/* returns a new socket, SH_TIMEOUT or <0. peer receives "addr:port" */
+int  port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen);
+int  port_udp_open(int port);                           /* port 0: any */
+int  port_sock_send(int s, const void *buf, int len);
+/* returns bytes, 0 when closed, SH_TIMEOUT, or <0 */
+int  port_sock_recv(int s, void *buf, int len, int timeout_ms);
+int  port_udp_sendto(int s, const char *host, int port, const void *buf, int len);
+int  port_udp_recvfrom(int s, void *buf, int len, int timeout_ms,
+                       char *from, int fromlen, int *fport);
+void port_sock_close(int s);
+#endif
+
+#endif

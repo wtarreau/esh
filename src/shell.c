@@ -1,0 +1,289 @@
+/*
+ * esh - contexts, command registry, REPL and script entry points.
+ */
+#include "sh_priv.h"
+
+struct sh_cmd_table *sh_tables;
+
+void sh_register(struct sh_cmd_table *t)
+{
+	struct sh_cmd_table *p;
+
+	for (p = sh_tables; p; p = p->next)
+		if (p == t)
+			return;
+	t->next = sh_tables;
+	sh_tables = t;
+}
+
+const struct sh_cmd *sh_find_cmd(const char *name)
+{
+	struct sh_cmd_table *t;
+	int i;
+
+	for (t = sh_tables; t; t = t->next)
+		for (i = 0; i < t->count; i++)
+			if (!strcmp(t->cmds[i].name, name))
+				return &t->cmds[i];
+	return NULL;
+}
+
+int sh_usage(struct sh_ctx *c, const char *name)
+{
+	const struct sh_cmd *cmd = sh_find_cmd(name);
+
+	sh_eprintf(c, "usage: %s\n", cmd && cmd->help ? cmd->help : name);
+	return 2;
+}
+
+int sh_subcmd(struct sh_ctx *c, int argc, char **argv, const struct sh_cmd *tbl, int n)
+{
+	const struct sh_cmd *cmd;
+	int i;
+
+	if (argc > 1) {
+		for (i = 0; i < n; i++)
+			if (!strcmp(tbl[i].name, argv[1]))
+				return tbl[i].fn(c, argc - 1, argv + 1);
+		sh_eprintf(c, "%s: unknown sub-command '%s'\n", argv[0], argv[1]);
+	}
+	cmd = sh_find_cmd(argv[0]);
+	if (cmd && cmd->help)
+		sh_eprintf(c, "usage: %s\n", cmd->help);
+	for (i = 0; i < n; i++)
+		sh_eprintf(c, "  %s %s\n", argv[0], tbl[i].help ? tbl[i].help : tbl[i].name);
+	return 2;
+}
+
+static void core_init(void)
+{
+	static int done;
+
+	if (done)
+		return;
+	done = 1;
+	sh_register(&sh_core_cmds);
+}
+
+struct sh_ctx *sh_new(struct sh_stream *con)
+{
+	struct sh_ctx *c;
+
+	core_init();
+	c = sh_malloc(sizeof(*c));
+	if (!c)
+		return NULL;
+	memset(c, 0, sizeof(*c));
+	c->con = con;
+	sh_io_init(&c->conio.io, &sh_conio_ops);
+	c->conio.c = c;
+	c->fd[0] = c->fd[1] = c->fd[2] = &c->conio.io;
+	c->frame = &c->root;
+	c->rnd = port_ms() * 2654435761UL + 1;
+	c->last_poll = port_ms();
+	sh_setvar(c, "IFS", " \t\n");
+	sh_setvar(c, "PS1", "$ ");
+	sh_setvar(c, "PS2", "> ");
+	return c;
+}
+
+void sh_destroy(struct sh_ctx *c)
+{
+	int i;
+
+	if (!c)
+		return;
+	for (i = 3; i < SH_MAX_FD; i++)
+		sh_handle_close(c, i);
+	vars_free(c);
+	sh_free(c->root.owned);
+	sh_free(c->arg0);
+	sh_free(c);
+}
+
+void sh_set_args(struct sh_ctx *c, const char *arg0, int argc, char **argv)
+{
+	char **v, *p;
+	int i, size;
+
+	if (arg0) {
+		sh_free(c->arg0);
+		c->arg0 = sh_strdup(arg0);
+	}
+	/* one block: pointer array followed by the strings */
+	size = (argc + 1) * sizeof(char *);
+	for (i = 0; i < argc; i++)
+		size += strlen(argv[i]) + 1;
+	v = sh_malloc(size);
+	if (!v)
+		return;
+	p = (char *)(v + argc + 1);
+	for (i = 0; i < argc; i++) {
+		v[i] = p;
+		strcpy(p, argv[i]);
+		p += strlen(p) + 1;
+	}
+	v[argc] = NULL;
+	sh_free(c->frame->owned);
+	c->frame->owned = v;
+	c->argc = argc;
+	c->argv = v;
+}
+
+void sh_set_notfound(struct sh_ctx *c, sh_cmd_fn fn) { c->notfound = fn; }
+void sh_set_user(struct sh_ctx *c, void *user) { c->user = user; }
+void *sh_user(struct sh_ctx *c) { return c->user; }
+struct sh_stream *sh_console(struct sh_ctx *c) { return c->con; }
+int sh_exited(struct sh_ctx *c) { return c->flow == FL_EXIT; }
+int sh_status(struct sh_ctx *c) { return c->status; }
+
+/* polls the console for ^C at most every 50ms; other keys are kept */
+int sh_break(struct sh_ctx *c)
+{
+	unsigned long now;
+	int ch;
+
+	if (c->brk)
+		return 1;
+	now = port_ms();
+	if (now - c->last_poll < 50)
+		return 0;
+	c->last_poll = now;
+	port_yield();
+	if (!(c->con->flags & SH_STREAM_TTY))
+		return 0;
+	while (c->ta_len < (int)sizeof(c->ta)) {
+		ch = c->con->getc(c->con, 0);
+		if (ch < 0)
+			break;
+		if (ch == 3) {
+			c->brk = 1;
+			c->ta_len = 0;
+			return 1;
+		}
+		c->ta[c->ta_len++] = ch;
+	}
+	return 0;
+}
+
+/* resets the error state after a top-level execution, returns the status */
+int sh_finish(struct sh_ctx *c)
+{
+	if (c->err == SH_EINTR || c->brk) {
+		sh_eprintf(c, "^C\n");
+		c->status = 130;
+	} else if (c->err == SH_EINCOMPLETE) {
+		sh_eprintf(c, "syntax error: unexpected end of file\n");
+		c->status = 2;
+	} else if (c->err) {
+		if (!c->status)
+			c->status = c->err == SH_ESYNTAX ? 2 : 1;
+	}
+	c->err = 0;
+	c->brk = 0;
+	c->nest = 0;
+	c->loops = 0;
+	if (c->flow != FL_EXIT)
+		c->flow = FL_NONE;
+	return c->status;
+}
+
+int sh_run(struct sh_ctx *c, const char *text, int len)
+{
+	int r = sh_check(c, text, len);
+
+	if (r) {
+		c->err = r;
+		c->status = 2;
+		return sh_finish(c);
+	}
+	exec_text(c, text, len, 1);
+	return sh_finish(c);
+}
+
+int sh_source(struct sh_ctx *c, const char *name, int argc, char **argv)
+{
+	struct sh_strbuf b = { NULL, 0, 0 };
+	struct sh_io *io = sh_file_open(name, "r");
+	int ch, sargc = c->argc, r;
+	char **sargv = c->argv;
+
+	if (!io) {
+		sh_eprintf(c, "%s: cannot open\n", name);
+		return c->status = 1;
+	}
+	while ((ch = sh_io_getc(io, -1)) >= 0) {
+		if (b.len >= SH_SCRIPT_MAX) {
+			sh_eprintf(c, "%s: file too large\n", name);
+			sh_io_close(io);
+			sb_free(&b);
+			return c->status = 1;
+		}
+		sb_addc(&b, ch);
+	}
+	sh_io_close(io);
+	if (argc > 0) {
+		c->argc = argc;
+		c->argv = argv;
+	}
+	r = sh_check(c, sb_str(&b), b.len);
+	if (r) {
+		if (r == SH_EINCOMPLETE)
+			sh_eprintf(c, "%s: unexpected end of file\n", name);
+		c->status = 2;
+	} else {
+		exec_text(c, b.s, b.len, 1);
+		if (c->flow == FL_RETURN)
+			c->flow = FL_NONE;
+	}
+	c->argc = sargc;
+	c->argv = sargv;
+	sb_free(&b);
+	return c->status;
+}
+
+int sh_repl(struct sh_ctx *c)
+{
+	struct sh_strbuf acc = { NULL, 0, 0 };
+	int tty = c->con->flags & SH_STREAM_TTY;
+	const char *ps;
+	char *line;
+	int n, r;
+
+	line = sh_malloc(SH_LINE_MAX);
+	if (!line)
+		return 1;
+	while (c->flow != FL_EXIT) {
+		ps = sh_getvar(c, acc.len ? "PS2" : "PS1");
+		n = sh_readline(c, ps ? ps : "", line, SH_LINE_MAX, NULL);
+		if (n == -2) {
+			acc.len = 0;
+			continue;
+		}
+		if (n < 0) {
+			if (acc.len) {
+				sh_eprintf(c, "syntax error: unexpected end of file\n");
+				c->status = 2;
+			}
+			break;
+		}
+		if (tty)
+			hist_add(c, line);
+		sb_add(&acc, line, n);
+		sb_addc(&acc, '\n');
+		r = sh_check(c, acc.s, acc.len);
+		if (r == SH_EINCOMPLETE && acc.len < SH_SCRIPT_MAX)
+			continue;
+		if (r == SH_EINCOMPLETE)
+			sh_eprintf(c, "input too long\n");
+		if (!r) {
+			exec_text(c, acc.s, acc.len, 1);
+			sh_finish(c);
+		} else
+			c->status = 2;
+		acc.len = 0;
+	}
+	sb_free(&acc);
+	sh_free(line);
+	return c->status;
+}

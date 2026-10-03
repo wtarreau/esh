@@ -1,0 +1,56 @@
+/*
+ * esh - build-time configuration. Every value may be overridden with -D or
+ * by a port-specific header named by SH_PORT_CONFIG.
+ */
+#ifndef SH_CONFIG_H
+#define SH_CONFIG_H
+
+#ifdef SH_PORT_CONFIG
+#include SH_PORT_CONFIG
+#endif
+
+#ifndef SH_LINE_MAX
+#define SH_LINE_MAX       256    /* longest input line accepted by the editor */
+#endif
+#ifndef SH_HIST_SIZE
+#define SH_HIST_SIZE      1024   /* bytes of history kept per session */
+#endif
+#ifndef SH_MAX_FD
+#define SH_MAX_FD         10     /* handles #0..#(SH_MAX_FD-1) */
+#endif
+#ifndef SH_MAX_DEPTH
+#define SH_MAX_DEPTH      32     /* nested function calls / $(..) / source */
+#endif
+#ifndef SH_MAX_NEST
+#define SH_MAX_NEST       64     /* nested compound commands */
+#endif
+#ifndef SH_MAX_REDIR
+#define SH_MAX_REDIR      6      /* redirections on a single command */
+#endif
+#ifndef SH_CAPTURE_MAX
+#define SH_CAPTURE_MAX    8192   /* max output kept by $(..), pipes and >@var */
+#endif
+#ifndef SH_SCRIPT_MAX
+#define SH_SCRIPT_MAX     16384  /* max script file / multi-line input size */
+#endif
+#ifndef SH_EDIT_MAX_LINES
+#define SH_EDIT_MAX_LINES 1000   /* max lines handled by the 'edit' command */
+#endif
+
+/* optional features */
+#ifndef SH_NET
+#define SH_NET            1      /* tcp/udp commands, needs port_tcp_* / port_udp_* */
+#endif
+#ifndef SH_EDIT
+#define SH_EDIT           1      /* 'edit' command */
+#endif
+
+/* memory allocator */
+#ifndef sh_malloc
+#include <stdlib.h>
+#define sh_malloc  malloc
+#define sh_realloc realloc
+#define sh_free    free
+#endif
+
+#endif

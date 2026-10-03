@@ -1,0 +1,385 @@
+/*
+ * esh - VT100 line editor with history and completion.
+ *
+ * Keys: arrows, Home/End/Del, ^A ^E ^B ^F ^D ^H ^K ^U ^W ^L ^P ^N, Tab.
+ */
+#include "sh_priv.h"
+
+/* ---- history: NUL-terminated entries packed in c->hist, oldest first ---- */
+
+const char *hist_get(struct sh_ctx *c, int idx)
+{
+	int p = c->hist_len, q;
+
+	while (p > 0) {
+		q = p - 1;
+		while (q > 0 && c->hist[q - 1])
+			q--;
+		if (!idx--)
+			return c->hist + q;
+		p = q;
+	}
+	return NULL;
+}
+
+void hist_add(struct sh_ctx *c, const char *line)
+{
+	int n = strlen(line) + 1, l;
+	const char *last = hist_get(c, 0);
+
+	if (n == 1 || n > SH_HIST_SIZE || (last && !strcmp(last, line)))
+		return;
+	while (c->hist_len + n > SH_HIST_SIZE) {
+		l = strlen(c->hist) + 1;
+		memmove(c->hist, c->hist + l, c->hist_len - l);
+		c->hist_len -= l;
+	}
+	memcpy(c->hist + c->hist_len, line, n);
+	c->hist_len += n;
+}
+
+/* ---- editor ---- */
+
+struct le {
+	struct sh_ctx *c;
+	const char *prompt;
+	char *buf;
+	int size, len, pos;
+};
+
+static void out(struct le *l, const char *s, int n)
+{
+	sh_con_write(l->c, s, n);
+}
+
+static void le_refresh(struct le *l)
+{
+	char tmp[16];
+	int n;
+
+	out(l, "\r", 1);
+	out(l, l->prompt, strlen(l->prompt));
+	out(l, l->buf, l->len);
+	out(l, "\x1b[K", 3);
+	if (l->len > l->pos) {
+		n = snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
+		out(l, tmp, n);
+	}
+}
+
+static void le_insert(struct le *l, const char *s, int n)
+{
+	if (l->len + n > l->size - 1)
+		n = l->size - 1 - l->len;
+	if (n <= 0)
+		return;
+	memmove(l->buf + l->pos + n, l->buf + l->pos, l->len - l->pos);
+	memcpy(l->buf + l->pos, s, n);
+	l->len += n;
+	l->pos += n;
+	if (l->pos == l->len)
+		out(l, s, n);
+	else
+		le_refresh(l);
+}
+
+static void le_delete(struct le *l, int from, int to)
+{
+	if (from < 0)
+		from = 0;
+	if (to > l->len)
+		to = l->len;
+	if (from >= to)
+		return;
+	memmove(l->buf + from, l->buf + to, l->len - to);
+	l->len -= to - from;
+	l->pos = from;
+	le_refresh(l);
+}
+
+static void le_set(struct le *l, const char *s)
+{
+	int n = strlen(s);
+
+	if (n > l->size - 1)
+		n = l->size - 1;
+	memcpy(l->buf, s, n);
+	l->len = l->pos = n;
+	le_refresh(l);
+}
+
+/* completion of command names (first word) or file names */
+struct cmpl {
+	struct le *l;
+	const char *w;
+	int wl, count, cl, print;
+	char common[64];
+};
+
+static void cm_add(struct cmpl *m, const char *name)
+{
+	int i;
+
+	if (strncmp(name, m->w, m->wl))
+		return;
+	if (m->print) {
+		out(m->l, name, strlen(name));
+		out(m->l, "  ", 2);
+		return;
+	}
+	if (!m->count++) {
+		m->cl = strlen(name);
+		if (m->cl > (int)sizeof(m->common) - 1)
+			m->cl = sizeof(m->common) - 1;
+		memcpy(m->common, name, m->cl);
+		return;
+	}
+	for (i = 0; i < m->cl && m->common[i] == name[i]; i++)
+		;
+	m->cl = i;
+}
+
+static int cm_file(void *arg, const char *name, long size)
+{
+	(void)size;
+	cm_add(arg, name);
+	return 0;
+}
+
+static void cm_all(struct cmpl *m, int first)
+{
+	struct sh_cmd_table *t;
+	struct sh_func *f;
+	int i;
+
+	if (!first) {
+		port_fs_list(cm_file, m);
+		return;
+	}
+	for (t = sh_tables; t; t = t->next)
+		for (i = 0; i < t->count; i++)
+			cm_add(m, t->cmds[i].name);
+	for (f = m->l->c->funcs; f; f = f->next)
+		cm_add(m, f->name);
+}
+
+static void le_complete(struct le *l)
+{
+	struct cmpl m;
+	char word[64];
+	int ws = l->pos, first = 1, i;
+
+	while (ws > 0 && !strchr(" ;|&(", l->buf[ws - 1]))
+		ws--;
+	for (i = ws - 1; i >= 0; i--) {
+		if (strchr(";|&(", l->buf[i]))
+			break;
+		if (l->buf[i] != ' ') {
+			first = 0;
+			break;
+		}
+	}
+	if (l->pos - ws >= (int)sizeof(word))
+		return;
+	memcpy(word, l->buf + ws, l->pos - ws);
+	word[l->pos - ws] = 0;
+	memset(&m, 0, sizeof(m));
+	m.l = l;
+	m.w = word;
+	m.wl = l->pos - ws;
+	cm_all(&m, first);
+	if (!m.count) {
+		out(l, "\a", 1);
+	} else if (m.count == 1) {
+		le_insert(l, m.common + m.wl, m.cl - m.wl);
+		le_insert(l, " ", 1);
+	} else if (m.cl > m.wl) {
+		le_insert(l, m.common + m.wl, m.cl - m.wl);
+	} else {
+		out(l, "\n", 1);
+		m.print = 1;
+		cm_all(&m, first);
+		out(l, "\n", 1);
+		le_refresh(l);
+	}
+}
+
+static int le_dumb(struct sh_ctx *c, char *buf, int size)
+{
+	int len = 0, ch;
+
+	for (;;) {
+		ch = sh_con_getc(c, -1);
+		if (ch == SH_TIMEOUT)
+			continue;
+		if (ch == SH_EOF) {
+			if (!len)
+				return -1;
+			break;
+		}
+		if (ch == '\n')
+			break;
+		if (ch != '\r' && len < size - 1)
+			buf[len++] = ch;
+	}
+	buf[len] = 0;
+	return len;
+}
+
+static void le_hist(struct le *l, int *hidx, char **saved, int dir)
+{
+	int ni = *hidx + dir;
+	const char *h;
+
+	if (ni < -1)
+		return;
+	if (ni == -1) {
+		h = *saved ? *saved : "";
+	} else {
+		h = hist_get(l->c, ni);
+		if (!h)
+			return;
+		if (*hidx == -1) {
+			sh_free(*saved);
+			*saved = sh_strndup(l->buf, l->len);
+		}
+	}
+	*hidx = ni;
+	le_set(l, h);
+}
+
+int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const char *init)
+{
+	struct le l;
+	char *saved = NULL, ch8;
+	int ch, n, hidx = -1, ret;
+
+	if (!(c->con->flags & SH_STREAM_TTY))
+		return le_dumb(c, buf, size);
+	l.c = c;
+	l.prompt = prompt ? prompt : "";
+	l.buf = buf;
+	l.size = size;
+	l.len = l.pos = 0;
+	if (init) {
+		le_set(&l, init);
+	} else {
+		out(&l, l.prompt, strlen(l.prompt));
+	}
+	for (;;) {
+		ch = sh_con_getc(c, -1);
+		if (ch == SH_TIMEOUT)
+			continue;
+		if (c->last_cr && (ch == '\n' || ch == 0)) {
+			c->last_cr = 0;
+			continue;
+		}
+		c->last_cr = 0;
+		switch (ch) {
+		case SH_EOF:
+			if (!l.len) {
+				ret = -1;
+				goto end;
+			}
+			/* fall through */
+		case '\r':
+			c->last_cr = ch == '\r';
+			/* fall through */
+		case '\n':
+			out(&l, "\n", 1);
+			ret = l.len;
+			goto end;
+		case 3:                         /* ^C */
+			out(&l, "^C\n", 3);
+			ret = -2;
+			goto end;
+		case 4:                         /* ^D */
+			if (!l.len) {
+				out(&l, "\n", 1);
+				ret = -1;
+				goto end;
+			}
+			le_delete(&l, l.pos, l.pos + 1);
+			break;
+		case 1: l.pos = 0; le_refresh(&l); break;
+		case 5: l.pos = l.len; le_refresh(&l); break;
+		case 2:
+			if (l.pos > 0) {
+				l.pos--;
+				out(&l, "\b", 1);
+			}
+			break;
+		case 6:
+			if (l.pos < l.len) {
+				l.pos++;
+				le_refresh(&l);
+			}
+			break;
+		case 8: case 127:
+			le_delete(&l, l.pos - 1, l.pos);
+			break;
+		case 11: l.len = l.pos; le_refresh(&l); break;
+		case 21: le_delete(&l, 0, l.pos); break;
+		case 23:
+			n = l.pos;
+			while (n > 0 && l.buf[n - 1] == ' ')
+				n--;
+			while (n > 0 && l.buf[n - 1] != ' ')
+				n--;
+			le_delete(&l, n, l.pos);
+			break;
+		case 12:
+			out(&l, "\x1b[H\x1b[2J", 7);
+			le_refresh(&l);
+			break;
+		case 16: le_hist(&l, &hidx, &saved, 1); break;
+		case 14: le_hist(&l, &hidx, &saved, -1); break;
+		case '\t': le_complete(&l); break;
+		case 27:
+			ch = sh_con_getc(c, 100);
+			if (ch != '[' && ch != 'O')
+				break;
+			n = 0;
+			while ((ch = sh_con_getc(c, 100)) == ';' || (ch >= '0' && ch <= '9'))
+				n = ch == ';' ? 0 : n * 10 + ch - '0';
+			switch (ch) {
+			case 'A': le_hist(&l, &hidx, &saved, 1); break;
+			case 'B': le_hist(&l, &hidx, &saved, -1); break;
+			case 'C':
+				if (l.pos < l.len) {
+					l.pos++;
+					le_refresh(&l);
+				}
+				break;
+			case 'D':
+				if (l.pos > 0) {
+					l.pos--;
+					out(&l, "\b", 1);
+				}
+				break;
+			case 'H': l.pos = 0; le_refresh(&l); break;
+			case 'F': l.pos = l.len; le_refresh(&l); break;
+			case '~':
+				if (n == 1 || n == 7) {
+					l.pos = 0;
+					le_refresh(&l);
+				} else if (n == 4 || n == 8) {
+					l.pos = l.len;
+					le_refresh(&l);
+				} else if (n == 3)
+					le_delete(&l, l.pos, l.pos + 1);
+				break;
+			}
+			break;
+		default:
+			if (ch >= 32 && ch < 256) {
+				ch8 = ch;
+				le_insert(&l, &ch8, 1);
+			}
+		}
+	}
+end:
+	buf[ret > 0 ? ret : 0] = 0;
+	sh_free(saved);
+	return ret;
+}
