@@ -32,7 +32,12 @@ Consoles are "struct sh_stream" objects:
     	/* SH_STREAM_TTY: line editing; SH_STREAM_CRLF: "\n" -> "\r\n" */
     	int flags;
     	void *priv;
+    	/* optional, for stty */
+    	int  (*ctl)(struct sh_stream *s, int op, long *val);
     };
+
+"ctl()" is optional: it lets "stty" read and change the line speed
+("SH_CTL_GET_SPEED", "SH_CTL_SET_SPEED").
 
 "getch()" must support "timeout_ms == 0" (poll). The shell uses it every 50
 ms while commands run, to detect "^C".

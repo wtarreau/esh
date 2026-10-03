@@ -47,9 +47,11 @@ struct le {
 	int size, len, pos;
 };
 
+/* all editing output goes through here, so that "stty -echo" hides it */
 static void out(struct le *l, const char *s, int n)
 {
-	sh_con_write(l->c, s, n);
+	if (!l->c->noecho)
+		sh_con_write(l->c, s, n);
 }
 
 static void le_refresh(struct le *l)
@@ -264,7 +266,7 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 	if (init) {
 		le_set(&l, init);
 	} else {
-		out(&l, l.prompt, strlen(l.prompt));
+		sh_con_write(c, l.prompt, strlen(l.prompt));
 	}
 	for (;;) {
 		ch = sh_con_getc(c, -1);
@@ -275,6 +277,8 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 			continue;
 		}
 		c->last_cr = 0;
+		if (ch == c->erase && ch)
+			ch = 127;
 		switch (ch) {
 		case SH_EOF:
 			if (!l.len) {
@@ -286,16 +290,16 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 			c->last_cr = ch == '\r';
 			/* fall through */
 		case '\n':
-			out(&l, "\n", 1);
+			sh_con_write(c, "\n", 1);
 			ret = l.len;
 			goto end;
 		case 3:                         /* ^C */
-			out(&l, "^C\n", 3);
+			sh_con_write(c, "^C\n", 3);
 			ret = -2;
 			goto end;
 		case 4:                         /* ^D */
 			if (!l.len) {
-				out(&l, "\n", 1);
+				sh_con_write(c, "\n", 1);
 				ret = -1;
 				goto end;
 			}

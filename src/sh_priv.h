@@ -109,6 +109,8 @@ struct sh_ctx {
 	int status, flow, flow_n, err, depth, nest, loops;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
 	char *cin;               /* line being read by a command on the console */
+	unsigned char erase;     /* extra erase key, in addition to ^H and ^? */
+	unsigned char noecho;    /* "stty -echo": the line editor echoes nothing */
 	int cin_len, cin_pos;
 	unsigned long last_poll, rnd;
 	unsigned char ta[16];    /* type-ahead collected while polling for ^C */

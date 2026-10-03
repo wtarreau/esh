@@ -109,6 +109,8 @@ static inline void dir_close(struct dir_it *it)
 #define SOCK_DGRAM    2
 #endif
 #define MSG_NOSIGNAL  0x4000
+#define TCSANOW       0
+#define TCSADRAIN     1
 #define TCSAFLUSH     2
 
 typedef unsigned int socklen_t;
@@ -180,8 +182,27 @@ static inline int tcgetattr(int fd, struct termios *t)
 
 static inline int tcsetattr(int fd, int action, const struct termios *t)
 {
-	(void)action;
-	return ioctl(fd, TCSETSF, t);
+	return ioctl(fd, action == TCSANOW ? TCSETS : action == TCSADRAIN ? TCSETSW : TCSETSF, t);
+}
+
+/* the kernel's termios keeps the speed in c_cflag (input speed = output) */
+typedef unsigned int speed_t;
+
+static inline speed_t cfgetospeed(const struct termios *t)
+{
+	return t->c_cflag & CBAUD;
+}
+
+static inline int cfsetospeed(struct termios *t, speed_t s)
+{
+	t->c_cflag = (t->c_cflag & ~(CBAUD | CIBAUD)) | (s & CBAUD);
+	return 0;
+}
+
+static inline int cfsetispeed(struct termios *t, speed_t s)
+{
+	(void)t; (void)s;
+	return 0;
 }
 
 static inline int isatty(int fd)

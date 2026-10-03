@@ -585,6 +585,66 @@ static int c_sleep(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* ---- console settings ---- */
+
+/* "^H", "^?", a single character or a number */
+static int parse_key(struct sh_ctx *c, const char *s)
+{
+	sh_int v;
+
+	if (s[0] == '^' && s[1] && !s[2])
+		return s[1] == '?' ? 127 : (s[1] & 0x1f);
+	if (s[0] && !s[1])
+		return (unsigned char)s[0];
+	if (!sh_parse_int(s, &v) && v >= 0 && v < 256)
+		return v;
+	sh_eprintf(c, "stty: bad key '%s' (use ^X, ^? or a character)\n", s);
+	return -1;
+}
+
+static int c_stty(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_stream *s = c->con;
+	long speed;
+	sh_int v;
+	int i, k;
+
+	if (argc == 1) {
+		if (s->ctl && !s->ctl(s, SH_CTL_GET_SPEED, &speed))
+			sh_printf(c, "speed %ld baud; ", speed);
+		sh_printf(c, "erase ^H ^?");
+		if (c->erase)
+			sh_printf(c, (c->erase < 32) ? " ^%c" : " %c", c->erase < 32 ? c->erase + '@' : c->erase);
+		sh_printf(c, "; %secho\n", c->noecho ? "-" : "");
+		return 0;
+	}
+	for (i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "echo") || !strcmp(argv[i], "-echo")) {
+			c->noecho = argv[i][0] == '-';
+		} else if (!strcmp(argv[i], "erase") && i + 1 < argc) {
+			if ((k = parse_key(c, argv[++i])) < 0)
+				return 2;
+			c->erase = k;
+		} else if ((!strcmp(argv[i], "speed") && i + 1 < argc) || (argv[i][0] >= '0' && argv[i][0] <= '9')) {
+			if (!strcmp(argv[i], "speed"))
+				i++;
+			if (sh_arg_int(c, argv[i], &v))
+				return 2;
+			speed = v;
+			if (!s->ctl) {
+				sh_eprintf(c, "stty: the speed of this console cannot be changed\n");
+				return 1;
+			}
+			if (s->ctl(s, SH_CTL_SET_SPEED, &speed)) {
+				sh_eprintf(c, "stty: unsupported speed %ld\n", speed);
+				return 1;
+			}
+		} else
+			return sh_usage(c, argv[0]);
+	}
+	return 0;
+}
+
 /* ---- information ---- */
 
 static int c_help(struct sh_ctx *c, int argc, char **argv)
@@ -674,6 +734,7 @@ SH_CMD_TABLE(sh_core_cmds,
 	{ "read",     c_read,    "read [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },
+	{ "stty",     c_stty,    "stty [[speed] baud] [erase ^X] [echo|-echo] - console settings" },
 	{ "help",     c_help,    "help [cmd] - list commands or show usage" },
 	{ "type",     c_type,    "type name... - tell what a name is (shows function bodies)" },
 	{ "history",  c_history, "history - show the command history" },

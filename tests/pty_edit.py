@@ -79,6 +79,13 @@ def main():
         ("read -t 3000 x; echo \"x=[$x]\"\r", "\r\n"),
         ("typed in time\r", "x=[typed in time]\r\n"),
     ]
+    # stty: speed, extra erase key, no echo for passwords
+    checks += [
+        ("stty 9600 erase ^X; s''tty\r", "speed 9600 baud; erase ^H ^? ^X; echo\r\n"),
+        ("echo abcd\x18\x18ef\r", "abef\r\n"),
+        ("stty -echo; read pw; stty echo; echo \"pw=$pw\"\r", "\r\n"),
+        ("secret\r", "\r\npw=secret\r\n"),
+    ]
     for keys, want in checks:
         t.send(keys)
         t.expect(want)

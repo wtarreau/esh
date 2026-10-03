@@ -15,6 +15,12 @@
 #define SH_SEEK_CUR 1
 #define SH_SEEK_END 2
 
+/* stream control operations, see struct sh_stream's ctl() */
+enum {
+	SH_CTL_GET_SPEED = 1,    /* *val = current speed in bauds */
+	SH_CTL_SET_SPEED,        /* sets speed *val */
+};
+
 /* stream flags */
 #define SH_STREAM_TTY   1   /* interactive: line editing, prompts, ^C polling */
 #define SH_STREAM_CRLF  2   /* translate "\n" to "\r\n" on output */
@@ -35,6 +41,10 @@ struct sh_stream {
 	void (*mode)(struct sh_stream *s, int raw);
 	int flags;
 	void *priv;
+	/* optional (may be NULL): SH_CTL_* operations for "stty". Returns 0 on
+	 * success, <0 if unsupported or invalid.
+	 */
+	int  (*ctl)(struct sh_stream *s, int op, long *val);
 };
 
 /* time */
