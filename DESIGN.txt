@@ -28,11 +28,11 @@ the way they are.
   - All the state lives in struct sh_ctx (except the registered command
     tables), which allows several sessions (UART + telnet) but is not a
     requirement: sharing one shell between consoles is fine too. It was
-    kept because it is cheap: removing it would only drop a parameter
-    from ~170 functions without simplifying any logic, and on register-
-    based CPUs (Xtensa, ARM) "c->field" is a single load relative to a
-    register, while globals usually need an extra literal-pool load (to
-    be verified with the ESP toolchain).
+    kept because it is cheap. Removing it would only drop a parameter
+    from ~170 functions without simplifying any logic, and a global
+    context was measured to save only 1-2% of code (lx106: 748 bytes,
+    Cortex-M3: 720, rv32imc: 417) and a few bytes of stack per parser
+    level, the RAM being the same.
 
 
 2. Source layout
@@ -236,9 +236,11 @@ Console specifics:
     being executed, captured output (bounded), redirection lists (only
     allocated when a command has redirections). Lists are linear: the
     expected number of variables/functions/commands is small.
-  - Stack: the recursive parser is the main consumer. Measured on
-    x86_64, one level of "function call + $(..)" costs about 4 kB
-    (estimated 2-3 kB on 32-bit), each exec_text() nesting about half.
+  - Stack: the recursive parser is the main consumer. One pass through
+    its chain (list, pipeline, command, compound, expansion, $(..),
+    exec_text) uses about 1.1 kB on lx106, Cortex-M3 and rv32imc; a
+    level of "function call + $(..)" goes through it twice, so about
+    2.2 kB (4 kB on x86_64).
     Large per-command arrays were moved to the heap and the biggest
     parse functions are SH_NOINLINE so that their frames do not add up.
     SH_MAX_DEPTH (calls, $(..), source) and SH_MAX_NEST (compound
@@ -246,8 +248,10 @@ Console specifics:
     protects the stack: lower them on small targets (PORTING.txt).
   - Glob matching (pmatch()) is iterative and only backtracks on the
     last '*', so it is linear and uses no stack.
-  - Code size: about 61 kB of x86 32-bit -Os text for the full core
-    ("make size"); tcp/udp and edit can each be disabled (~3.5 kB).
+  - Code size of the full core at -Os (measured with the bare
+    cross-compilers, without libc): ESP8266 lx106 48.6 kB, rv32imc
+    46.3 kB, Cortex-M3 35.3 kB, x86 32-bit 65.4 kB ("make size").
+    tcp/udp and edit can each be disabled (~3.5 kB).
 
 
 9. Formatting

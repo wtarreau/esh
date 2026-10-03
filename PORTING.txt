@@ -104,14 +104,15 @@ Set these with "-D..." or in a header named by
   "sh_malloc" & co     libc                         allocator
 
 Stack: scripts are executed by a recursive parser. Each level of function
-call or "$(..)" uses about 1-1.5 KB of stack on a 32-bit CPU, and the line
-editor needs about 1 KB. With the suggested values, give the shell task
-10-12 KB of stack. The depth limits are what keeps hostile or buggy scripts
-from overflowing it. The heap holds variables, function bodies, captured
-output and the script being executed.
+call or "$(..)" uses about 1.1 KB of stack (measured on lx106, Cortex-M3 and
+rv32imc), and the line editor needs about 1 KB. With the suggested values,
+give the shell task 10-12 KB of stack. The depth limits are what keeps
+hostile or buggy scripts from overflowing it. The heap holds variables,
+function bodies, captured output and the script being executed.
 
-"make size" reports the code size of the core for a 32-bit x86 build (about
-60 KB with all features; Xtensa code is usually smaller).
+"make size" reports the code size of the core for a 32-bit x86 build. With
+all features at -Os, the core measures about 48.6 KB on the ESP8266
+(lx106), 46.3 KB on RISC-V (rv32imc) and 35.3 KB on Cortex-M3.
 
 3. Adding commands
 ------------------
