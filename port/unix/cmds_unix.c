@@ -3,18 +3,8 @@
  * mem/peek/poke (guarded against bad addresses), msr, and execution of
  * external programs for names that are not builtins.
  */
-#define _GNU_SOURCE
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdint.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
+#include "compat.h"
 #include <setjmp.h>
-#include <signal.h>
-#include <unistd.h>
-#include <sys/wait.h>
 #include "sh.h"
 #include "port_unix.h"
 
@@ -298,7 +288,7 @@ static int find_exe(const char *name, char *path, size_t size)
 	const char *p, *q, *env;
 
 	if (strchr(name, '/')) {
-		snprintf(path, size, "%s", name);
+		sh_snprintf(path, size, "%s", name);
 		return access(path, X_OK) == 0;
 	}
 	env = getenv("PATH");
@@ -306,7 +296,7 @@ static int find_exe(const char *name, char *path, size_t size)
 		q = strchr(p, ':');
 		if (!q)
 			q = p + strlen(p);
-		snprintf(path, size, "%.*s/%s", (int)(q - p), q > p ? p : ".", name);
+		sh_snprintf(path, size, "%.*s/%s", (int)(q - p), q > p ? p : ".", name);
 		if (!access(path, X_OK))
 			return 1;
 	}
@@ -322,13 +312,13 @@ static int find_exe(const char *name, char *path, size_t size)
 int unix_exec(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_stream *con = sh_console(c);
-	struct sigaction ign, oint, oquit;
 	int real = con == unix_stdio_stream;
 	int in_con = sh_fd_is_console(c, 0), out_con = real && sh_fd_is_console(c, 1);
 	int err_con = real && sh_fd_is_console(c, 2), tty = real && (con->flags & SH_STREAM_TTY);
 	int pp[2][2] = { { -1, -1 }, { -1, -1 } }, st, ch, n, i, open_fds;
 	struct pollfd pf[2];
-	FILE *tin = NULL;
+	int tin = -1;
+	char ibuf[512];
 	char path[512], buf[512];
 	pid_t pid;
 
@@ -336,13 +326,24 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 	if (!find_exe(argv[0], path, sizeof(path)))
 		return -1;
 	if (!in_con) {
-		tin = tmpfile();
-		if (!tin)
+		/* the input is fully collected first: no deadlock with the output pipes */
+		tin = memfd_create("esh-stdin", 0);
+		if (tin < 0) {
+			sh_eprintf(c, "%s: cannot create input file\n", argv[0]);
 			return 1;
-		while ((ch = sh_getc(c, 0, -1)) >= 0)
-			fputc(ch, tin);
-		fflush(tin);
-		rewind(tin);
+		}
+		n = 0;
+		do {
+			ch = sh_getc(c, 0, -1);
+			if (ch >= 0)
+				ibuf[n++] = ch;
+			if (n && (ch < 0 || n == (int)sizeof(ibuf))) {
+				if (write(tin, ibuf, n) != n)
+					break;
+				n = 0;
+			}
+		} while (ch >= 0);
+		lseek(tin, 0, SEEK_SET);
 	}
 	if ((!out_con && pipe(pp[0])) || (!err_con && pipe(pp[1]))) {
 		sh_eprintf(c, "%s: %s\n", argv[0], strerror(errno));
@@ -351,16 +352,14 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 	}
 	if (tty && (in_con || out_con))
 		con->mode(con, 0);
-	memset(&ign, 0, sizeof(ign));
-	ign.sa_handler = SIG_IGN;
-	sigaction(SIGINT, &ign, &oint);
-	sigaction(SIGQUIT, &ign, &oquit);
+	sig_set(SIGINT, SIG_IGN);
+	sig_set(SIGQUIT, SIG_IGN);
 	pid = fork();
 	if (pid == 0) {
-		signal(SIGINT, SIG_DFL);
-		signal(SIGQUIT, SIG_DFL);
-		if (tin)
-			dup2(fileno(tin), 0);
+		sig_set(SIGINT, SIG_DFL);
+		sig_set(SIGQUIT, SIG_DFL);
+		if (tin >= 0)
+			dup2(tin, 0);
 		else if (!real)
 			dup2(open("/dev/null", O_RDONLY), 0);
 		for (i = 0; i < 2; i++) {
@@ -409,8 +408,8 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 			;
 		st = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 	}
-	sigaction(SIGINT, &oint, NULL);
-	sigaction(SIGQUIT, &oquit, NULL);
+	sig_set(SIGINT, SIG_DFL);
+	sig_set(SIGQUIT, SIG_DFL);
 	if (tty && (in_con || out_con))
 		con->mode(con, 1);
 out:
@@ -420,7 +419,7 @@ out:
 		if (pp[i][1] >= 0)
 			close(pp[i][1]);
 	}
-	if (tin)
-		fclose(tin);
+	if (tin >= 0)
+		close(tin);
 	return st;
 }

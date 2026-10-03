@@ -1,23 +1,9 @@
 /*
- * esh - Unix/libc port: time, flat file system in the current directory,
- * BSD sockets, and console streams for stdio and telnet clients.
+ * esh - Unix port: time, flat file system in the current directory,
+ * BSD sockets, and console streams for stdio and telnet clients. The
+ * system is only accessed through compat.h.
  */
-#define _GNU_SOURCE
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <errno.h>
-#include <time.h>
-#include <unistd.h>
-#include <poll.h>
-#include <dirent.h>
-#include <termios.h>
-#include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <netdb.h>
+#include "compat.h"
 #include "sh.h"
 #include "port_unix.h"
 
@@ -33,8 +19,10 @@ unsigned long port_ms(void)
 
 void port_sleep_ms(unsigned long ms)
 {
-	struct timespec ts = { ms / 1000, (ms % 1000) * 1000000 };
+	struct timespec ts;
 
+	ts.tv_sec = ms / 1000;
+	ts.tv_nsec = (ms % 1000) * 1000000;
 	while (nanosleep(&ts, &ts) && errno == EINTR)
 		;
 }
@@ -45,6 +33,10 @@ void port_yield(void)
 
 /* ---- flat file system: plain files of the current directory ---- */
 
+/* files are file descriptors stored as fd+1 so that 0 is never valid */
+#define FD2H(fd) ((void *)(intptr_t)((fd) + 1))
+#define H2FD(h)  ((int)(intptr_t)(h) - 1)
+
 static int bad_name(const char *n)
 {
 	return !*n || strchr(n, '/') || !strcmp(n, ".") || !strcmp(n, "..");
@@ -53,38 +45,62 @@ static int bad_name(const char *n)
 void *port_fs_open(const char *name, const char *mode)
 {
 	struct stat st;
-	FILE *f;
+	int flags, fd;
 
 	if (bad_name(name))
 		return NULL;
-	f = fopen(name, mode);
-	if (f && (fstat(fileno(f), &st) || !S_ISREG(st.st_mode))) {
-		fclose(f);
+	switch (mode[0]) {
+	case 'r': flags = O_RDONLY; break;
+	case 'w': flags = O_WRONLY | O_CREAT | O_TRUNC; break;
+	case 'a': flags = O_WRONLY | O_CREAT | O_APPEND; break;
+	default: return NULL;
+	}
+	if (mode[1] == '+')
+		flags = (flags & ~O_ACCMODE) | O_RDWR;
+	fd = open(name, flags, 0666);
+	if (fd < 0)
+		return NULL;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+		close(fd);
 		return NULL;
 	}
-	return f;
+	return FD2H(fd);
 }
 
 int port_fs_read(void *f, void *buf, int len)
 {
-	return fread(buf, 1, len, f);
+	int n;
+
+	do
+		n = read(H2FD(f), buf, len);
+	while (n < 0 && errno == EINTR);
+	return n;
 }
 
 int port_fs_write(void *f, const void *buf, int len)
 {
-	return fwrite(buf, 1, len, f);
+	const char *p = buf;
+	int done = 0, n;
+
+	while (done < len) {
+		n = write(H2FD(f), p + done, len - done);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return done ? done : -1;
+		done += n;
+	}
+	return done;
 }
 
 long port_fs_seek(void *f, long off, int whence)
 {
-	if (fseek(f, off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END))
-		return -1;
-	return ftell(f);
+	return lseek(H2FD(f), off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END);
 }
 
 void port_fs_close(void *f)
 {
-	fclose(f);
+	close(H2FD(f));
 }
 
 int port_fs_remove(const char *name)
@@ -97,29 +113,36 @@ int port_fs_rename(const char *from, const char *to)
 	return (bad_name(from) || bad_name(to)) ? -1 : rename(from, to);
 }
 
-static int cmp_names(const void *a, const void *b)
-{
-	return strcmp(*(char *const *)a, *(char *const *)b);
-}
-
 int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
 {
-	DIR *d = opendir(".");
-	struct dirent *de;
+	struct dir_it *d = dir_open(".");
 	struct stat st;
-	char **names = NULL;
-	int n = 0, i;
+	const char *name;
+	char **names = NULL, **nn, *t;
+	int n = 0, i, j;
 
 	if (!d)
 		return -1;
-	while ((de = readdir(d))) {
-		if (de->d_name[0] == '.' || stat(de->d_name, &st) || !S_ISREG(st.st_mode))
+	while ((name = dir_next(d))) {
+		if (name[0] == '.' || stat(name, &st) || !S_ISREG(st.st_mode))
 			continue;
-		names = realloc(names, (n + 1) * sizeof(*names));
-		names[n++] = strdup(de->d_name);
+		nn = realloc(names, (n + 1) * sizeof(*names));
+		if (!nn)
+			break;
+		names = nn;
+		names[n] = malloc(strlen(name) + 1);
+		if (!names[n])
+			break;
+		strcpy(names[n++], name);
 	}
-	closedir(d);
-	qsort(names, n, sizeof(*names), cmp_names);
+	dir_close(d);
+	/* insertion sort: directories are small */
+	for (i = 1; i < n; i++) {
+		t = names[i];
+		for (j = i; j > 0 && strcmp(names[j - 1], t) > 0; j--)
+			names[j] = names[j - 1];
+		names[j] = t;
+	}
 	for (i = 0; i < n; i++) {
 		if (!stat(names[i], &st) && cb(arg, names[i], st.st_size))
 			break;
@@ -132,68 +155,115 @@ int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
 
 int port_fs_info(long *total, long *used)
 {
-	struct statvfs sv;
-
-	if (statvfs(".", &sv))
-		return -1;
-	*total = (long)(sv.f_blocks * sv.f_frsize / 1024);
-	*used = (long)((sv.f_blocks - sv.f_bfree) * sv.f_frsize / 1024);
-	return 0;
+	return fs_usage(".", total, used);
 }
 
-/* ---- sockets ---- */
+/* ---- sockets (IPv4) ---- */
 
 static int wait_fd(int fd, int timeout_ms)
 {
-	struct pollfd p = { fd, POLLIN, 0 };
+	struct pollfd p;
 	int r;
 
+	p.fd = fd;
+	p.events = POLLIN;
+	p.revents = 0;
 	do
 		r = poll(&p, 1, timeout_ms);
 	while (r < 0 && errno == EINTR);
 	return r;
 }
 
-static int resolve(const char *host, int port, int type, struct addrinfo **res)
+/* parses a dotted quad, also accepting "localhost" */
+static int parse_ip4(const char *s, uint32_t *addr)
 {
-	struct addrinfo hints;
-	char ps[8];
+	unsigned long v = 0, b;
+	int i;
 
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = type;
-	snprintf(ps, sizeof(ps), "%d", port);
-	return getaddrinfo(host, ps, &hints, res);
+	if (!strcmp(s, "localhost"))
+		s = "127.0.0.1";
+	for (i = 0; i < 4; i++) {
+		if (*s < '0' || *s > '9')
+			return -1;
+		for (b = 0; *s >= '0' && *s <= '9'; s++)
+			b = b * 10 + *s - '0';
+		if (b > 255 || *s != (i < 3 ? '.' : 0))
+			return -1;
+		s++;
+		v = (v << 8) | b;
+	}
+	*addr = htonl(v);
+	return 0;
+}
+
+static int resolve(const char *host, int port, int type, struct sockaddr_in *sa)
+{
+	memset(sa, 0, sizeof(*sa));
+	sa->sin_family = AF_INET;
+	sa->sin_port = htons(port);
+	if (!parse_ip4(host, &sa->sin_addr.s_addr))
+		return 0;
+#ifdef HAVE_DNS
+	{
+		struct addrinfo hints, *ai;
+
+		memset(&hints, 0, sizeof(hints));
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = type;
+		if (getaddrinfo(host, NULL, &hints, &ai))
+			return -1;
+		sa->sin_addr = ((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+		freeaddrinfo(ai);
+		return 0;
+	}
+#else
+	(void)type;
+	return -1;
+#endif
+}
+
+static void fmt_peer(const struct sockaddr_in *sa, char *buf, int len)
+{
+	uint32_t a = ntohl(sa->sin_addr.s_addr);
+
+	sh_snprintf(buf, len, "%u.%u.%u.%u:%u", (unsigned)(a >> 24), (unsigned)(a >> 16) & 255,
+	            (unsigned)(a >> 8) & 255, (unsigned)a & 255, (unsigned)ntohs(sa->sin_port));
 }
 
 int port_tcp_connect(const char *host, int port)
 {
-	struct addrinfo *ai;
+	struct sockaddr_in sa;
 	int s;
 
-	if (resolve(host, port, SOCK_STREAM, &ai))
+	if (resolve(host, port, SOCK_STREAM, &sa))
 		return -1;
-	s = socket(ai->ai_family, SOCK_STREAM, 0);
-	if (s >= 0 && connect(s, ai->ai_addr, ai->ai_addrlen)) {
+	s = socket(AF_INET, SOCK_STREAM, 0);
+	if (s >= 0 && connect(s, (void *)&sa, sizeof(sa))) {
 		close(s);
 		s = -1;
 	}
-	freeaddrinfo(ai);
 	return s;
 }
 
-int port_tcp_listen(int port)
+static int bind_any(int s, int port)
 {
 	struct sockaddr_in sa;
-	int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+	int one = 1;
 
-	if (s < 0)
-		return -1;
 	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 	memset(&sa, 0, sizeof(sa));
 	sa.sin_family = AF_INET;
 	sa.sin_port = htons(port);
-	if (bind(s, (struct sockaddr *)&sa, sizeof(sa)) || listen(s, 4)) {
+	return bind(s, (void *)&sa, sizeof(sa));
+}
+
+int port_tcp_listen(int port)
+{
+	int s = socket(AF_INET, SOCK_STREAM, 0);
+
+	if (s < 0)
+		return -1;
+	if (bind_any(s, port) || listen(s, 4)) {
 		close(s);
 		return -1;
 	}
@@ -204,31 +274,25 @@ int port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
 {
 	struct sockaddr_in sa;
 	socklen_t sl = sizeof(sa);
-	char ip[32];
 	int s, r = wait_fd(lsock, timeout_ms);
 
 	if (r == 0)
 		return SH_TIMEOUT;
 	if (r < 0)
 		return -1;
-	s = accept(lsock, (struct sockaddr *)&sa, &sl);
+	s = accept(lsock, (void *)&sa, &sl);
 	if (s >= 0 && peer)
-		snprintf(peer, peerlen, "%s:%d", inet_ntop(AF_INET, &sa.sin_addr, ip, sizeof(ip)), ntohs(sa.sin_port));
+		fmt_peer(&sa, peer, peerlen);
 	return s;
 }
 
 int port_udp_open(int port)
 {
-	struct sockaddr_in sa;
-	int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
 
 	if (s < 0 || !port)
 		return s;
-	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-	memset(&sa, 0, sizeof(sa));
-	sa.sin_family = AF_INET;
-	sa.sin_port = htons(port);
-	if (bind(s, (struct sockaddr *)&sa, sizeof(sa))) {
+	if (bind_any(s, port)) {
 		close(s);
 		return -1;
 	}
@@ -267,29 +331,30 @@ int port_sock_recv(int s, void *buf, int len, int timeout_ms)
 
 int port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
 {
-	struct addrinfo *ai;
-	int r;
+	struct sockaddr_in sa;
 
-	if (resolve(host, port, SOCK_DGRAM, &ai))
+	if (resolve(host, port, SOCK_DGRAM, &sa))
 		return -1;
-	r = sendto(s, buf, len, 0, ai->ai_addr, ai->ai_addrlen);
-	freeaddrinfo(ai);
-	return r;
+	return sendto(s, buf, len, 0, (void *)&sa, sizeof(sa));
 }
 
 int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
 {
 	struct sockaddr_in sa;
 	socklen_t sl = sizeof(sa);
+	char *colon;
 	int r = wait_fd(s, timeout_ms);
 
 	if (r == 0)
 		return SH_TIMEOUT;
 	if (r < 0)
 		return -1;
-	r = recvfrom(s, buf, len, 0, (struct sockaddr *)&sa, &sl);
+	r = recvfrom(s, buf, len, 0, (void *)&sa, &sl);
 	if (r >= 0) {
-		inet_ntop(AF_INET, &sa.sin_addr, from, fromlen);
+		fmt_peer(&sa, from, fromlen);
+		colon = strchr(from, ':');
+		if (colon)
+			*colon = 0;
 		*fport = ntohs(sa.sin_port);
 	}
 	return r;

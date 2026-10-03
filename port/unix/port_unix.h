@@ -1,7 +1,7 @@
 #ifndef PORT_UNIX_H
 #define PORT_UNIX_H
 
-#include <termios.h>
+#include "compat.h"
 #include "sh.h"
 
 struct ustream {

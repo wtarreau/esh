@@ -4,11 +4,7 @@
  *   esh [-d dir] [-x] [-c command | script [args...]]
  *   esh [-d dir] -l port        serve the shell to telnet clients
  */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <signal.h>
-#include <unistd.h>
+#include "compat.h"
 #include "sh.h"
 #include "port_unix.h"
 
@@ -35,19 +31,26 @@ static void usage(void)
 
 static char *load_file(const char *name, int *len)
 {
-	FILE *f = fopen(name, "r");
-	char *buf = NULL;
-	int n = 0, cap = 0, r;
+	char *buf = NULL, *nb;
+	int fd = open(name, O_RDONLY), n = 0, cap = 0, r;
 
-	if (!f)
+	if (fd < 0)
 		return NULL;
 	do {
-		if (n + 4096 > cap)
-			buf = realloc(buf, cap = (cap ? cap * 2 : 8192));
-		r = fread(buf + n, 1, cap - n, f);
-		n += r;
-	} while (r > 0);
-	fclose(f);
+		if (n + 4096 > cap) {
+			nb = realloc(buf, cap = (cap ? cap * 2 : 8192));
+			if (!nb) {
+				free(buf);
+				close(fd);
+				return NULL;
+			}
+			buf = nb;
+		}
+		r = read(fd, buf + n, cap - n);
+		if (r > 0)
+			n += r;
+	} while (r > 0 || (r < 0 && errno == EINTR));
+	close(fd);
 	*len = n;
 	return buf;
 }
@@ -101,7 +104,7 @@ int main(int argc, char **argv)
 		default: usage();
 		}
 	}
-	signal(SIGPIPE, SIG_IGN);
+	sig_set(SIGPIPE, SIG_IGN);
 	unix_cmds_register();
 	/* load the script before changing directory */
 	text = NULL;
@@ -121,10 +124,8 @@ int main(int argc, char **argv)
 
 	ustream_init_stdio(&con_u, &con_s);
 	unix_stdio_stream = &con_s;
-	if (con_u.tty) {
+	if (con_u.tty)
 		con_s.mode(&con_s, 1);
-		atexit(restore_tty);
-	}
 	c = sh_new(&con_s);
 	if (!c)
 		return 1;
@@ -144,5 +145,6 @@ int main(int argc, char **argv)
 		st = sh_repl(c);
 	}
 	sh_destroy(c);
+	restore_tty();
 	return st;
 }

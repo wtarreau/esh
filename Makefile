@@ -15,7 +15,7 @@ all: esh
 esh: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ)
 
-$(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h
+$(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h port/unix/compat.h
 
 test: esh
 	@sh tests/run.sh
