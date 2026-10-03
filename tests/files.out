@@ -37,4 +37,9 @@ missing.txt: cannot open
 missing.txt: cannot open
 #2: bad handle (use #3..#9)
 bad/name: cannot open
-[exit 1]
+#2: not seekable
+#1: not seekable
+#2: standard handles cannot be closed
+#3: write error
+#3: cannot seek to -5
+[exit 0]

@@ -38,7 +38,12 @@ static int c_close(struct sh_ctx *c, int argc, char **argv)
 
 	for (i = 1; i < argc; i++) {
 		fd = sh_handle(c, argv[i]);
+		if (fd < 0) {
+			r = 1;
+			continue;
+		}
 		if (fd < 3) {
+			sh_eprintf(c, "%s: standard handles cannot be closed\n", argv[i]);
 			r = 1;
 			continue;
 		}
@@ -67,7 +72,9 @@ static int c_print(struct sh_ctx *c, int argc, char **argv)
 	}
 	if (nl)
 		sb_addc(&b, '\n');
-	r = sh_write(c, fd, sb_str(&b), b.len) < 0;
+	r = sh_write(c, fd, sb_str(&b), b.len) != b.len;
+	if (r && fd != 1)
+		sh_eprintf(c, "#%d: write error\n", fd);
 	sb_free(&b);
 	return r;
 }
@@ -122,12 +129,18 @@ static int c_seek(struct sh_ctx *c, int argc, char **argv)
 			return sh_usage(c, argv[0]);
 	}
 	io = c->fd[fd];
-	if (!io->ops->seek)
+	if (!io->ops->seek) {
+		sh_eprintf(c, "%s: not seekable\n", argv[1]);
 		return 1;
+	}
 	if (wh == SH_SEEK_CUR && io->unget >= 0)
 		pos--;
 	io->unget = -1;
-	return io->ops->seek(io, pos, wh) < 0;
+	if (io->ops->seek(io, pos, wh) < 0) {
+		sh_eprintf(c, "%s: cannot seek to %ld\n", argv[1], (long)pos);
+		return 1;
+	}
+	return 0;
 }
 
 static int c_tell(struct sh_ctx *c, int argc, char **argv)
@@ -142,8 +155,10 @@ static int c_tell(struct sh_ctx *c, int argc, char **argv)
 		return 2;
 	io = c->fd[fd];
 	peeked = io->unget >= 0;
-	if (!io->ops->seek || (pos = io->ops->seek(io, 0, SH_SEEK_CUR)) < 0)
+	if (!io->ops->seek || (pos = io->ops->seek(io, 0, SH_SEEK_CUR)) < 0) {
+		sh_eprintf(c, "%s: not seekable\n", argv[1]);
 		return 1;
+	}
 	if (peeked) {
 		/* a byte was peeked by 'eof': step back so it is read again */
 		pos--;

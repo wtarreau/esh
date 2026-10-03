@@ -64,3 +64,11 @@ cat missing.txt
 open #9 missing.txt r
 open #2 people.csv r
 open #3 bad/name r
+tell #2
+seek #1 0
+close #2
+echo x > ro.txt
+open #3 ro.txt r
+print #3 refused
+seek #3 -5
+close #3
