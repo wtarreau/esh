@@ -62,6 +62,7 @@ static void core_init(void)
 	if (done)
 		return;
 	done = 1;
+	sh_register(&sh_file_cmds);
 	sh_register(&sh_core_cmds);
 }
 
