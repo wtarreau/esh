@@ -1,0 +1,193 @@
+esh - a small Bourne-like shell for embedded systems
+====================================================
+
+esh brings back the "always connected console" feeling of BASIC and NodeMCU
+to small processors (ESP8266/ESP32, but also x86 boards or any Unix): you
+connect over a serial line or TCP, look at and change variables, call
+functions, edit and run scripts stored on the device and use device-specific
+commands ("wifi", "mem", "gpio"...), all without reflashing.
+
+The language is a pragmatic subset of the Bourne shell with bash-like
+integer arithmetic, BASIC-style file handles and a few extensions. The core
+is written in portable C99, depends only on a thin port layer, and executes
+scripts directly from their text (no syntax tree), so it fits in an ESP8266.
+
+    $ x:=3+5; x+=2; echo $x
+    10
+    $ f() { while read l; do echo "<$l>"; done; }
+    $ f <<EOF
+    > hello
+    > EOF
+    <hello>
+    $ open h data.csv r; while read $h -F , name age; do echo "$name is $age"; done; close $h
+
+Building and testing (Unix port)
+--------------------------------
+
+    make            # builds ./esh
+    make test       # script tests, REPL tests and a pty line-editing test
+    make size       # code size of the portable core built for a 32-bit target
+
+    esh [-d dir] [-x] [-c command | script [args...]]
+    esh [-d dir] -l port          # serve sessions to telnet clients
+
+"-d dir" selects the directory holding the flat file system (default: the
+current one). File names are plain names: no directories nor devices, except
+"/dev/null" which is always available as a sink. On Unix, names that are
+neither functions nor builtins are run as external programs. Their input and
+output follow redirections, pipes and "$(..)".
+
+Interactive use
+---------------
+
+The line editor understands arrows, Home/End/Del, "^A ^E ^B ^F ^D ^H ^K ^U
+^W ^L", history with Up/Down ("^P"/"^N"), and Tab completion of commands,
+functions and file names. Unfinished input (open quotes, "if" without "fi",
+here-docs...) continues on the next line with the "$PS2" prompt. "^C"
+cancels the line, or interrupts a running loop, "sleep", "cat", a network
+wait, and so on.
+
+"edit file" is a small line-numbered editor in the spirit of BASIC:
+
+  command         effect
+  --------------  -----------------------------------------
+  "l [a[,b]]"     list lines (pauses every 20 lines)
+  "<n>"           edit line n in place with the line editor
+  "<n> text"      replace line n (n = last+1 appends)
+  "i <n> [text]"  insert before line n
+  "a [text]"      append
+  "d <a>[,b]"     delete lines
+  "/text"         find
+  "w [file]"      write
+  "run"           execute the buffer in the current shell
+  "!cmd"          run a shell command
+  "q", "q!"       quit (q refuses to drop unsaved changes)
+
+Without text, "i" and "a" read lines until a single ".".
+
+Language
+--------
+
+Bourne shell subset
+~~~~~~~~~~~~~~~~~~~
+
+  - lists ";" and newlines, "&&", "||", "!", pipes "|", groups "{ ...; }"
+    and "( ... )"
+  - "if/then/elif/else/fi", "while"/"until ... do ... done", "for v [in
+    words]; do ... done", "case word in pat|pat) ... ;; esac" with "*", "?",
+    "[a-z]", "[!x]"
+  - functions "name() { ... }" with "$1..$n", "$#", "$@", "$@", "$*",
+    "local", "return [n]"
+  - "break [n]", "continue [n]", "shift [n]", "set -- args", "set -x", "exit
+    [n]", "source file" / ". file"
+  - quoting '...', "...", "\x", comments "#" (but "#3" is a handle, see
+    below)
+  - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
+    "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",
+    "${x:off}", "${x:off:len}", "$?", "$(cmd)", "$((expr))"
+  - field splitting on "$IFS" (all IFS characters act like white space); no
+    pathname globbing
+  - special variables: "$RANDOM", "$MS" (milliseconds since boot)
+
+Integers
+~~~~~~~~
+
+Integers are C "long" values (the platform word). Expressions use C
+operators and precedence: "+ - * / % << >> & | ^ ~ ! && || == != < <= > >=
+?: ," plus assignments and "++"/"--". Literals may be decimal, "0x1f",
+"0b101", "017" or 'c'. Variables are used by name.
+
+  form                         meaning
+  ---------------------------  ---------------------------------------------
+  "x:=expr", "x := expr"       assign the integer value of "expr"
+  "x+=n", "x-=n", "x*=n", ...  also "/= %= &= |= ^= <<= >>=", spaces allowed
+  "x++", "x--"                 only when alone ("c++ file.c" stays a
+                               command)
+  "(( expr ))"                 command: true when "expr" is not zero
+  "$(( expr ))"                expansion
+
+The expression of an assignment command ends at ";", a newline, "#", "&&" or
+"||", so "test -f x && n+=1 || n:=0" works. Use parentheses to put "&&" and
+"||" in the expression itself: "ok := (a > 1 && b < 2)". Plain "x=word" is a
+string assignment as in the Bourne shell.
+
+Redirections, pipes and capture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  - "< f", "> f", ">> f", "2>&1", "n>f", ">&n"
+  - here-docs "<<EOF", "<<-EOF" (leading tabs stripped) and "<<'EOF'" (no
+    expansion). They become the command's standard input, including for
+    functions and loops
+  - ">#3", "<#3": to/from an open handle
+  - ">@var", ">>@var": capture output into a variable (trailing newlines
+    removed), no subshell needed
+  - "<@var": use a variable as standard input
+  - "a | b" runs "a" with its output collected in memory (up to
+    "SH_CAPTURE_MAX"), then "b" reading it
+
+Files and handles (BASIC style)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+    open #3 log.txt a            # or: open h log.txt a   ($h is then "#3")
+    print #3 "value is" $x       # print [#n] [-n] args...  (default: stdout)
+    readline #3 line             # whole line, status 1 at end of file
+    # split on a separator (default: $IFS); last var gets the rest
+    read #3 -F , name age rest
+    eof #3 && echo done
+    seek #3 0 [set|cur|end] ; tell #3 pos ; close #3
+
+"read [#n] [-F sep] [-p prompt] [-t ms] [var...]" and "inkey var [ms]" (one
+key) read from standard input by default. File commands: "ls [pattern]",
+"cat [file|#n]", "cp", "mv", "rm", "df", "hexdump [file|#n] [off [len]]",
+"test -e/-f/-s file".
+
+Networking
+~~~~~~~~~~
+
+TCP connections are handles, so "print", "readline", "read", "cat" and
+redirections work on them:
+
+    tcp connect h example.com 80
+    print $h "GET / HTTP/1.0\r\n" ; cat $h ; close $h
+    tcp listen srv 8080
+    tcp accept c $srv 5000
+    echo "peer $TCP_PEER"
+    readline $c req
+    udp send 192.168.1.10 5000 hello
+    udp recv 5000 msg 1000 && echo "$msg from $UDP_FROM:$UDP_PORT"
+
+Other builtins
+~~~~~~~~~~~~~~
+
+"echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep 0.5",
+"set", "unset [-f]", "type" (shows function bodies), "history", "help
+[cmd]". The Unix port adds "mem read|write|dump|alloc|free", "peek", "poke"
+and "msr read|write" as examples of system-specific commands.
+
+Differences from the Bourne shell
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  - Integer assignments: "x:=expr", "x+=1", "x++", and "((...))".
+  - No subshells: "(...)", "$(...)" and pipeline stages run in the current
+    context, so "cat f | while read l; do n+=1; done" keeps "n" afterwards.
+    Only "exit"/"return"/"break" are confined to "$(...)".
+  - Pipeline stages run one after the other through a memory buffer.
+  - No "eval", background jobs, pathname globbing, backquotes, arrays,
+    "export".
+  - A script is entirely syntax-checked before it runs. Fatal errors (bad
+    "${..}", arithmetic errors in "$((..))", runaway recursion) abort the
+    script or the current command line.
+
+Layout
+------
+
+    include/        public API (sh.h), port interface (sh_port.h),
+    	configuration (sh_config.h)
+    src/            portable core
+    port/unix/      Unix port: console/telnet streams,
+                    files, sockets, mem/msr/exec
+                    commands
+    tests/          *.esh scripts, *.in REPL sessions,
+                    expected *.out, pty_edit.py
+
+See PORTING.txt to bring esh to a new system or add commands.

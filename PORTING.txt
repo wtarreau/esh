@@ -1,0 +1,163 @@
+Porting esh and adding commands
+===============================
+
+The core ("src/") only uses "string.h" functions, "snprintf"/"vsnprintf",
+the allocator configured in "sh_config.h", and the functions declared in
+"include/sh_port.h". A port provides those functions and runs one shell
+context per console.
+
+1. The port interface ("include/sh_port.h")
+-------------------------------------------
+
+  group    functions
+  -------  -----------------------------------------------------------------
+  time     "port_ms()", "port_sleep_ms()", "port_yield()" (feed the
+           watchdog)
+  files    "port_fs_open/read/write/seek/close/remove/rename/list/info"
+  network  "port_tcp_connect/listen/accept",
+           "port_udp_open/sendto/recvfrom", "port_sock_send/recv/close"
+           (only with "SH_NET=1")
+
+File names are plain names (SPIFFS/LittleFS style). "port_fs_open()"
+receives "r", "w", "a", "r+" or "w+". "port_fs_info()" may return -1.
+
+Consoles are "struct sh_stream" objects:
+
+    struct sh_stream {
+    	/* byte, SH_EOF, SH_TIMEOUT */
+    	int  (*getc)(struct sh_stream *s, int timeout_ms);
+    	int  (*write)(struct sh_stream *s, const void *buf, int len);
+    	void (*mode)(struct sh_stream *s, int raw);         /* optional */
+    	/* SH_STREAM_TTY: line editing; SH_STREAM_CRLF: "\n" -> "\r\n" */
+    	int flags;
+    	void *priv;
+    };
+
+"getc()" must support "timeout_ms == 0" (poll). The shell uses it every 50
+ms while commands run, to detect "^C".
+
+A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
+
+    static int uart_getc(struct sh_stream *s, int to)
+    {
+    	uint8_t ch;
+    	int n = uart_read_bytes(UART_NUM_0, &ch, 1,
+    		to < 0 ? portMAX_DELAY : pdMS_TO_TICKS(to));
+    	return n == 1 ? ch : SH_TIMEOUT;
+    }
+
+    static int uart_write(struct sh_stream *s, const void *buf, int len)
+    {
+    	return uart_write_bytes(UART_NUM_0, buf, len);
+    }
+
+    static struct sh_stream uart = { uart_getc, uart_write, NULL,
+    	SH_STREAM_TTY | SH_STREAM_CRLF, NULL };
+
+    void shell_task(void *arg)
+    {
+    	struct sh_ctx *c = sh_new(&uart);
+
+    	sh_register(&board_cmds);              /* your commands, see below */
+    	sh_source(c, "autorun", 0, NULL);      /* like NodeMCU's init.lua */
+    	for (;;)
+    		sh_repl(c);
+    }
+
+The ESP8266 NONOS SDK is not suitable because the shell blocks while it
+waits for input. Use the RTOS SDK. A telnet console is simply another stream
+on a socket. See "ustream_init_telnet()" in "port/unix/port_unix.c", which
+handles the telnet negotiation and runs a separate "sh_ctx" per connection.
+
+2. Configuration for small targets
+----------------------------------
+
+Set these with "-D..." or in a header named by
+-DSH_PORT_CONFIG='"myconf.h"':
+
+  option               default  ESP8266 suggestion  meaning
+  -------------------  -------  ------------------  ------------------------
+  "SH_LINE_MAX"        256      128                 input line length
+  "SH_HIST_SIZE"       1024     512                 history bytes per
+                                                    session
+  "SH_MAX_DEPTH"       32       6                   nested calls / "$(..)" /
+                                                    "source"
+  "SH_MAX_NEST"        64       16                  nested compound
+                                                    commands, expansions
+  "SH_CAPTURE_MAX"     8192     2048                "$(..)", pipes, ">@var"
+  "SH_SCRIPT_MAX"      16384    4096                script size loaded by
+                                                    "source"
+  "SH_MAX_FD"          10       6                   handles "#0..#n"
+  "SH_NET", "SH_EDIT"  1        as needed           tcp/udp and edit
+                                                    commands (~3.5 KB each)
+  "sh_malloc" & co     libc                         allocator
+
+Stack: scripts are executed by a recursive parser. Each level of function
+call or "$(..)" uses about 1-1.5 KB of stack on a 32-bit CPU, and the line
+editor needs about 1 KB. With the suggested values, give the shell task
+10-12 KB of stack. The depth limits are what keeps hostile or buggy scripts
+from overflowing it. The heap holds variables, function bodies, captured
+output and the script being executed.
+
+"make size" reports the code size of the core for a 32-bit x86 build (about
+60 KB with all features; Xtensa code is usually smaller).
+
+3. Adding commands
+------------------
+
+A command is a function taking "argc/argv" and returning an exit status:
+
+    #include "sh.h"
+
+    static int c_led(struct sh_ctx *c, int argc, char **argv)
+    {
+    	sh_int v;
+
+    	/* accepts expressions: led x+1 */
+    	if (argc != 2 || sh_arg_int(c, argv[1], &v))
+    		return sh_usage(c, argv[0]);
+    	gpio_set_level(LED_GPIO, v != 0);
+    	return 0;
+    }
+
+    /* sub-commands: "wifi connect ssid pass", "wifi status" */
+    static int w_connect(struct sh_ctx *c, int argc, char **argv) { ... }
+    static int w_status(struct sh_ctx *c, int argc, char **argv)
+    {
+    	/* output follows redirections */
+    	sh_printf(c, "ip %s\n", my_ip());
+    	/* results can also go in variables */
+    	sh_setvar(c, "WIFI_IP", my_ip());
+    	return 0;
+    }
+    static const struct sh_cmd wifi_sub[] = {
+    	{ "connect", w_connect, "connect ssid password" },
+    	{ "status",  w_status,  "status" },
+    };
+    static int c_wifi(struct sh_ctx *c, int argc, char **argv)
+    {
+    	return sh_subcmd(c, argc, argv, wifi_sub, 2);
+    }
+
+    SH_CMD_TABLE(board_cmds,
+    	{ "led",  c_led,  "led 0|1 - switch the LED" },
+    	{ "wifi", c_wifi, "wifi connect|status ..." },
+    );
+    /* at init: sh_register(&board_cmds); */
+
+Useful helpers (all in "sh.h"):
+
+  - output: "sh_printf()", "sh_puts()", "sh_write(c, fd, ...)",
+    "sh_eprintf()" (stderr), "sh_hexdump()"
+  - input: "sh_getc(c, 0, timeout)" reads standard input (console, file,
+    pipe or here-doc)
+  - "sh_break(c)": call it in long loops and stop when it returns non-zero
+    ("^C")
+  - "sh_getvar()", "sh_setvar()", "sh_setvar_int()", "sh_arg_int()",
+    "sh_eval()"
+  - handles: implement "struct sh_io_ops" (getc/write/seek/close) to expose
+    a device (I2C, SPI, a second UART...) as a handle. Register it with
+    'sh_handle_new(c, "#5" or varname, io)', and "print", "readline",
+    "read", "cat" and redirections will work on it.
+  - "sh_set_notfound()" lets a port run something else for unknown names
+    (the Unix port runs external programs this way).
