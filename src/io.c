@@ -18,9 +18,9 @@ int sh_io_getc(struct sh_io *io, int timeout_ms)
 		io->unget = -1;
 		return ch;
 	}
-	if (!io->ops->getc)
+	if (!io->ops->getch)
 		return SH_EOF;
-	return io->ops->getc(io, timeout_ms);
+	return io->ops->getch(io, timeout_ms);
 }
 
 void sh_io_close(struct sh_io *io)
@@ -40,7 +40,7 @@ int sh_con_getc(struct sh_ctx *c, int timeout_ms)
 		memmove(c->ta, c->ta + 1, --c->ta_len);
 		return ch;
 	}
-	return c->con->getc(c->con, timeout_ms);
+	return c->con->getch(c->con, timeout_ms);
 }
 
 void sh_con_write(struct sh_ctx *c, const char *p, int n)

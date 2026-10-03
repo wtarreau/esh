@@ -27,7 +27,7 @@ struct sh_stream {
 	/* returns a byte, SH_EOF or SH_TIMEOUT. timeout_ms < 0 waits forever,
 	 * 0 only polls.
 	 */
-	int  (*getc)(struct sh_stream *s, int timeout_ms);
+	int  (*getch)(struct sh_stream *s, int timeout_ms);
 	int  (*write)(struct sh_stream *s, const void *buf, int len);
 	/* optional (may be NULL): raw=1 for the shell, raw=0 when handing the
 	 * terminal to an external program.

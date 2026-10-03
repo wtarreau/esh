@@ -25,7 +25,7 @@ Consoles are "struct sh_stream" objects:
 
     struct sh_stream {
     	/* byte, SH_EOF, SH_TIMEOUT */
-    	int  (*getc)(struct sh_stream *s, int timeout_ms);
+    	int  (*getch)(struct sh_stream *s, int timeout_ms);
     	int  (*write)(struct sh_stream *s, const void *buf, int len);
     	void (*mode)(struct sh_stream *s, int raw);         /* optional */
     	/* SH_STREAM_TTY: line editing; SH_STREAM_CRLF: "\n" -> "\r\n" */
@@ -33,7 +33,7 @@ Consoles are "struct sh_stream" objects:
     	void *priv;
     };
 
-"getc()" must support "timeout_ms == 0" (poll). The shell uses it every 50
+"getch()" must support "timeout_ms == 0" (poll). The shell uses it every 50
 ms while commands run, to detect "^C".
 
 A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
@@ -155,7 +155,7 @@ Useful helpers (all in "sh.h"):
     ("^C")
   - "sh_getvar()", "sh_setvar()", "sh_setvar_int()", "sh_arg_int()",
     "sh_eval()"
-  - handles: implement "struct sh_io_ops" (getc/write/seek/close) to expose
+  - handles: implement "struct sh_io_ops" (getch/write/seek/close) to expose
     a device (I2C, SPI, a second UART...) as a handle. Register it with
     'sh_handle_new(c, "#5" or varname, io)', and "print", "readline",
     "read", "cat" and redirections will work on it.

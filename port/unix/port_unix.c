@@ -397,7 +397,7 @@ void ustream_init_stdio(struct ustream *u, struct sh_stream *s)
 	u->in = 0;
 	u->out = 1;
 	u->tty = isatty(0) && isatty(1) && !tcgetattr(0, &u->saved);
-	s->getc = us_getc;
+	s->getch = us_getc;
 	s->write = us_write;
 	s->mode = us_mode;
 	s->flags = u->tty ? SH_STREAM_TTY : 0;
@@ -413,7 +413,7 @@ void ustream_init_telnet(struct ustream *u, struct sh_stream *s, int sock)
 	memset(s, 0, sizeof(*s));
 	u->in = u->out = sock;
 	u->telnet = 1;
-	s->getc = us_getc;
+	s->getch = us_getc;
 	s->write = us_write;
 	s->mode = NULL;
 	s->flags = SH_STREAM_TTY | SH_STREAM_CRLF;

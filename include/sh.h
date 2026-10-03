@@ -25,7 +25,7 @@ struct sh_ctx;
  */
 struct sh_io;
 struct sh_io_ops {
-	int  (*getc)(struct sh_io *io, int timeout_ms);       /* byte, SH_EOF, SH_TIMEOUT */
+	int  (*getch)(struct sh_io *io, int timeout_ms);      /* byte, SH_EOF, SH_TIMEOUT */
 	int  (*write)(struct sh_io *io, const char *buf, int len);
 	long (*seek)(struct sh_io *io, long off, int whence);  /* may be NULL */
 	void (*close)(struct sh_io *io);                       /* may be NULL */

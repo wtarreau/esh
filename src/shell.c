@@ -160,7 +160,7 @@ int sh_break(struct sh_ctx *c)
 	if (!(c->con->flags & SH_STREAM_TTY))
 		return 0;
 	while (c->ta_len < (int)sizeof(c->ta)) {
-		ch = c->con->getc(c->con, 0);
+		ch = c->con->getch(c->con, 0);
 		if (ch < 0)
 			break;
 		if (ch == 3) {
