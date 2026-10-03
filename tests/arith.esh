@@ -1,0 +1,26 @@
+# integer assignments and expressions
+x:=3+5; echo $x
+x := (x + 2) * 3; echo $x
+x+=2; x-=4; echo $x
+x*=2; x/=3; x%=7; echo $x
+x:=0xff; x&=0x0f; x|=0x30; x^=1; echo $x
+x:=1; x<<=10; echo $x; x>>=3; echo $x
+i=5; i++; i++; i--; echo $i
+nosuch++ x 2>/dev/null || echo "name++ with arguments is a command, not an increment"
+y := (x > 100 && i == 6); echo $y
+q := x > 100 && echo "&& ends an assignment"; echo $q
+echo $(( 7 / 2 )) $(( -7 % 3 )) $(( 2 * 3 + 4 * 5 )) $(( (2 + 3) * 4 ))
+echo $(( 1 < 2 )) $(( 1 >= 2 )) $(( !0 )) $(( ~0 )) $(( -1 >> 1 ))
+echo $(( 0x1F )) $(( 0b1010 )) $(( 017 )) $(( 'A' )) $(( 'a' - 'A' ))
+echo $(( 1 ? 2 : 3 )) $(( 0 ? 2 : 0 ? 4 : 5 ))
+a=4; b=6
+echo $(( a * b )) $(( $a + $b )) $(( a += 1 )) $a $(( b++ )) $b $(( --b ))
+z := (a, b * 2); echo $z
+n=0; (( n == 0 )) && echo zero
+(( n )) || echo "false status $?"
+(( 0 && undefined_division / 0 )); echo "short-circuit ok"
+s=$(( 1 << 40 )); echo $s
+w := 3 # a comment
+echo $w
+echo $(( 10 / 0 )) after
+echo not reached

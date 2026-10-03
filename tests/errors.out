@@ -1,0 +1,4 @@
+nosuchcommand: not found
+status 127
+bad substitution
+[exit 1]

@@ -1,0 +1,38 @@
+one
+two
+other
+if without branch: 0
+even 2
+even 4
+even 6
+even 8
+3 2 1 liftoff
+1x
+2x
+after nested
+arg p
+arg q
+arg r
+apple: a or b
+Banana: capital
+cherry: other
+42: two digits
+*: a star
+x.tar.gz: tarball
+empty
+and1
+or2
+negated
+<grouped>
+<lines>
+paren group
+braces
+x=2
+read 3
+read 1
+read 2
+total=6
+captured: a
+b
+status of last loop: 0
+[exit 0]

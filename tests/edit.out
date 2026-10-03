@@ -1,0 +1,36 @@
+loop 1
+loop 2
+prog: new file
+   1  n=3
+   2  while (( n > 0 )); do
+   3    echo "count $n"
+   4    n--
+   5  done
+   1  echo start
+   2  n=3
+   3  while (( n > 1 )); do
+   4    echo "count $n"
+no line 9
+prog: 7 lines written
+start
+count 3
+count 2
+end
+echo start
+n=3
+while (( n > 1 )); do
+  echo "count $n"
+  n--
+done
+echo end
+prog: 7 lines
+modified: use 'w' to save or 'q!' to quit
+echo start
+n=3
+while (( n > 1 )); do
+  echo "count $n"
+  n--
+done
+echo end
+syntax error: unexpected end of file
+[exit 2]

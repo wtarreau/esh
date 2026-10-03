@@ -1,0 +1,40 @@
+name,age,city
+alice,31,Paris
+bob,27,New York
+carol,45,Rome
+      58  people.csv
+handle is #3
+header: name,age,city
+alice is 31 and lives in [Paris]
+bob is 27 and lives in [New York]
+carol is 45 and lives in [Rome]
+total age 103
+at eof
+after seek: name,age,city
+pos=14
+not at eof
+pos still 14
+#3: handle not open
+closed handle refused
+x=a y=b rest=[c d e]
+u=root p=[x:0:0:root]
+from offset 4: redirect
+via redirect
+second line
+appended
+<via redirect>
+<second line>
+<appended>
+      34  log.txt
+      34  moved.txt
+no txt left
+people.csv exists
+and is not empty
+moved.txt is gone
+00000000  6e 61 6d 65 2c 61 67 65 2c 63 69 74 79 0a 61 6c  name,age,city.al
+00000010  69 63 65 2c                                      ice,
+missing.txt: cannot open
+missing.txt: cannot open
+#2: bad handle (use #3..#9)
+bad/name: cannot open
+[exit 1]

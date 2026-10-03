@@ -1,0 +1,53 @@
+# output and input redirections on the flat file system
+echo first > f1
+echo second >> f1
+cat f1
+cat < f1 | while read l; do echo "piped: $l"; done
+> empty
+ls
+nosuchcmd 2> err; cat err
+{ echo out; echo err >&2; } 2>&1 >/dev/null | cat
+{ echo to-stdout; echo to-stderr 1>&2; } 2>/dev/null
+
+# here-documents
+name=world
+cat <<EOF
+Hello $name, 2+3=$((2+3)), \$literal, $(echo subst)
+EOF
+cat <<'EOF'
+Quoted: $name $(not run)
+EOF
+cat <<-EOF
+	tabs stripped for $name
+		all leading tabs are stripped
+	EOF
+cat <<A; cat <<B
+from A
+A
+from B
+B
+while read a b; do echo "a=$a b=$b"; done <<EOF
+1 2
+3 4 5
+EOF
+f() { cat; }
+x=$(f <<EOF
+captured heredoc
+EOF
+)
+echo "x=$x"
+
+# >@var and <@var
+echo one >@v; echo two >>@v; echo "v=[$v]"
+lines="l1
+l2"
+while read l; do echo "got $l"; done <@lines
+printf "%s-%s\n" a b c >@pf; echo "$pf"
+
+# pipes
+for w in c b a; do echo $w; done >@t
+echo "$t" | while read w; do echo "w=$w"; done
+echo abc | cat | cat | cat
+true | false; echo "pipe status $?"
+! true | false; echo "negated pipe status $?"
+echo "deep $(echo $(echo $(echo nested)))"

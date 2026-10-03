@@ -1,0 +1,68 @@
+# if / elif / else
+for v in 1 2 3; do
+	if [ $v -eq 1 ]; then
+		echo one
+	elif test $v = 2
+	then
+		echo two
+	else
+		echo other
+	fi
+done
+if false; then echo no; fi; echo "if without branch: $?"
+
+# while / until with break and continue
+i=0
+while true; do
+	i+=1
+	if (( i % 2 )); then continue; fi
+	(( i > 8 )) && break
+	echo even $i
+done
+n=3
+until (( n == 0 )); do echo -n "$n "; n--; done; echo liftoff
+
+# nested loops with break 2 / continue 2
+for a in 1 2 3; do
+	for b in x y z; do
+		[ $b = y ] && continue 2
+		[ $a = 3 ] && break 2
+		echo "$a$b"
+	done
+	echo never
+done
+echo "after nested"
+
+# for without "in" iterates over positional parameters
+set -- p q r
+for arg; do echo "arg $arg"; done
+
+# case with alternatives, globs, classes and quoting
+for w in apple Banana cherry 42 "*" x.tar.gz ""; do
+	case $w in
+	a*|b*) echo "$w: a or b" ;;
+	[A-Z]*) echo "$w: capital" ;;
+	[0-9][0-9]) echo "$w: two digits" ;;
+	"*") echo "$w: a star" ;;
+	*.tar.*)
+		echo "$w: tarball"
+		;;
+	"") echo "empty" ;;
+	*) echo "$w: other"
+	esac
+done
+
+# && || ! and grouping
+true && echo and1 || echo or1
+false && echo and2 || echo or2
+! false && echo negated
+{ echo grouped; echo lines; } | while read l; do echo "<$l>"; done
+( echo paren group )
+x=1; [ $x = 1 ] && { echo braces; x=2; }; echo x=$x
+
+# loop output redirected and piped
+for i in 3 1 2; do echo $i; done > nums
+while read n; do echo "read $n"; done < nums
+cat nums | while read n; do total+=$n; done; echo total=$total
+for i in a b; do echo $i; done >@out; echo "captured: $out"
+echo "status of last loop: $?"

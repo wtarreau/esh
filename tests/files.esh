@@ -1,0 +1,66 @@
+# BASIC-like file handles
+open #3 people.csv w
+print #3 "name,age,city"
+print #3 "alice,31,Paris"
+print #3 "bob,27,New York"
+print #3 -n "carol,45,Rome"
+close #3
+cat people.csv; echo
+ls people*
+
+# structured reading with a field separator
+open f people.csv r
+echo "handle is $f"
+readline $f header
+echo "header: $header"
+while read $f -F , name age city; do
+	echo "$name is $age and lives in [$city]"
+	sum+=$age
+done
+echo "total age $sum"
+eof $f && echo "at eof"
+seek $f 0
+readline $f first; echo "after seek: $first"
+tell $f pos; echo "pos=$pos"
+eof $f || echo "not at eof"
+tell $f pos; echo "pos still $pos"
+close $f
+readline $f x || echo "closed handle refused"
+
+# last variable receives the rest of the line
+echo "a b c d e" >@line
+read x y rest <@line
+echo "x=$x y=$y rest=[$rest]"
+read -F : u p <<EOF
+root:x:0:0:root
+EOF
+echo "u=$u p=[$p]"
+
+# read/write handle, append, redirect to a handle
+open #4 log.txt a
+echo "via redirect" >#4
+print #4 second line
+close #4
+open #5 log.txt rw
+seek #5 0 end
+print #5 appended
+seek #5 4
+readline #5 l; echo "from offset 4: $l"
+close #5
+cat log.txt
+while read l; do echo "<$l>"; done <log.txt
+
+# copying, renaming, removing
+cp log.txt copy.txt
+mv copy.txt moved.txt
+ls *.txt
+rm moved.txt log.txt
+ls *.txt || echo "no txt left"
+test -f people.csv && echo "people.csv exists"
+test -s people.csv && echo "and is not empty"
+test -f moved.txt || echo "moved.txt is gone"
+hexdump people.csv 0 20
+cat missing.txt
+open #9 missing.txt r
+open #2 people.csv r
+open #3 bad/name r

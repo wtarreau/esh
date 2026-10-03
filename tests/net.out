@@ -1,0 +1,12 @@
+handles: #3 #4 #5
+server got: hello server
+client got: hello client
+read timeout status 2
+x=a y=b
+x=c y=d
+server sees close
+#3: handle not open
+closed listener refused
+udp answer: echo:ping pong from 127.0.0.1
+udp timeout
+[exit 0]

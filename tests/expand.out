@@ -1,0 +1,35 @@
+single $quoted double 2x $escaped a b
+a b c
+a  b   c
+<a>
+<b>
+<c>
+[]
+[]
+args: 2 [a1] [b 2] [a1 b 2]
+arg <a1>
+arg <b 2>
+split <a1>
+split <b>
+split <2>
+now 2 one / two three
+after shift: 1 two three
+no args: 0
+default dash alt 8
+assigned assigned
+name.tar.gz gz dir.name.tar dir
+name.tar.gz name gz dir.name.tar
+.n
+name.tar.gz
+nothing
+random ok
+one
+two
+nested: inner
+status: 1
+assign status 3
+f=a
+f=b
+f=c
+done
+[exit 0]

@@ -1,0 +1,32 @@
+first
+second
+piped: first
+piped: second
+       0  empty
+      13  f1
+nosuchcmd: not found
+err
+to-stdout
+Hello world, 2+3=5, $literal, subst
+Quoted: $name $(not run)
+tabs stripped for world
+all leading tabs are stripped
+from A
+from B
+a=1 b=2
+a=3 b=4 5
+x=captured heredoc
+v=[one
+two]
+got l1
+got l2
+a-b
+c-
+w=c
+w=b
+w=a
+abc
+pipe status 1
+negated pipe status 0
+deep nested
+[exit 0]

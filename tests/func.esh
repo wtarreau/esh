@@ -1,0 +1,69 @@
+# functions, locals, recursion, return values
+greet() {
+	echo "hello $1 ($# args)"
+}
+greet world extra
+greet "with space"
+
+fib() {
+	local n=$1 a b
+	if (( n < 2 )); then
+		echo $n
+		return
+	fi
+	a=$(fib $((n - 1)))
+	b=$(fib $((n - 2)))
+	echo $((a + b))
+}
+echo "fib 15 = $(fib 15)"
+
+counter=10
+bump() {
+	local counter=100
+	counter+=1
+	echo "inner $counter"
+	global_set=yes
+}
+bump
+echo "outer $counter $global_set"
+
+check() { [ "$1" -gt 5 ]; }
+check 7 && echo "7 > 5"
+check 3 || echo "3 <= 5"
+
+early() {
+	for i in 1 2 3 4; do
+		if [ $i = 3 ]; then return 42; fi
+		echo "loop $i"
+	done
+	echo never
+}
+early; echo "returned $?"
+
+args() { echo "inside: $# [$1] [$2]"; shift; echo "shifted: $*"; }
+set -- outer1 outer2 outer3
+args x "y z"
+echo "outer kept: $# $1"
+
+# redefinition while running keeps the running copy
+redef() { redef() { echo "new body"; }; echo "old body"; }
+redef
+redef
+
+# function as a filter reading its stdin
+upper_lines() { while read l; do echo "> $l"; done; }
+printf "a\nb\n" | upper_lines
+upper_lines <<'EOT'
+literal $not_expanded
+EOT
+
+# type shows the body
+small() { echo small; }
+type small echo nosuch
+unset -f small
+type small
+
+# runaway recursion is a fatal error that aborts the script
+deep() { deep; }
+deep
+echo not reached

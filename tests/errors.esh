@@ -1,0 +1,5 @@
+# errors are reported; a whole script is syntax-checked before it runs
+nosuchcommand arg
+echo "status $?"
+echo ${bad substitution} || echo unreached
+echo "after fatal error in a -c string"

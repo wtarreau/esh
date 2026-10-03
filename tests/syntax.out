@@ -1,0 +1,37 @@
+--- echo before; if true; then echo x; fi fi
+line 1: syntax error near 'fi'
+status 2
+--- echo before; while true; do echo x; done done
+line 1: syntax error near 'done'
+status 2
+--- echo "unterminated
+snippet: unexpected end of file
+status 2
+--- if true; then echo x
+snippet: unexpected end of file
+status 2
+--- case a in a) echo a;; foo
+line 1: syntax error: unexpected newline
+status 2
+--- echo ok; )
+line 1: syntax error near ')'
+status 2
+--- f() echo body
+line 1: syntax error near 'echo'
+status 2
+--- x := 1 +
+expression: missing operand
+status 1
+--- cat <<EOF
+no terminator
+snippet: unexpected end of file
+status 2
+--- for 1 in a; do echo; done
+line 1: syntax error near '1'
+status 2
+--- echo fine
+fine
+status 0
+--- echo ${x:?custom message}; echo unreached
+x: custom message
+[exit 1]

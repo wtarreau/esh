@@ -1,0 +1,46 @@
+# quoting and parameter expansion
+echo 'single $quoted' "double $#x" \$escaped a\ b
+x="a  b   c"
+echo $x
+echo "$x"
+for w in $x; do echo "<$w>"; done
+empty=
+for w in $empty "" "$empty"; do echo "[$w]"; done
+echo "args: $# [$1] [$2] [$*]"
+for a in "$@"; do echo "arg <$a>"; done
+for a in $@; do echo "split <$a>"; done
+set -- one "two three"
+echo "now $# $1 / $2"
+shift
+echo "after shift: $# $1"
+set --
+for a in "$@"; do echo never; done
+echo "no args: $#"
+
+# ${} operators
+unset u
+echo "${u:-default} ${u-dash} ${x:+alt} ${#x}"
+echo "${u:=assigned} $u"
+path=dir.name.tar.gz
+echo ${path#*.} ${path##*.} ${path%.*} ${path%%.*}
+echo ${path:4} ${path:4:4} ${path: -2} ${path:0:-3}
+n=3
+echo ${path:n:2}
+echo "${path#"dir."}"
+echo ${undefined}nothing
+echo $RANDOM | (read r; (( r >= 0 && r < 32768 )) && echo random ok)
+
+# command substitution
+d=$(echo one; echo two)
+echo "$d"
+echo "nested: $(echo "$(echo inner)")"
+echo "status: $(false; echo $?)"
+v=$(exit 3); echo "assign status $?"
+
+# IFS
+IFS=:
+data="a:b::c"
+for f in $data; do echo "f=$f"; done
+IFS="
+"
+echo done

@@ -17,6 +17,9 @@ esh: $(OBJ)
 
 $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h
 
+test: esh
+	@sh tests/run.sh
+
 # footprint estimate of the portable core for a 32-bit target
 size:
 	@mkdir -p .size

@@ -1,0 +1,25 @@
+# each snippet is sourced from a file: syntax errors are found before
+# anything runs, fatal errors (last one) abort the whole script
+try() {
+	print "--- $1"
+	echo "$1" >@code
+	open #3 snippet w
+	print #3 "$code"
+	close #3
+	source snippet
+	echo "status $?"
+}
+try 'echo before; if true; then echo x; fi fi'
+try 'echo before; while true; do echo x; done done'
+try 'echo "unterminated'
+try 'if true; then echo x'
+try 'case a in a) echo a;; foo'
+try 'echo ok; )'
+try 'f() echo body'
+try 'x := 1 +'
+try 'cat <<EOF
+no terminator'
+try 'for 1 in a; do echo; done'
+try 'echo fine'
+try 'echo ${x:?custom message}; echo unreached'
+echo unreached

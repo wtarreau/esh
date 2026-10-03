@@ -1,0 +1,32 @@
+# typed at the REPL: multi-line input and the 'edit' command
+for i in 1 2
+do
+  echo "loop $i"
+done
+edit prog
+a
+n=3
+while (( n > 0 )); do
+  echo "count $n"
+  n--
+done
+.
+l
+2 while (( n > 1 )); do
+i 1 echo start
+a echo end
+a echo junk
+d 8
+l 1,3
+/count
+9 too far
+w
+run
+q
+cat prog
+edit prog
+1 echo changed
+q
+q!
+cat prog
+echo "unterminated

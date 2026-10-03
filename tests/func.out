@@ -1,0 +1,24 @@
+hello world (2 args)
+hello with space (1 args)
+fib 15 = 610
+inner 101
+outer 10 yes
+7 > 5
+3 <= 5
+loop 1
+loop 2
+returned 42
+inside: 2 [x] [y z]
+shifted: y z
+outer kept: 3 outer1
+old body
+new body
+> a
+> b
+> literal $not_expanded
+small() { echo small; }
+echo is a builtin
+nosuch: not found
+small: not found
+nesting too deep
+[exit 1]
