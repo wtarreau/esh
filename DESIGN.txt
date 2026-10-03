@@ -25,9 +25,14 @@ the way they are.
   - Portable C99 with a thin port layer (include/sh_port.h). The core
     only uses a few string functions, strtol/atoi and an allocator; it
     has its own printf-like formatter.
-  - Several sessions may run in parallel (UART + telnet): there is no
-    global mutable state in the core except the registered command
-    tables. Everything lives in struct sh_ctx.
+  - All the state lives in struct sh_ctx (except the registered command
+    tables), which allows several sessions (UART + telnet) but is not a
+    requirement: sharing one shell between consoles is fine too. It was
+    kept because it is cheap: removing it would only drop a parameter
+    from ~170 functions without simplifying any logic, and on register-
+    based CPUs (Xtensa, ARM) "c->field" is a single load relative to a
+    register, while globals usually need an extra literal-pool load (to
+    be verified with the ESP toolchain).
 
 
 2. Source layout
