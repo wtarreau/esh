@@ -24,13 +24,18 @@ enum { FL_NONE = 0, FL_BREAK, FL_CONTINUE, FL_RETURN, FL_EXIT };
 /* token types */
 enum { T_EOF, T_NL, T_SEMI, T_DSEMI, T_AMP, T_AND, T_PIPE, T_OR, T_LPAR, T_RPAR, T_REDIR, T_WORD };
 /* redirection operators */
-enum { R_IN, R_OUT, R_APP, R_HD, R_HDT, R_DUPIN, R_DUPOUT };
+enum { R_IN, R_OUT, R_APP, R_RDWR, R_HD, R_HDT, R_DUPIN, R_DUPOUT };
 /* expansion modes: split fields, single string, case pattern, here-doc/arith */
 enum { X_FIELDS, X_STR, X_PAT, X_HD };
 
+/* redirections: fd is the descriptor, or FD_VAR when it is allocated into
+ * the variable named by [vs, ve) as in "{fd}<file"
+ */
+#define FD_VAR (-2)
 struct tok {
 	int type, op, fd;
 	const char *s, *e;
+	const char *vs, *ve;
 };
 
 /* source text being executed; here-doc bodies are skipped at the newline
@@ -166,6 +171,11 @@ int  heredoc_locate(struct sh_ctx *c, const char *d, int dl, int strip, const ch
 void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fields *f);
 void expand_word(struct sh_ctx *c, const char *p, const char *e, struct fields *f);
 char *expand_str(struct sh_ctx *c, const char *p, const char *e, int mode, int *len);
+
+#if SH_NET
+/* cmd_net.c: "host/port" of a /dev/tcp/host/port redirection */
+struct sh_io *sh_tcp_open(struct sh_ctx *c, const char *spec);
+#endif
 
 /* exec.c */
 int  exec_text(struct sh_ctx *c, const char *text, int len, int ex);

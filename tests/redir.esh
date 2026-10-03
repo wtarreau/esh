@@ -51,3 +51,8 @@ echo abc | cat | cat | cat
 true | false; echo "pipe status $?"
 ! true | false; echo "negated pipe status $?"
 echo "deep $(echo $(echo $(echo nested)))"
+
+# '#' always starts a comment at the beginning of a word
+echo "#3 quoted" not#comment #3 is a comment
+{ echo to fd 3 >&3; } 3>&1
+echo "{fd} on a command" {fd}>alloc.txt; ls alloc.txt

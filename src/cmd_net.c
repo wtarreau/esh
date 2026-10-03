@@ -1,6 +1,9 @@
 /*
- * esh - tcp and udp commands. TCP connections are handles, so print,
- * readline, read, cat and redirections work on them.
+ * esh - tcp and udp commands. TCP connections are file descriptors used
+ * through redirections like files:
+ *
+ *   exec 3<>/dev/tcp/192.168.1.1/80   (or: tcp connect 3 192.168.1.1 80)
+ *   echo "GET / HTTP/1.0" >&3 ; echo >&3 ; cat <&3 ; exec 3<&-
  */
 #include "sh_priv.h"
 
@@ -68,22 +71,47 @@ static int port_arg(struct sh_ctx *c, const char *s, int *port)
 	return 0;
 }
 
+static struct sh_io *tcp_connect(struct sh_ctx *c, const char *host, const char *ps)
+{
+	int port, s;
+
+	if (port_arg(c, ps, &port))
+		return NULL;
+	s = port_tcp_connect(host, port);
+	if (s < 0) {
+		sh_eprintf(c, "tcp: cannot connect to %s:%d\n", host, port);
+		return NULL;
+	}
+	return sock_io(s);
+}
+
+/* target of a "/dev/tcp/host/port" redirection, spec is "host/port" */
+struct sh_io *sh_tcp_open(struct sh_ctx *c, const char *spec)
+{
+	const char *slash = strrchr(spec, '/');
+	struct sh_io *io;
+	char *host;
+
+	if (!slash || slash == spec) {
+		sh_eprintf(c, "/dev/tcp/%s: expected /dev/tcp/host/port\n", spec);
+		return NULL;
+	}
+	host = sh_strndup(spec, slash - spec);
+	if (!host)
+		return NULL;
+	io = tcp_connect(c, host, slash + 1);
+	sh_free(host);
+	return io;
+}
+
 static int t_connect(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_io *io;
-	int port, s;
 
 	if (argc != 4)
 		return sh_usage(c, "tcp");
-	if (port_arg(c, argv[3], &port))
-		return 2;
-	s = port_tcp_connect(argv[2], port);
-	if (s < 0) {
-		sh_eprintf(c, "tcp: cannot connect to %s:%d\n", argv[2], port);
-		return 1;
-	}
-	io = sock_io(s);
-	return !io || sh_handle_new(c, argv[1], io) < 0;
+	io = tcp_connect(c, argv[2], argv[3]);
+	return !io || sh_fd_new(c, argv[1], io) < 0;
 }
 
 static int t_listen(struct sh_ctx *c, int argc, char **argv)
@@ -101,7 +129,7 @@ static int t_listen(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	io = sock_io(s);
-	return !io || sh_handle_new(c, argv[1], io) < 0;
+	return !io || sh_fd_new(c, argv[1], io) < 0;
 }
 
 static int t_accept(struct sh_ctx *c, int argc, char **argv)
@@ -113,7 +141,7 @@ static int t_accept(struct sh_ctx *c, int argc, char **argv)
 
 	if (argc < 3 || argc > 4)
 		return sh_usage(c, "tcp");
-	if ((fd = sh_handle(c, argv[2])) < 0)
+	if ((fd = sh_fd_arg(c, argv[2])) < 0)
 		return 2;
 	if (c->fd[fd]->ops != &so_ops) {
 		sh_eprintf(c, "%s: not a socket\n", argv[2]);
@@ -138,26 +166,14 @@ static int t_accept(struct sh_ctx *c, int argc, char **argv)
 	}
 	sh_setvar(c, "TCP_PEER", peer);
 	io = sock_io(s);
-	return !io || sh_handle_new(c, argv[1], io) < 0;
+	return !io || sh_fd_new(c, argv[1], io) < 0;
 }
 
-static int t_close(struct sh_ctx *c, int argc, char **argv)
-{
-	int fd;
-
-	if (argc != 2)
-		return sh_usage(c, "tcp");
-	if ((fd = sh_handle(c, argv[1])) < 3)
-		return 2;
-	sh_handle_close(c, fd);
-	return 0;
-}
-
+/* <fd> is a descriptor number, or a variable receiving a free one */
 static const struct sh_cmd tcp_sub[] = {
-	{ "connect", t_connect, "connect #n|var host port" },
-	{ "listen",  t_listen,  "listen #n|var port" },
-	{ "accept",  t_accept,  "accept #n|var #listen [timeout_ms]  (sets TCP_PEER)" },
-	{ "close",   t_close,   "close #n" },
+	{ "connect", t_connect, "connect fd|var host port" },
+	{ "listen",  t_listen,  "listen fd|var port" },
+	{ "accept",  t_accept,  "accept fd|var listen_fd [timeout_ms]  (sets TCP_PEER)" },
 };
 
 static int c_tcp(struct sh_ctx *c, int argc, char **argv)
@@ -243,7 +259,7 @@ static int c_udp(struct sh_ctx *c, int argc, char **argv)
 }
 
 SH_CMD_TABLE(sh_net_cmds,
-	{ "tcp", c_tcp, "tcp connect|listen|accept|close ... - TCP connections as handles" },
+	{ "tcp", c_tcp, "tcp connect|listen|accept ... - TCP connections as file descriptors (close: exec 3<&-)" },
 	{ "udp", c_udp, "udp send|recv ... - UDP datagrams" },
 );
 

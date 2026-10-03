@@ -1,5 +1,5 @@
 /*
- * esh - I/O objects: console, memory buffers, files, and handle table.
+ * esh - I/O objects: console, memory buffers, files, and descriptor table.
  */
 #include "sh_priv.h"
 
@@ -7,6 +7,14 @@ void sh_io_init(struct sh_io *io, const struct sh_io_ops *ops)
 {
 	io->ops = ops;
 	io->unget = -1;
+	io->refs = 1;
+}
+
+struct sh_io *sh_io_ref(struct sh_io *io)
+{
+	if (io)
+		io->refs++;
+	return io;
 }
 
 int sh_io_getc(struct sh_io *io, int timeout_ms)
@@ -23,9 +31,9 @@ int sh_io_getc(struct sh_io *io, int timeout_ms)
 	return io->ops->getch(io, timeout_ms);
 }
 
-void sh_io_close(struct sh_io *io)
+void sh_io_unref(struct sh_io *io)
 {
-	if (io && io->ops->close)
+	if (io && --io->refs <= 0 && io->ops->close)
 		io->ops->close(io);
 }
 
@@ -204,9 +212,20 @@ struct sh_bufio *bufio_str(char *s, int len)
 	return b;
 }
 
+/* returns the contents and drops the caller's reference: the data are
+ * only copied if the buffer is still referenced elsewhere.
+ */
 char *bufio_take(struct sh_bufio *b, int *len)
 {
 	char *s = b->data;
+
+	if (b->io.refs > 1) {
+		s = sh_strndup(s ? s : "", b->len);
+		if (len)
+			*len = b->len;
+		sh_io_unref(&b->io);
+		return s;
+	}
 
 	if (!s) {
 		s = sh_malloc(1);
@@ -298,18 +317,18 @@ struct sh_io *sh_file_open(const char *name, const char *mode)
 	return &f->io;
 }
 
-/* ---- handles and fd-level helpers ---- */
+/* ---- file descriptors ---- */
 
 struct sh_io *sh_get_io(struct sh_ctx *c, int fd)
 {
 	return (fd >= 0 && fd < SH_MAX_FD) ? c->fd[fd] : NULL;
 }
 
-static int handle_num(const char *s)
+static int fd_num(const char *s)
 {
 	int n = 0;
 
-	if (*s++ != '#' || !*s)
+	if (!*s)
 		return -1;
 	for (; *s; s++) {
 		if (*s < '0' || *s > '9')
@@ -321,62 +340,63 @@ static int handle_num(const char *s)
 	return n;
 }
 
-int sh_handle(struct sh_ctx *c, const char *spec)
+int sh_fd_arg(struct sh_ctx *c, const char *spec)
 {
-	int n = handle_num(spec);
+	int n = fd_num(spec);
 
 	if (n < 0) {
-		sh_eprintf(c, "%s: bad handle\n", spec);
+		sh_eprintf(c, "%s: bad file descriptor\n", spec);
 		return -1;
 	}
 	if (!c->fd[n]) {
-		sh_eprintf(c, "%s: handle not open\n", spec);
+		sh_eprintf(c, "%s: file descriptor not open\n", spec);
 		return -1;
 	}
 	return n;
 }
 
-int sh_handle_new(struct sh_ctx *c, const char *spec, struct sh_io *io)
+int sh_fd_free(struct sh_ctx *c)
 {
-	char name[16];
 	int n;
 
-	if (spec[0] == '#') {
-		n = handle_num(spec);
-		if (n < 3) {
-			sh_eprintf(c, "%s: bad handle (use #3..#%d)\n", spec, SH_MAX_FD - 1);
-			goto fail;
-		}
-		if (c->fd[n])
-			sh_handle_close(c, n);
-	} else {
-		if (!is_name(spec)) {
-			sh_eprintf(c, "%s: bad variable name\n", spec);
-			goto fail;
-		}
-		for (n = 3; n < SH_MAX_FD && c->fd[n]; n++)
-			;
-		if (n == SH_MAX_FD) {
-			sh_eprintf(c, "no free handle\n");
-			goto fail;
-		}
-		sh_snprintf(name, sizeof(name), "#%d", n);
-		sh_setvar(c, spec, name);
-	}
-	c->fd[n] = io;
-	return n;
-fail:
-	sh_io_close(io);
+	for (n = 3; n < SH_MAX_FD; n++)
+		if (!c->fd[n])
+			return n;
 	return -1;
 }
 
-int sh_handle_close(struct sh_ctx *c, int fd)
+void sh_fd_set(struct sh_ctx *c, int fd, struct sh_io *io)
 {
-	if (fd < 3 || fd >= SH_MAX_FD || !c->fd[fd])
-		return -1;
-	sh_io_close(c->fd[fd]);
-	c->fd[fd] = NULL;
-	return 0;
+	struct sh_io *old = c->fd[fd];
+
+	c->fd[fd] = sh_io_ref(io);
+	sh_io_unref(old);
+}
+
+int sh_fd_new(struct sh_ctx *c, const char *spec, struct sh_io *io)
+{
+	char num[8];
+	int n = fd_num(spec);
+
+	if (n < 0) {
+		if (!is_name(spec)) {
+			sh_eprintf(c, "%s: bad file descriptor or variable name\n", spec);
+			goto fail;
+		}
+		n = sh_fd_free(c);
+		if (n < 0) {
+			sh_eprintf(c, "no free file descriptor\n");
+			goto fail;
+		}
+		sh_snprintf(num, sizeof(num), "%d", n);
+		sh_setvar(c, spec, num);
+	}
+	sh_fd_set(c, n, io);
+	sh_io_unref(io);
+	return n;
+fail:
+	sh_io_unref(io);
+	return -1;
 }
 
 int sh_getc(struct sh_ctx *c, int fd, int timeout_ms)

@@ -10,14 +10,20 @@
 enum { K_NONE, K_IF, K_WHILE, K_UNTIL, K_FOR, K_CASE, K_BRACE, K_GROUP };
 
 struct redir {
-	unsigned char op, fd;
+	signed char fd;          /* or FD_VAR */
+	unsigned char op;
 	char *arg;
 	int len;
+	char *var;               /* "{var}" receiving an allocated descriptor */
 };
 
+/* a temporary redirection: the descriptor's previous object (and its
+ * reference), and the buffer of a ">@var" capture.
+ */
 struct rsave {
 	int fd;
-	struct sh_io *old, *mine;
+	struct sh_io *old;
+	struct sh_bufio *cap;
 	char *var;
 };
 
@@ -140,10 +146,12 @@ static int parse_redir(struct sh_ctx *c, int run, const struct tok *op, struct r
 	int dl = 0, quoted = 0;
 	struct tok w;
 
-	r->arg = NULL;
+	r->arg = r->var = NULL;
 	r->len = 0;
 	r->op = op->op;
 	r->fd = op->fd;
+	if (run && op->fd == FD_VAR)
+		r->var = sh_strndup(op->vs, op->ve - op->vs);
 	lex_next(c, &w);
 	if (c->err)
 		return -1;
@@ -210,110 +218,143 @@ static int null_write(struct sh_io *io, const char *buf, int len)
 }
 
 static const struct sh_io_ops null_ops = { null_getc, null_write, NULL, NULL };
-static struct sh_io null_io = { &null_ops, -1 };
+static struct sh_io null_io = { &null_ops, -1, 1 };
 
-static int fd_arg(const char *s)
+/* opens the target of a redirection to a file, a variable or a device */
+static struct sh_io *redir_open(struct sh_ctx *c, struct redir *r, struct sh_bufio **cap)
 {
-	if (s[0] >= '0' && s[0] <= '9' && !s[1])
-		return s[0] - '0';
-	return -1;
+	static const char *const modes[] = { [R_IN] = "r", [R_OUT] = "w", [R_APP] = "a", [R_RDWR] = "r+" };
+	struct sh_bufio *b;
+	struct sh_io *io;
+	const char *v;
+
+	if (r->arg[0] == '@' && is_name(r->arg + 1)) {
+		v = sh_getvar(c, r->arg + 1);
+		if (r->op == R_IN)
+			b = bufio_str(sh_strdup(v ? v : ""), v ? strlen(v) : 0);
+		else if (r->op == R_OUT || r->op == R_APP) {
+			b = bufio_new(SH_CAPTURE_MAX);
+			if (b && v && r->op == R_APP) {
+				b->io.ops->write(&b->io, v, strlen(v));
+				b->io.ops->write(&b->io, "\n", 1);
+			}
+			*cap = b;
+		} else {
+			sh_eprintf(c, "%s: not supported with <>\n", r->arg);
+			return NULL;
+		}
+		return b ? &b->io : NULL;
+	}
+	if (!strcmp(r->arg, "/dev/null"))
+		return sh_io_ref(&null_io);
+#if SH_NET
+	if (!strncmp(r->arg, "/dev/tcp/", 9))
+		return sh_tcp_open(c, r->arg + 9);
+#endif
+	io = sh_file_open(r->arg, modes[r->op]);
+	if (!io && r->op == R_RDWR)
+		io = sh_file_open(r->arg, "w+");
+	if (!io)
+		sh_eprintf(c, "%s: cannot open\n", r->arg);
+	return io;
 }
 
+/*
+ * Applies redirection <r>. With <sv>, it is temporary and the previous
+ * state is saved there, otherwise it is permanent (exec without command).
+ */
 static int redir_apply(struct sh_ctx *c, struct redir *r, struct rsave *sv)
 {
-	struct sh_io *io = NULL, *mine = NULL;
-	struct sh_bufio *b;
-	const char *v;
-	int n;
+	struct sh_bufio *cap = NULL, *b;
+	struct sh_io *io = NULL;
+	char num[8];
+	int fd = r->fd, n;
 
-	sv->var = NULL;
-	sv->fd = r->fd;
-	if (r->fd >= SH_MAX_FD) {
-		sh_eprintf(c, "%d: bad file descriptor\n", r->fd);
-		return -1;
-	}
 	if (!r->arg)
 		return -1;
+	if (fd == FD_VAR && (r->op == R_DUPIN || r->op == R_DUPOUT) && !strcmp(r->arg, "-")) {
+		/* "{var}<&-" closes the descriptor stored in $var */
+		const char *v = sh_getvar(c, r->var);
+
+		fd = v ? sh_fd_arg(c, v) : -1;
+		if (fd < 0)
+			return -1;
+	} else if (fd == FD_VAR) {
+		fd = sh_fd_free(c);
+		if (fd < 0) {
+			sh_eprintf(c, "no free file descriptor\n");
+			return -1;
+		}
+		sh_snprintf(num, sizeof(num), "%d", fd);
+		sh_setvar(c, r->var, num);
+	}
+	if (fd >= SH_MAX_FD) {
+		sh_eprintf(c, "%d: bad file descriptor\n", fd);
+		return -1;
+	}
 	switch (r->op) {
 	case R_HD: case R_HDT:
 		b = bufio_str(r->arg, r->len);
 		r->arg = NULL;
 		if (!b)
 			return -1;
-		io = mine = &b->io;
+		io = &b->io;
 		break;
 	case R_DUPIN: case R_DUPOUT:
-		n = fd_arg(r->arg);
-		if (n < 0)
-			n = sh_handle(c, r->arg);
-		if (n < 0)
-			return -1;
-		io = c->fd[n];
-		if (!io) {
-			sh_eprintf(c, "%d: bad file descriptor\n", n);
-			return -1;
+		/* "<&-" and ">&-" close the descriptor */
+		if (strcmp(r->arg, "-")) {
+			n = sh_fd_arg(c, r->arg);
+			if (n < 0)
+				return -1;
+			io = sh_io_ref(c->fd[n]);
 		}
 		break;
 	default:
-		if (r->arg[0] == '#') {
-			n = sh_handle(c, r->arg);
-			if (n < 0)
-				return -1;
-			io = c->fd[n];
-			break;
-		}
-		if (r->arg[0] == '@' && is_name(r->arg + 1)) {
-			v = sh_getvar(c, r->arg + 1);
-			if (r->op == R_IN) {
-				b = bufio_str(sh_strdup(v ? v : ""), v ? strlen(v) : 0);
-			} else {
-				b = bufio_new(SH_CAPTURE_MAX);
-				if (b && v && r->op == R_APP) {
-					b->io.ops->write(&b->io, v, strlen(v));
-					b->io.ops->write(&b->io, "\n", 1);
-				}
-				sv->var = b ? sh_strdup(r->arg + 1) : NULL;
-			}
-			if (!b)
-				return -1;
-			io = mine = &b->io;
-			break;
-		}
-		if (!strcmp(r->arg, "/dev/null")) {
-			io = &null_io;
-			break;
-		}
-		io = mine = sh_file_open(r->arg, r->op == R_IN ? "r" : r->op == R_APP ? "a" : "w");
-		if (!io) {
-			sh_eprintf(c, "%s: cannot open\n", r->arg);
+		io = redir_open(c, r, &cap);
+		if (!io)
+			return -1;
+		if (cap && !sv) {
+			sh_eprintf(c, "%s: only valid on a command\n", r->arg);
+			sh_io_unref(io);
 			return -1;
 		}
 	}
-	sv->old = c->fd[r->fd];
-	sv->mine = mine;
-	c->fd[r->fd] = io;
+	if (!sv) {
+		sh_fd_set(c, fd, io);
+		sh_io_unref(io);
+		return 0;
+	}
+	/* our reference on io goes to the descriptor, the previous one to sv */
+	sv->fd = fd;
+	sv->old = c->fd[fd];
+	sv->cap = cap ? (struct sh_bufio *)sh_io_ref(&cap->io) : NULL;
+	sv->var = cap ? sh_strdup(r->arg + 1) : NULL;
+	c->fd[fd] = io;
 	return 0;
 }
 
 static void redir_undo(struct sh_ctx *c, struct rsave *sv, int n)
 {
 	struct sh_bufio *b;
+	struct sh_io *io;
 	int len;
 
 	while (n-- > 0) {
+		io = c->fd[sv[n].fd];
 		c->fd[sv[n].fd] = sv[n].old;
-		if (sv[n].var) {
-			b = (struct sh_bufio *)sv[n].mine;
-			len = b->len;
-			while (len > 0 && b->data[len - 1] == '\n')
-				len--;
+		sh_io_unref(io);
+		b = sv[n].cap;
+		if (!b)
+			continue;
+		len = b->len;
+		while (len > 0 && b->data[len - 1] == '\n')
+			len--;
+		if (sv[n].var)
 			sh_setvarn(c, sv[n].var, strlen(sv[n].var), b->data ? b->data : "", len);
-			if (b->overflow)
-				sh_eprintf(c, "%s: output truncated\n", sv[n].var);
-			sh_free(sv[n].var);
-		}
-		if (sv[n].mine)
-			sh_io_close(sv[n].mine);
+		if (b->overflow)
+			sh_eprintf(c, "%s: output truncated\n", sv[n].var);
+		sh_free(sv[n].var);
+		sh_io_unref(&b->io);
 	}
 }
 
@@ -333,19 +374,16 @@ static int redir_all(struct sh_ctx *c, struct sh_io *in, struct sh_io *out,
 			return -1;
 		*psv = sv;
 	}
-	if (in) {
-		sv[*nsv].fd = 0;
-		sv[*nsv].old = c->fd[0];
-		sv[*nsv].mine = NULL;
+	for (i = 0; i < 2; i++) {
+		struct sh_io *io = i ? out : in;
+
+		if (!io)
+			continue;
+		sv[*nsv].fd = i;
+		sv[*nsv].old = c->fd[i];
+		sv[*nsv].cap = NULL;
 		sv[(*nsv)++].var = NULL;
-		c->fd[0] = in;
-	}
-	if (out) {
-		sv[*nsv].fd = 1;
-		sv[*nsv].old = c->fd[1];
-		sv[*nsv].mine = NULL;
-		sv[(*nsv)++].var = NULL;
-		c->fd[1] = out;
+		c->fd[i] = sh_io_ref(io);
 	}
 	for (i = 0; i < nr; i++) {
 		if (redir_apply(c, &r[i], &sv[*nsv])) {
@@ -386,8 +424,10 @@ static void redir_free(struct redir *r, int nr)
 {
 	int i;
 
-	for (i = 0; i < nr; i++)
+	for (i = 0; i < nr; i++) {
 		sh_free(r[i].arg);
+		sh_free(r[i].var);
+	}
 	sh_free(r);
 }
 
@@ -507,6 +547,14 @@ static SH_NOINLINE void parse_simple(struct sh_ctx *c, int ex, struct sh_io *in,
 		if (redir_all(c, NULL, NULL, r, nr, &sv, &nsv) == 0)
 			redir_undo(c, sv, nsv);
 		c->status = c->subst_status >= 0 ? c->subst_status : 0;
+		goto done;
+	}
+	if (!strcmp(f.b.s, "exec") && f.n == 1) {
+		/* "exec" alone: redirections stay in place */
+		c->status = 0;
+		for (i = 0; i < nr; i++)
+			if (redir_apply(c, &r[i], NULL))
+				c->status = 1;
 		goto done;
 	}
 	argv = sh_malloc((f.n + 1) * sizeof(*argv));
@@ -1040,13 +1088,13 @@ static void parse_pipeline(struct sh_ctx *c, int ex)
 	for (;;) {
 		parse_command(c, ex, in ? &in->io : NULL, &piped, &out);
 		if (in)
-			sh_io_close(&in->io);
+			sh_io_unref(&in->io);
 		in = NULL;
 		if (out && out->overflow)
 			sh_eprintf(c, "pipe: output truncated\n");
 		if (c->err || !piped) {
 			if (out)
-				sh_io_close(&out->io);
+				sh_io_unref(&out->io);
 			break;
 		}
 		lex_next(c, &t);
@@ -1146,9 +1194,11 @@ char *sh_capture(struct sh_ctx *c, const char *p, int len, int *outlen)
 
 	if (!b)
 		return NULL;
-	c->fd[1] = &b->io;
+	c->fd[1] = sh_io_ref(&b->io);
 	c->loops = 0;
 	exec_text(c, p, len, 1);
+	/* the descriptor may have been changed by "exec" in the meantime */
+	sh_io_unref(c->fd[1]);
 	c->fd[1] = save;
 	c->loops = loops;
 	if (c->flow != FL_NONE)

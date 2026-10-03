@@ -1,31 +1,31 @@
-# BASIC-like file handles
-open #3 people.csv w
-print #3 "name,age,city"
-print #3 "alice,31,Paris"
-print #3 "bob,27,New York"
-print #3 -n "carol,45,Rome"
-close #3
+# files through descriptors opened with exec, used with redirections
+exec 3>people.csv
+echo "name,age,city" >&3
+echo "alice,31,Paris" >&3
+echo "bob,27,New York" >&3
+echo -n "carol,45,Rome" >&3
+exec 3>&-
 cat people.csv; echo
 ls people*
 
 # structured reading with a field separator
-open f people.csv r
-echo "handle is $f"
-readline $f header
+exec {f}<people.csv
+echo "descriptor is $f"
+readline header <&$f
 echo "header: $header"
-while read $f -F , name age city; do
+while read -F , name age city; do
 	echo "$name is $age and lives in [$city]"
 	sum+=$age
-done
+done <&$f
 echo "total age $sum"
-eof $f && echo "at eof"
-seek $f 0
-readline $f first; echo "after seek: $first"
-tell $f pos; echo "pos=$pos"
-eof $f || echo "not at eof"
-tell $f pos; echo "pos still $pos"
-close $f
-readline $f x || echo "closed handle refused"
+eof <&$f && echo "at eof"
+seek 0 <&$f
+readline first <&$f; echo "after seek: $first"
+tell pos <&$f; echo "pos=$pos"
+eof <&$f || echo "not at eof"
+tell pos <&$f; echo "pos still $pos"
+exec {f}<&-
+readline x <&$f || echo "closed descriptor refused"
 
 # last variable receives the rest of the line
 echo "a b c d e" >@line
@@ -37,16 +37,17 @@ EOF
 echo "u=$u p=[$p]"
 
 # read/write handle, append, redirect to a handle
-open #4 log.txt a
-echo "via redirect" >#4
-print #4 second line
-close #4
-open #5 log.txt rw
-seek #5 0 end
-print #5 appended
-seek #5 4
-readline #5 l; echo "from offset 4: $l"
-close #5
+exec 4>>log.txt
+echo "via redirect" >&4
+echo second line >&4
+exec 4>&- 5<>log.txt
+seek 0 end <&5
+echo appended >&5
+seek 4 <&5
+readline l <&5; echo "from offset 4: $l"
+exec 6<&5 5<&-
+seek 0 <&6; readline l <&6; echo "shared descriptor still open: $l"
+exec 6<&-
 cat log.txt
 while read l; do echo "<$l>"; done <log.txt
 
@@ -61,14 +62,13 @@ test -s people.csv && echo "and is not empty"
 test -f moved.txt || echo "moved.txt is gone"
 hexdump people.csv 0 20
 cat missing.txt
-open #9 missing.txt r
-open #2 people.csv r
-open #3 bad/name r
-tell #2
-seek #1 0
-close #2
+exec 9<missing.txt
+exec 3<bad/name
+tell
+seek 0 </dev/null
 echo x > ro.txt
-open #3 ro.txt r
-print #3 refused
-seek #3 -5
-close #3
+exec 3<ro.txt
+seek -5 <&3
+echo refused >&3 || echo "write refused"
+exec 3<&-
+echo nope >&7

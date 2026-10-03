@@ -19,9 +19,12 @@ typedef long sh_int;
 struct sh_ctx;
 
 /*
- * I/O objects reachable through handles #0..#N (console, files, sockets,
- * memory buffers...). Extensions may define their own by embedding a
- * struct sh_io as first member and calling sh_io_init().
+ * I/O objects behind file descriptors 0..SH_MAX_FD-1 (console, files,
+ * sockets, memory buffers...). Extensions may define their own by
+ * embedding a struct sh_io as first member and calling sh_io_init().
+ * They are reference-counted since several descriptors may share one
+ * (e.g. after "exec 4>&3"): sh_io_init() gives the caller the first
+ * reference, and close() is called when the last one is dropped.
  */
 struct sh_io;
 struct sh_io_ops {
@@ -33,6 +36,7 @@ struct sh_io_ops {
 struct sh_io {
 	const struct sh_io_ops *ops;
 	int unget;
+	int refs;
 };
 
 /* commands: return the exit status (0 = success) */
@@ -95,18 +99,21 @@ int  sh_break(struct sh_ctx *c);                       /* non-zero once ^C was h
 void sh_hexdump(struct sh_ctx *c, unsigned long addr, const void *buf, int len);
 int  sh_fd_is_console(struct sh_ctx *c, int fd);
 
-/* handles */
+/* I/O objects and file descriptors */
 void sh_io_init(struct sh_io *io, const struct sh_io_ops *ops);
 int  sh_io_getc(struct sh_io *io, int timeout_ms);
-void sh_io_close(struct sh_io *io);
+struct sh_io *sh_io_ref(struct sh_io *io);
+void sh_io_unref(struct sh_io *io);                  /* closes on last reference */
 struct sh_io *sh_file_open(const char *name, const char *mode);
 struct sh_io *sh_get_io(struct sh_ctx *c, int fd);
-int  sh_handle(struct sh_ctx *c, const char *spec);   /* "#n" -> n if open, else error, -1 */
-/* stores io as "#n" (explicit) or in the first free slot whose "#n" name is
- * assigned to variable <spec>. Closes io on failure. Returns n or -1.
+int  sh_fd_arg(struct sh_ctx *c, const char *spec);   /* "3" -> 3 if open, else error, -1 */
+/* installs io (taking over the caller's reference) on descriptor <spec>
+ * which is either a number, or a variable name receiving the number of the
+ * first free descriptor >= 3. Returns the descriptor or -1 (io released).
  */
-int  sh_handle_new(struct sh_ctx *c, const char *spec, struct sh_io *io);
-int  sh_handle_close(struct sh_ctx *c, int fd);
+int  sh_fd_new(struct sh_ctx *c, const char *spec, struct sh_io *io);
+void sh_fd_set(struct sh_ctx *c, int fd, struct sh_io *io); /* replaces, NULL closes */
+int  sh_fd_free(struct sh_ctx *c);                    /* first free fd >= 3, or -1 */
 
 /* variables and numbers */
 const char *sh_getvar(struct sh_ctx *c, const char *name);

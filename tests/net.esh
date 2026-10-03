@@ -1,19 +1,21 @@
-# TCP loopback: connections are handles usable with print/readline/read
+# TCP loopback: connections are descriptors used with redirections
 tcp listen srv 47010 || exit 1
-tcp connect cli 127.0.0.1 47010
+exec {cli}<>/dev/tcp/127.0.0.1/47010
 tcp accept conn $srv 1000
-echo "handles: $srv $cli $conn"
-print $cli "hello server"
-readline $conn msg; echo "server got: $msg"
-echo "hello client" >$conn
-readline $cli reply; echo "client got: $reply"
-read $cli -t 200 nothing; echo "read timeout status $?"
-printf "a,b\nc,d\n" >$cli
-while read $conn -t 200 -F , x y; do echo "x=$x y=$y"; done
-tcp close $cli
-readline $conn last || echo "server sees close"
-close $conn $srv
+echo "descriptors: $srv $cli $conn"
+echo "hello server" >&$cli
+readline msg <&$conn; echo "server got: $msg"
+echo "hello client" >&$conn
+readline reply <&$cli; echo "client got: $reply"
+read -t 200 nothing <&$cli; echo "read timeout status $?"
+printf "a,b\nc,d\n" >&$cli
+while read -t 200 -F , x y; do echo "x=$x y=$y"; done <&$conn
+tcp connect 8 127.0.0.1 47010 && echo "second connection on 8"
+exec {cli}<&- 8<&-
+readline last <&$conn || echo "server sees close"
+exec {conn}<&- {srv}<&-
 tcp accept c2 $srv 10 || echo "closed listener refused"
+exec 3<>/dev/tcp/127.0.0.1/1 || echo "refused connection reported"
 
 # UDP through a small python peer that answers on port 47011
 sh -c 'python3 -c "

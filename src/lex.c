@@ -136,7 +136,7 @@ static const char *lex_redir(const char *p, const char *e, struct tok *t)
 {
 	t->type = T_REDIR;
 	if (*p == '<') {
-		if (t->fd < 0)
+		if (t->fd == -1)
 			t->fd = 0;
 		if (p + 1 < e && p[1] == '<') {
 			if (p + 2 < e && p[2] == '-') {
@@ -150,10 +150,14 @@ static const char *lex_redir(const char *p, const char *e, struct tok *t)
 			t->op = R_DUPIN;
 			return p + 2;
 		}
+		if (p + 1 < e && p[1] == '>') {
+			t->op = R_RDWR;
+			return p + 2;
+		}
 		t->op = R_IN;
 		return p + 1;
 	}
-	if (t->fd < 0)
+	if (t->fd == -1)
 		t->fd = 1;
 	if (p + 1 < e && p[1] == '>') {
 		t->op = R_APP;
@@ -175,6 +179,7 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 	t->type = T_EOF;
 	t->op = 0;
 	t->fd = -1;
+	t->vs = t->ve = NULL;
 	for (;;) {
 		while (p < e && (*p == ' ' || *p == '\t' || *p == '\r'))
 			p++;
@@ -184,8 +189,7 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 				c->err = SH_EINCOMPLETE;
 			continue;
 		}
-		/* '#' followed by a digit is a handle (#3), not a comment */
-		if (p < e && *p == '#' && !(p + 1 < e && p[1] >= '0' && p[1] <= '9')) {
+		if (p < e && *p == '#') {
 			while (p < e && *p != '\n')
 				p++;
 			continue;
@@ -247,6 +251,18 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 			t->fd = *p - '0';
 			p = lex_redir(p + 1, e, t);
 			break;
+		}
+		/* "{name}<..." allocates a descriptor into a variable */
+		if (*p == '{' && p + 1 < e && is_name1(p[1])) {
+			for (q = p + 1; q < e && is_namec(*q); q++)
+				;
+			if (q + 1 < e && *q == '}' && (q[1] == '<' || q[1] == '>')) {
+				t->vs = p + 1;
+				t->ve = q;
+				t->fd = FD_VAR;
+				p = lex_redir(q + 1, e, t);
+				break;
+			}
 		}
 		t->type = T_WORD;
 		while (p < e && !is_meta(*p)) {

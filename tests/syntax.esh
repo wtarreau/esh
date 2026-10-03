@@ -1,11 +1,8 @@
 # each snippet is sourced from a file: syntax errors are found before
 # anything runs, fatal errors (last one) abort the whole script
 try() {
-	print "--- $1"
-	echo "$1" >@code
-	open #3 snippet w
-	print #3 "$code"
-	close #3
+	echo "--- $1"
+	echo "$1" > snippet
 	source snippet
 	echo "status $?"
 }

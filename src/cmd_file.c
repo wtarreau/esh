@@ -1,109 +1,52 @@
 /*
- * esh - BASIC-like file handles and flat file system commands.
+ * esh - file commands. Like other commands, they work on the standard
+ * input and output, so file descriptors opened with "exec" are used
+ * through redirections:
  *
- *   open #3 data.csv r        or   open h data.csv r   (h receives "#3")
- *   readline #3 line ; read #3 -F , name age ; print #3 text ; close #3
+ *   exec 3<data.csv
+ *   readline header <&3
+ *   while read -F , name age; do ...; done <&3
+ *   seek 0 <&3 ; tell pos <&3 ; exec 3<&-
  */
 #include "sh_priv.h"
-
-static const char *fs_mode(const char *m)
-{
-	if (!strcmp(m, "r") || !strcmp(m, "w") || !strcmp(m, "a"))
-		return m;
-	if (!strcmp(m, "rw") || !strcmp(m, "r+"))
-		return "r+";
-	return NULL;
-}
-
-static int c_open(struct sh_ctx *c, int argc, char **argv)
-{
-	const char *mode = argc > 3 ? fs_mode(argv[3]) : "r";
-	struct sh_io *io;
-
-	if (argc < 3 || argc > 4 || !mode)
-		return sh_usage(c, argv[0]);
-	io = sh_file_open(argv[2], mode);
-	if (!io && !strcmp(mode, "r+"))
-		io = sh_file_open(argv[2], "w+");
-	if (!io) {
-		sh_eprintf(c, "%s: cannot open\n", argv[2]);
-		return 1;
-	}
-	return sh_handle_new(c, argv[1], io) < 0;
-}
-
-static int c_close(struct sh_ctx *c, int argc, char **argv)
-{
-	int i, fd, r = 0;
-
-	for (i = 1; i < argc; i++) {
-		fd = sh_handle(c, argv[i]);
-		if (fd < 0) {
-			r = 1;
-			continue;
-		}
-		if (fd < 3) {
-			sh_eprintf(c, "%s: standard handles cannot be closed\n", argv[i]);
-			r = 1;
-			continue;
-		}
-		sh_handle_close(c, fd);
-	}
-	return r;
-}
-
-static int c_print(struct sh_ctx *c, int argc, char **argv)
-{
-	struct sh_strbuf b = { NULL, 0, 0 };
-	int i = 1, fd = 1, nl = 1, first, r;
-
-	if (i < argc && argv[i][0] == '#') {
-		if ((fd = sh_handle(c, argv[i++])) < 0)
-			return 2;
-	}
-	if (i < argc && !strcmp(argv[i], "-n")) {
-		nl = 0;
-		i++;
-	}
-	for (first = i; i < argc; i++) {
-		if (i > first)
-			sb_addc(&b, ' ');
-		sb_adds(&b, argv[i]);
-	}
-	if (nl)
-		sb_addc(&b, '\n');
-	r = sh_write(c, fd, sb_str(&b), b.len) != b.len;
-	if (r && fd != 1)
-		sh_eprintf(c, "#%d: write error\n", fd);
-	sb_free(&b);
-	return r;
-}
 
 static int c_readline(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_strbuf b = { NULL, 0, 0 };
-	int i = 1, fd = 0, r;
+	int r;
 
-	if (i < argc && argv[i][0] == '#') {
-		if ((fd = sh_handle(c, argv[i++])) < 0)
-			return 2;
-	}
-	if (i != argc - 1)
+	if (argc != 2)
 		return sh_usage(c, argv[0]);
-	r = sh_read_line(c, fd, &b, NULL, -1);
-	sh_setvar(c, argv[i], sb_str(&b));
+	r = sh_read_line(c, 0, &b, NULL, -1);
+	sh_setvar(c, argv[1], sb_str(&b));
 	sb_free(&b);
 	return r != 0;
 }
 
+/* returns stdin's object if it is seekable, otherwise reports an error */
+static struct sh_io *seekable_stdin(struct sh_ctx *c)
+{
+	struct sh_io *io = c->fd[0];
+
+	if (!io) {
+		sh_eprintf(c, "standard input is closed\n");
+		return NULL;
+	}
+	if (!io->ops->seek) {
+		sh_eprintf(c, "standard input is not seekable\n");
+		return NULL;
+	}
+	return io;
+}
+
 static int c_eof(struct sh_ctx *c, int argc, char **argv)
 {
-	struct sh_io *io;
-	int fd = 0, ch;
+	struct sh_io *io = c->fd[0];
+	int ch;
 
-	if (argc > 1 && (fd = sh_handle(c, argv[1])) < 0)
-		return 2;
-	io = c->fd[fd];
+	(void)argc; (void)argv;
+	if (!io)
+		return 0;
 	ch = sh_io_getc(io, 0);
 	if (ch >= 0)
 		io->unget = ch;
@@ -113,31 +56,28 @@ static int c_eof(struct sh_ctx *c, int argc, char **argv)
 static int c_seek(struct sh_ctx *c, int argc, char **argv)
 {
 	sh_int pos;
-	int fd, wh = SH_SEEK_SET;
+	int wh = SH_SEEK_SET;
 	struct sh_io *io;
 
-	if (argc < 3 || argc > 4)
+	if (argc < 2 || argc > 3)
 		return sh_usage(c, argv[0]);
-	if ((fd = sh_handle(c, argv[1])) < 0 || sh_arg_int(c, argv[2], &pos))
+	if (sh_arg_int(c, argv[1], &pos))
 		return 2;
-	if (argc > 3) {
-		if (!strcmp(argv[3], "cur"))
+	if (argc > 2) {
+		if (!strcmp(argv[2], "cur"))
 			wh = SH_SEEK_CUR;
-		else if (!strcmp(argv[3], "end"))
+		else if (!strcmp(argv[2], "end"))
 			wh = SH_SEEK_END;
-		else if (strcmp(argv[3], "set"))
+		else if (strcmp(argv[2], "set"))
 			return sh_usage(c, argv[0]);
 	}
-	io = c->fd[fd];
-	if (!io->ops->seek) {
-		sh_eprintf(c, "%s: not seekable\n", argv[1]);
+	if (!(io = seekable_stdin(c)))
 		return 1;
-	}
 	if (wh == SH_SEEK_CUR && io->unget >= 0)
 		pos--;
 	io->unget = -1;
 	if (io->ops->seek(io, pos, wh) < 0) {
-		sh_eprintf(c, "%s: cannot seek to %ld\n", argv[1], (long)pos);
+		sh_eprintf(c, "seek: cannot seek to %ld\n", (long)pos);
 		return 1;
 	}
 	return 0;
@@ -147,16 +87,15 @@ static int c_tell(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_io *io;
 	long pos;
-	int fd, peeked;
+	int peeked;
 
-	if (argc < 2 || argc > 3)
+	if (argc > 2)
 		return sh_usage(c, argv[0]);
-	if ((fd = sh_handle(c, argv[1])) < 0)
-		return 2;
-	io = c->fd[fd];
+	if (!(io = seekable_stdin(c)))
+		return 1;
 	peeked = io->unget >= 0;
-	if (!io->ops->seek || (pos = io->ops->seek(io, 0, SH_SEEK_CUR)) < 0) {
-		sh_eprintf(c, "%s: not seekable\n", argv[1]);
+	if ((pos = io->ops->seek(io, 0, SH_SEEK_CUR)) < 0) {
+		sh_eprintf(c, "tell: cannot get the position\n");
 		return 1;
 	}
 	if (peeked) {
@@ -165,8 +104,8 @@ static int c_tell(struct sh_ctx *c, int argc, char **argv)
 		io->unget = -1;
 		io->ops->seek(io, pos, SH_SEEK_SET);
 	}
-	if (argc > 2)
-		return sh_setvar_int(c, argv[2], pos) != 0;
+	if (argc > 1)
+		return sh_setvar_int(c, argv[1], pos) != 0;
 	sh_printf(c, "%ld\n", pos);
 	return 0;
 }
@@ -206,6 +145,9 @@ static int c_ls(struct sh_ctx *c, int argc, char **argv)
 static int copy_io(struct sh_ctx *c, struct sh_io *in, int fd)
 {
 	int interactive = in == &c->conio.io;
+
+	if (!in)
+		return 0;
 	char buf[128];
 	int n = 0, ch;
 
@@ -233,9 +175,8 @@ static int c_cat(struct sh_ctx *c, int argc, char **argv)
 	if (argc == 1)
 		return copy_io(c, c->fd[0], 1) < 0;
 	for (i = 1; i < argc; i++) {
-		if (argv[i][0] == '#') {
-			int fd = sh_handle(c, argv[i]);
-			if (fd < 0 || copy_io(c, c->fd[fd], 1) < 0)
+		if (!strcmp(argv[i], "-")) {
+			if (copy_io(c, c->fd[0], 1) < 0)
 				r = 1;
 			continue;
 		}
@@ -247,7 +188,7 @@ static int c_cat(struct sh_ctx *c, int argc, char **argv)
 		}
 		if (copy_io(c, io, 1) < 0)
 			r = 1;
-		sh_io_close(io);
+		sh_io_unref(io);
 	}
 	return r;
 }
@@ -292,7 +233,7 @@ static int c_cp(struct sh_ctx *c, int argc, char **argv)
 	out = sh_file_open(argv[2], "w");
 	if (!out) {
 		sh_eprintf(c, "%s: cannot create\n", argv[2]);
-		sh_io_close(in);
+		sh_io_unref(in);
 		return 1;
 	}
 	do {
@@ -308,8 +249,8 @@ static int c_cp(struct sh_ctx *c, int argc, char **argv)
 			n = 0;
 		}
 	} while (ch >= 0);
-	sh_io_close(in);
-	sh_io_close(out);
+	sh_io_unref(in);
+	sh_io_unref(out);
 	return r;
 }
 
@@ -335,10 +276,8 @@ static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 
 	if (argc < 2 || !strcmp(argv[1], "-")) {
 		io = c->fd[0];
-	} else if (argv[1][0] == '#') {
-		if ((n = sh_handle(c, argv[1])) < 0)
-			return 2;
-		io = c->fd[n];
+		if (!io)
+			return 1;
 	} else {
 		io = sh_file_open(argv[1], "r");
 		if (!io) {
@@ -368,23 +307,20 @@ static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 	}
 out:
 	if (own)
-		sh_io_close(io);
+		sh_io_unref(io);
 	return 0;
 }
 
 SH_CMD_TABLE(sh_file_cmds,
-	{ "open",     c_open,     "open #n|var file [r|w|a|rw] - open a file as handle #n" },
-	{ "close",    c_close,    "close #n... - close handles" },
-	{ "print",    c_print,    "print [#n] [-n] args... - write a line to a handle (default stdout)" },
-	{ "readline", c_readline, "readline [#n] var - read a whole line" },
-	{ "eof",      c_eof,      "eof [#n] - succeed if at end of input" },
-	{ "seek",     c_seek,     "seek #n pos [set|cur|end] - move in a file" },
-	{ "tell",     c_tell,     "tell #n [var] - current position" },
+	{ "readline", c_readline, "readline var - read a whole line from stdin" },
+	{ "eof",      c_eof,      "eof - succeed if stdin is at its end" },
+	{ "seek",     c_seek,     "seek pos [set|cur|end] - move in the file on stdin (seek 0 <&3)" },
+	{ "tell",     c_tell,     "tell [var] - position in the file on stdin" },
 	{ "ls",       c_ls,       "ls [pattern...] - list files (with sizes)" },
-	{ "cat",      c_cat,      "cat [file|#n...] - print files (or stdin)" },
+	{ "cat",      c_cat,      "cat [file|-...] - print files (or stdin)" },
 	{ "rm",       c_rm,       "rm file... - remove files" },
 	{ "mv",       c_mv,       "mv from to - rename a file" },
 	{ "cp",       c_cp,       "cp from to - copy a file" },
 	{ "df",       c_df,       "df - file system usage" },
-	{ "hexdump",  c_hexdump,  "hexdump [file|#n|-] [offset [len]] - hex dump" },
+	{ "hexdump",  c_hexdump,  "hexdump [file|-] [offset [len]] - hex dump (default: stdin)" },
 );

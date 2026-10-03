@@ -29,4 +29,8 @@ abc
 pipe status 1
 negated pipe status 0
 deep nested
+#3 quoted not#comment
+to fd 3
+{fd} on a command
+       0  alloc.txt
 [exit 0]

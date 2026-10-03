@@ -78,7 +78,7 @@ static int ed_load(struct ed *e)
 		} else if (ch >= 0)
 			sb_addc(&b, ch);
 	} while (ch >= 0);
-	sh_io_close(io);
+	sh_io_unref(io);
 	sb_free(&b);
 	e->dirty = 0;
 	sh_printf(e->c, "%s: %d lines\n", e->name, e->n);
@@ -99,7 +99,7 @@ static int ed_save(struct ed *e, const char *name)
 		if (io->ops->write(io, e->ln[i], l) != l || io->ops->write(io, "\n", 1) != 1)
 			r = -1;
 	}
-	sh_io_close(io);
+	sh_io_unref(io);
 	if (r)
 		sh_eprintf(e->c, "%s: write error\n", name);
 	else {

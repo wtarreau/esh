@@ -15,6 +15,15 @@ static int c_false(struct sh_ctx *c, int argc, char **argv)
 	return 1;
 }
 
+/* writes b to stdout, reports errors (e.g. stdout closed or read-only) */
+static int write_out(struct sh_ctx *c, const char *cmd, struct sh_strbuf *b)
+{
+	if (!b->len || sh_write(c, 1, sb_str(b), b->len) == b->len)
+		return 0;
+	sh_eprintf(c, "%s: write error\n", cmd);
+	return 1;
+}
+
 static int c_echo(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_strbuf b = { NULL, 0, 0 };
@@ -45,9 +54,9 @@ static int c_echo(struct sh_ctx *c, int argc, char **argv)
 	}
 	if (nl)
 		sb_addc(&b, '\n');
-	sh_write(c, 1, sb_str(&b), b.len);
+	i = write_out(c, argv[0], &b);
 	sb_free(&b);
-	return 0;
+	return i;
 }
 
 static int c_printf(struct sh_ctx *c, int argc, char **argv)
@@ -162,7 +171,8 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 			}
 		}
 	} while (!stop && used && ai < argc);
-	sh_write(c, 1, sb_str(&b), b.len);
+	if (write_out(c, argv[0], &b))
+		ret = 1;
 	sb_free(&b);
 	sb_free(&f);
 	return ret;
@@ -196,7 +206,7 @@ static int t_file(const char *name, int nonempty)
 
 	if (io && nonempty)
 		r = io->ops->seek && io->ops->seek(io, 0, SH_SEEK_END) > 0;
-	sh_io_close(io);
+	sh_io_unref(io);
 	return r;
 }
 
@@ -444,6 +454,14 @@ static int c_return(struct sh_ctx *c, int argc, char **argv)
 	return (int)n & 255;
 }
 
+/* "exec" alone with redirections is handled by the parser */
+static int c_exec(struct sh_ctx *c, int argc, char **argv)
+{
+	(void)argc; (void)argv;
+	sh_eprintf(c, "exec: only redirections are supported\n");
+	return 2;
+}
+
 static int c_source(struct sh_ctx *c, int argc, char **argv)
 {
 	if (argc < 2)
@@ -457,14 +475,11 @@ static int c_read(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_strbuf line = { NULL, 0, 0 };
 	const char *prompt = NULL, *ifs, *p, *s, *e;
-	int i, fd = 0, sep = 0, to = -1, r, nv;
+	int i, sep = 0, to = -1, r, nv;
 	sh_int v;
 
 	for (i = 1; i < argc; i++) {
-		if (argv[i][0] == '#') {
-			if ((fd = sh_handle(c, argv[i])) < 0)
-				return 2;
-		} else if (!strcmp(argv[i], "-r")) {
+		if (!strcmp(argv[i], "-r")) {
 			;
 		} else if (!strcmp(argv[i], "-F") && i + 1 < argc) {
 			sep = argv[++i][0];
@@ -480,7 +495,7 @@ static int c_read(struct sh_ctx *c, int argc, char **argv)
 		} else
 			break;
 	}
-	r = sh_read_line(c, fd, &line, prompt, to);
+	r = sh_read_line(c, 0, &line, prompt, to);
 	nv = argc - i;
 	if (!nv) {
 		sh_setvar(c, "REPLY", sb_str(&line));
@@ -655,7 +670,8 @@ SH_CMD_TABLE(sh_core_cmds,
 	{ "exit",     c_return,  "exit [n] - leave the shell" },
 	{ "source",   c_source,  "source file [args...] - run a script in the current shell" },
 	{ ".",        c_source,  ". file [args...] - same as source" },
-	{ "read",     c_read,    "read [#h] [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
+	{ "exec",     c_exec,    "exec redirections... - make redirections permanent (exec 3<file, exec 3<&-)" },
+	{ "read",     c_read,    "read [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },
 	{ "help",     c_help,    "help [cmd] - list commands or show usage" },

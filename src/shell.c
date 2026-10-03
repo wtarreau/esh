@@ -75,6 +75,7 @@ static void core_init(void)
 struct sh_ctx *sh_new(struct sh_stream *con)
 {
 	struct sh_ctx *c;
+	int i;
 
 	core_init();
 	c = sh_malloc(sizeof(*c));
@@ -84,7 +85,8 @@ struct sh_ctx *sh_new(struct sh_stream *con)
 	c->con = con;
 	sh_io_init(&c->conio.io, &sh_conio_ops);
 	c->conio.c = c;
-	c->fd[0] = c->fd[1] = c->fd[2] = &c->conio.io;
+	for (i = 0; i < 3; i++)
+		c->fd[i] = sh_io_ref(&c->conio.io);
 	c->frame = &c->root;
 	c->rnd = port_ms() * 2654435761UL + 1;
 	c->last_poll = port_ms();
@@ -100,8 +102,8 @@ void sh_destroy(struct sh_ctx *c)
 
 	if (!c)
 		return;
-	for (i = 3; i < SH_MAX_FD; i++)
-		sh_handle_close(c, i);
+	for (i = 0; i < SH_MAX_FD; i++)
+		sh_fd_set(c, i, NULL);
 	vars_free(c);
 	sh_free(c->cin);
 	sh_free(c->root.owned);
@@ -226,13 +228,13 @@ int sh_source(struct sh_ctx *c, const char *name, int argc, char **argv)
 	while ((ch = sh_io_getc(io, -1)) >= 0) {
 		if (b.len >= SH_SCRIPT_MAX) {
 			sh_eprintf(c, "%s: file too large\n", name);
-			sh_io_close(io);
+			sh_io_unref(io);
 			sb_free(&b);
 			return c->status = 1;
 		}
 		sb_addc(&b, ch);
 	}
-	sh_io_close(io);
+	sh_io_unref(io);
 	if (argc > 0) {
 		c->argc = argc;
 		c->argv = argv;

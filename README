@@ -8,9 +8,10 @@ functions, edit and run scripts stored on the device and use device-specific
 commands ("wifi", "mem", "gpio"...), all without reflashing.
 
 The language is a pragmatic subset of the Bourne shell with bash-like
-integer arithmetic, BASIC-style file handles and a few extensions. The core
-is written in portable C99, depends only on a thin port layer, and executes
-scripts directly from their text (no syntax tree), so it fits in an ESP8266.
+integer arithmetic, convenient line and field oriented file reading and a
+few extensions. The core is written in portable C99, depends only on a thin
+port layer, and executes scripts directly from their text (no syntax tree),
+so it fits in an ESP8266.
 
     $ x:=3+5; x+=2; echo $x
     10
@@ -19,7 +20,7 @@ scripts directly from their text (no syntax tree), so it fits in an ESP8266.
     > hello
     > EOF
     <hello>
-    $ open h data.csv r; while read $h -F , name age; do echo "$name is $age"; done; close $h
+    $ while read -F , name age; do echo "$name is $age"; done < data.csv
 
 Building and testing (Unix port)
 --------------------------------
@@ -89,8 +90,7 @@ Bourne shell subset
     "local", "return [n]"
   - "break [n]", "continue [n]", "shift [n]", "set -- args", "set -x", "exit
     [n]", "source file" / ". file"
-  - quoting '...', "...", "\x", comments "#" (but "#3" is a handle, see
-    below)
+  - quoting '...', "...", "\x", comments "#"
   - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
     "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",
     "${x:off}", "${x:off:len}", "$?", "$(cmd)", "$((expr))"
@@ -123,45 +123,57 @@ string assignment as in the Bourne shell.
 Redirections, pipes and capture
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-  - "< f", "> f", ">> f", "2>&1", "n>f", ">&n"
+  - "< f", "> f", ">> f", "<> f" (read-write), "2>&1", "n>f", ">&n",
+    "<&-"/">&-" (close)
   - here-docs "<<EOF", "<<-EOF" (leading tabs stripped) and "<<'EOF'" (no
     expansion). They become the command's standard input, including for
     functions and loops
-  - ">#3", "<#3": to/from an open handle
+  - "exec" without a command makes its redirections permanent: "exec
+    3<file", "exec 4>>log", "exec 3<&-". "{var}" instead of a number
+    allocates a free descriptor (>= 3) into "$var", and "exec {var}<&-"
+    closes it, as in bash
+  - "/dev/tcp/host/port" connects to a TCP server, and "/dev/null" is always
+    available
   - ">@var", ">>@var": capture output into a variable (trailing newlines
     removed), no subshell needed
   - "<@var": use a variable as standard input
   - "a | b" runs "a" with its output collected in memory (up to
     "SH_CAPTURE_MAX"), then "b" reading it
 
-Files and handles (BASIC style)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Files
+~~~~~
 
-    open #3 log.txt a            # or: open h log.txt a   ($h is then "#3")
-    print #3 "value is" $x       # print [#n] [-n] args...  (default: stdout)
-    readline #3 line             # whole line, status 1 at end of file
-    # split on a separator (default: $IFS); last var gets the rest
-    read #3 -F , name age rest
-    eof #3 && echo done
-    seek #3 0 [set|cur|end] ; tell #3 pos ; close #3
+Commands work on their standard input and output, and files kept open are
+file descriptors used through redirections:
 
-"read [#n] [-F sep] [-p prompt] [-t ms] [var...]" and "inkey var [ms]" (one
-key) read from standard input by default. File commands: "ls [pattern]",
-"cat [file|#n]", "cp", "mv", "rm", "df", "hexdump [file|#n] [off [len]]",
-"test -e/-f/-s file".
+    exec {f}<data.csv              # opens a free descriptor, stored in $f
+    readline header <&$f           # whole line, status 1 at end of file
+    # split on a separator (default: $IFS)
+    while read -F , name age rest; do ...; done <&$f
+    eof <&$f && echo done
+    seek 0 <&$f ; seek 0 end <&$f ; tell pos <&$f
+    exec {f}<&-                    # closes it
+    exec 3>>log.txt ; echo "value is $x" >&3 ; exec 3>&-
+
+"read [-F sep] [-p prompt] [-t ms] [var...]", "readline var", "eof", "seek
+pos [set|cur|end]", "tell [var]" and "inkey var [ms]" (one key) use the
+standard input. On the interactive console, commands reading their input get
+edited lines, "^D" ends the input and "^C" interrupts them. File commands:
+"ls [pattern]", "cat [file|-]", "cp", "mv", "rm", "df", "hexdump [file|-]
+[off [len]]", "test -e/-f/-s file".
 
 Networking
 ~~~~~~~~~~
 
-TCP connections are handles, so "print", "readline", "read", "cat" and
-redirections work on them:
+TCP connections are file descriptors. The "tcp" sub-commands take either a
+descriptor number or the name of a variable receiving a free one:
 
-    tcp connect h example.com 80
-    print $h "GET / HTTP/1.0\r\n" ; cat $h ; close $h
+    exec {h}<>/dev/tcp/192.168.1.1/80   # or: tcp connect h 192.168.1.1 80
+    printf "GET / HTTP/1.0\r\n\r\n" >&$h ; cat <&$h ; exec {h}<&-
     tcp listen srv 8080
     tcp accept c $srv 5000
     echo "peer $TCP_PEER"
-    readline $c req
+    readline req <&$c
     udp send 192.168.1.10 5000 hello
     udp recv 5000 msg 1000 && echo "$msg from $UDP_FROM:$UDP_PORT"
 
