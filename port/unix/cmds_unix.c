@@ -1,16 +1,21 @@
 /*
  * esh - Unix-specific commands, also serving as examples of extensions:
- * mem/peek/poke (guarded against bad addresses), msr, and execution of
- * external programs for names that are not builtins.
+ * mem (guarded against bad addresses), peek/poke and msr (not with
+ * nolibc), and execution of external programs for names that are not
+ * builtins.
  */
 #include "compat.h"
+#ifndef NOLIBC
 #include <setjmp.h>
+#endif
 #include "sh.h"
 #include "port_unix.h"
 
 struct sh_stream *unix_stdio_stream;
 
-/* ---- memory access, with SIGSEGV/SIGBUS turned into errors ---- */
+/* ---- memory access, with bad addresses turned into errors ---- */
+
+#ifndef NOLIBC
 
 static sigjmp_buf mem_jb;
 static volatile sig_atomic_t mem_guard;
@@ -51,6 +56,26 @@ static int mem_copy(volatile unsigned char *dst, volatile const unsigned char *s
 	sigaction(SIGBUS, &o2, NULL);
 	return ok ? 0 : -1;
 }
+
+#else /* NOLIBC */
+
+/* Without setjmp nor signal handlers, let the kernel do the copy: it
+ * fails with EFAULT on a bad address, on either side. The access width
+ * is not guaranteed, which only matters for device registers.
+ */
+static int mem_copy(void *dst, const void *src, int width, int len)
+{
+	struct iovec l, r;
+
+	(void)width;
+	l.iov_base = dst;
+	l.iov_len = len;
+	r.iov_base = (void *)src;
+	r.iov_len = len;
+	return process_vm_readv(getpid(), &l, 1, &r, 1, 0) == len ? 0 : -1;
+}
+
+#endif
 
 union mval {
 	uint8_t b;
@@ -171,6 +196,8 @@ static int c_mem(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, mem_sub, sizeof(mem_sub) / sizeof(mem_sub[0]));
 }
 
+#ifndef NOLIBC
+
 /* BASIC style */
 static int c_peek(struct sh_ctx *c, int argc, char **argv)
 {
@@ -269,11 +296,15 @@ static int c_msr(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, msr_sub, sizeof(msr_sub) / sizeof(msr_sub[0]));
 }
 
+#endif /* !NOLIBC */
+
 SH_CMD_TABLE(unix_cmds,
 	{ "mem",  c_mem,  "mem read|write|dump|alloc|free ... - access process memory" },
+#ifndef NOLIBC
 	{ "peek", c_peek, "peek addr - read a byte (decimal)" },
 	{ "poke", c_poke, "poke addr value - write a byte" },
 	{ "msr",  c_msr,  "msr read|write reg [value] [cpu] - x86 model specific registers" },
+#endif
 );
 
 void unix_cmds_register(void)

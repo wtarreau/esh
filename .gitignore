@@ -2,3 +2,5 @@
 *.su
 /esh
 /.size/
+/esh-nolibc
+/.uapi/

@@ -1,7 +1,7 @@
 /*
  * esh - Unix port: time, flat file system in the current directory,
- * BSD sockets, and console streams for stdio and telnet clients. The
- * system is only accessed through compat.h.
+ * BSD sockets, and console streams for stdio and telnet clients. It
+ * builds with a regular libc or with nolibc (see compat.h).
  */
 #include "compat.h"
 #include "sh.h"

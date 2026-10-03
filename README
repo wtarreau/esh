@@ -27,6 +27,15 @@ Building and testing (Unix port)
     make            # builds ./esh
     make test       # script tests, REPL tests and a pty line-editing test
     make size       # code size of the portable core built for a 32-bit target
+    make nolibc     # builds ./esh-nolibc, a static binary using nolibc
+    make test-nolibc
+
+The nolibc build uses "NOLIBC_INC" (default: "../nolibc/sysroot/include")
+and kernel UAPI headers found in "UAPI_INC". By default, a directory of
+symlinks to the distribution's "/usr/include/{linux,asm,asm-generic}" is
+created, so that no libc header is visible. With nolibc, host names must be
+numeric IPv4 addresses (or "localhost"). "peek", "poke" and "msr" are not
+available, and "mem" accesses do not guarantee the access width.
 
     esh [-d dir] [-x] [-c command | script [args...]]
     esh [-d dir] -l port          # serve sessions to telnet clients

@@ -1,10 +1,11 @@
 Porting esh and adding commands
 ===============================
 
-The core ("src/") only uses "string.h" functions, "snprintf"/"vsnprintf",
-the allocator configured in "sh_config.h", and the functions declared in
-"include/sh_port.h". A port provides those functions and runs one shell
-context per console.
+The core ("src/") only uses a few "string.h" functions, "strtol"/"atoi", the
+allocator configured in "sh_config.h", and the functions declared in
+"include/sh_port.h". It has its own printf-like formatter ("sh_snprintf()"),
+so the libc's printf is not needed. A port provides those functions and runs
+one shell context per console.
 
 1. The port interface ("include/sh_port.h")
 -------------------------------------------
@@ -68,6 +69,10 @@ The ESP8266 NONOS SDK is not suitable because the shell blocks while it
 waits for input. Use the RTOS SDK. A telnet console is simply another stream
 on a socket. See "ustream_init_telnet()" in "port/unix/port_unix.c", which
 handles the telnet negotiation and runs a separate "sh_ctx" per connection.
+
+The Unix port ("port/unix/") builds with glibc or with nolibc. Its
+"compat.h" shows which system calls stand in for the libc functions nolibc
+lacks.
 
 2. Configuration for small targets
 ----------------------------------

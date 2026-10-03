@@ -10,6 +10,15 @@ UNIX_SRC = port/unix/port_unix.c port/unix/cmds_unix.c port/unix/main.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
 
+# nolibc build: NOLIBC_INC points to nolibc's sysroot, UAPI_INC to kernel
+# UAPI headers (linux/, asm/, asm-generic/) without any libc header, such
+# as those installed by the kernel's "make headers_install". By default a
+# directory of symlinks to the distro's UAPI headers is created.
+NOLIBC_INC ?= ../nolibc/sysroot/include
+UAPI_INC   ?= .uapi
+MULTIARCH  := $(shell $(CC) -print-multiarch 2>/dev/null)
+NOLIBC_CFLAGS ?= -Os -g -Wall -Wextra -fno-asynchronous-unwind-tables -fno-ident
+
 all: esh
 
 esh: $(OBJ)
@@ -17,8 +26,23 @@ esh: $(OBJ)
 
 $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h port/unix/compat.h
 
+nolibc: esh-nolibc
+
+esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
+	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
+		-include nolibc.h -Iinclude -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
+
+.uapi/linux:
+	mkdir -p .uapi
+	ln -sfn /usr/include/linux .uapi/linux
+	ln -sfn /usr/include/asm-generic .uapi/asm-generic
+	ln -sfn $(if $(wildcard /usr/include/$(MULTIARCH)/asm),/usr/include/$(MULTIARCH)/asm,/usr/include/asm) .uapi/asm
+
 test: esh
 	@sh tests/run.sh
+
+test-nolibc: esh-nolibc
+	@ESH=./esh-nolibc sh tests/run.sh
 
 # footprint estimate of the portable core for a 32-bit target
 size:
@@ -30,6 +54,7 @@ size:
 	@rm -rf .size
 
 clean:
-	rm -f esh $(OBJ)
+	rm -f esh esh-nolibc $(OBJ)
+	rm -rf .uapi
 
-.PHONY: all test size clean
+.PHONY: all test test-nolibc nolibc size clean

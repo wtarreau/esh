@@ -3,7 +3,7 @@
 # stdout+stderr with the matching .out file. Set UPDATE=1 to regenerate.
 
 top=$(cd "$(dirname "$0")/.." && pwd)
-esh="$top/esh"
+esh=$(cd "$(dirname "${ESH:-$top/esh}")" && pwd)/$(basename "${ESH:-$top/esh}")
 pass=0
 fail=0
 
