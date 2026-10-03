@@ -29,6 +29,7 @@ $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/un
 nolibc: esh-nolibc
 
 esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
+	@test -e $(NOLIBC_INC)/nolibc.h || { echo "nolibc.h not found in NOLIBC_INC=$(NOLIBC_INC)"; exit 1; }
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
 		-include nolibc.h -Iinclude -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
