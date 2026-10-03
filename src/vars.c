@@ -23,11 +23,11 @@ const char *sh_getvarn(struct sh_ctx *c, const char *name, int n)
 		c->rnd ^= c->rnd << 13;
 		c->rnd ^= c->rnd >> 7;
 		c->rnd ^= c->rnd << 17;
-		snprintf(c->num, sizeof(c->num), "%lu", (c->rnd >> 5) & 32767);
+		sh_snprintf(c->num, sizeof(c->num), "%lu", (c->rnd >> 5) & 32767);
 		return c->num;
 	}
 	if (n == 2 && !memcmp(name, "MS", 2)) {
-		snprintf(c->num, sizeof(c->num), "%lu", port_ms());
+		sh_snprintf(c->num, sizeof(c->num), "%lu", port_ms());
 		return c->num;
 	}
 	return NULL;
@@ -71,7 +71,7 @@ int sh_setvar_int(struct sh_ctx *c, const char *name, sh_int v)
 {
 	char buf[24];
 
-	snprintf(buf, sizeof(buf), "%ld", v);
+	sh_snprintf(buf, sizeof(buf), "%ld", v);
 	return sh_setvar(c, name, buf);
 }
 

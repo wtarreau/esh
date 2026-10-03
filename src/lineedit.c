@@ -62,7 +62,7 @@ static void le_refresh(struct le *l)
 	out(l, l->buf, l->len);
 	out(l, "\x1b[K", 3);
 	if (l->len > l->pos) {
-		n = snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
+		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
 		out(l, tmp, n);
 	}
 }

@@ -165,7 +165,7 @@ static void ed_input(struct ed *e, int at, char *buf)
 	int n;
 
 	for (;;) {
-		snprintf(prompt, sizeof(prompt), "%4d+ ", at + 1);
+		sh_snprintf(prompt, sizeof(prompt), "%4d+ ", at + 1);
 		n = sh_readline(e->c, prompt, buf, SH_LINE_MAX, NULL);
 		if (n < 0 || !strcmp(buf, "."))
 			return;
@@ -208,7 +208,7 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, argv[0]);
 	memset(&e, 0, sizeof(e));
 	e.c = c;
-	snprintf(e.name, sizeof(e.name), "%s", argv[1]);
+	sh_snprintf(e.name, sizeof(e.name), "%s", argv[1]);
 	buf = sh_malloc(SH_LINE_MAX);
 	if (!buf)
 		return 1;
@@ -234,7 +234,7 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 				if (n > e.n)
 					continue;
 				/* edit in place with the line editor */
-				snprintf(prompt, sizeof(prompt), "%4d  ", n);
+				sh_snprintf(prompt, sizeof(prompt), "%4d  ", n);
 				i = sh_readline(c, prompt, buf, SH_LINE_MAX, e.ln[n - 1]);
 				if (i < 0)
 					continue;
@@ -286,7 +286,7 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 			while (*p == ' ')
 				p++;
 			if (*p)
-				snprintf(e.name, sizeof(e.name), "%s", p);
+				sh_snprintf(e.name, sizeof(e.name), "%s", p);
 			ed_save(&e, e.name);
 			continue;
 		case 'a':

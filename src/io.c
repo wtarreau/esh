@@ -326,7 +326,7 @@ int sh_handle_new(struct sh_ctx *c, const char *spec, struct sh_io *io)
 			sh_eprintf(c, "no free handle\n");
 			goto fail;
 		}
-		snprintf(name, sizeof(name), "#%d", n);
+		sh_snprintf(name, sizeof(name), "#%d", n);
 		sh_setvar(c, spec, name);
 	}
 	c->fd[n] = io;
@@ -373,7 +373,7 @@ int sh_vfdprintf(struct sh_ctx *c, int fd, const char *fmt, va_list ap)
 	int n;
 
 	va_copy(aq, ap);
-	n = vsnprintf(tmp, sizeof(tmp), fmt, aq);
+	n = sh_vsnprintf(tmp, sizeof(tmp), fmt, aq);
 	va_end(aq);
 	if (n < 0)
 		return n;
@@ -381,7 +381,7 @@ int sh_vfdprintf(struct sh_ctx *c, int fd, const char *fmt, va_list ap)
 		p = sh_malloc(n + 1);
 		if (!p)
 			return -1;
-		vsnprintf(p, n + 1, fmt, ap);
+		sh_vsnprintf(p, n + 1, fmt, ap);
 	}
 	n = sh_write(c, fd, p, n);
 	if (p != tmp)

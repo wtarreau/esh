@@ -10,6 +10,12 @@
 #include "sh_port.h"
 
 typedef long sh_int;
+
+#ifdef __GNUC__
+#define SH_PRINTF(f, a) __attribute__((format(printf, f, a)))
+#else
+#define SH_PRINTF(f, a)
+#endif
 struct sh_ctx;
 
 /*
@@ -75,10 +81,13 @@ int  sh_usage(struct sh_ctx *c, const char *name);    /* prints help line, retur
 /* I/O for commands; fd 0/1/2 follow redirections */
 int  sh_write(struct sh_ctx *c, int fd, const void *buf, int len);
 int  sh_puts(struct sh_ctx *c, const char *s);
-int  sh_printf(struct sh_ctx *c, const char *fmt, ...);
-int  sh_eprintf(struct sh_ctx *c, const char *fmt, ...);
-int  sh_fdprintf(struct sh_ctx *c, int fd, const char *fmt, ...);
-int  sh_vfdprintf(struct sh_ctx *c, int fd, const char *fmt, va_list ap);
+int  sh_printf(struct sh_ctx *c, const char *fmt, ...) SH_PRINTF(2, 3);
+int  sh_eprintf(struct sh_ctx *c, const char *fmt, ...) SH_PRINTF(2, 3);
+int  sh_fdprintf(struct sh_ctx *c, int fd, const char *fmt, ...) SH_PRINTF(3, 4);
+int  sh_vfdprintf(struct sh_ctx *c, int fd, const char *fmt, va_list ap) SH_PRINTF(3, 0);
+/* libc-independent formatting: %[-+ 0#][width|*][.prec|.*][l|ll]{d,i,u,x,X,o,c,s,p} */
+int  sh_snprintf(char *buf, int size, const char *fmt, ...) SH_PRINTF(3, 4);
+int  sh_vsnprintf(char *buf, int size, const char *fmt, va_list ap) SH_PRINTF(3, 0);
 int  sh_getc(struct sh_ctx *c, int fd, int timeout_ms);
 /* console line editor: returns length, -1 on EOF, -2 on ^C */
 int  sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const char *init);

@@ -56,10 +56,10 @@ static const char *lookup(struct sh_ctx *c, const char *n, int len)
 	if (len == 1) {
 		switch (*n) {
 		case '?':
-			snprintf(c->num, sizeof(c->num), "%d", c->status);
+			sh_snprintf(c->num, sizeof(c->num), "%d", c->status);
 			return c->num;
 		case '#':
-			snprintf(c->num, sizeof(c->num), "%d", c->argc);
+			sh_snprintf(c->num, sizeof(c->num), "%d", c->argc);
 			return c->num;
 		case '0':
 			return c->arg0 ? c->arg0 : "esh";
@@ -115,7 +115,7 @@ static void x_arith(struct sh_ctx *c, const char *p, const char *e, struct field
 		c->err = SH_EFATAL;
 	}
 	sh_free(s);
-	snprintf(buf, sizeof(buf), "%ld", v);
+	sh_snprintf(buf, sizeof(buf), "%ld", v);
 	emits(c, f, buf, quoted, mode);
 }
 
@@ -241,7 +241,7 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 	} else
 		v = lookup(c, n, nl);
 	if (hash) {
-		snprintf(c->num, sizeof(c->num), "%d", v ? (int)strlen(v) : 0);
+		sh_snprintf(c->num, sizeof(c->num), "%d", v ? (int)strlen(v) : 0);
 		emits(c, f, c->num, quoted, mode);
 		goto out;
 	}

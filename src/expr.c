@@ -53,7 +53,7 @@ static void ev_setvar(struct ev *x, const char *n, int len, sh_int v)
 
 	if (x->skip || x->err)
 		return;
-	snprintf(buf, sizeof(buf), "%ld", v);
+	sh_snprintf(buf, sizeof(buf), "%ld", v);
 	sh_setvarn(x->c, n, len, buf, strlen(buf));
 }
 

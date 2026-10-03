@@ -305,12 +305,12 @@ void sh_hexdump(struct sh_ctx *c, unsigned long addr, const void *buf, int len)
 	int i, j, n;
 
 	for (i = 0; i < len; i += 16) {
-		n = snprintf(line, sizeof(line), "%08lx ", addr + i);
+		n = sh_snprintf(line, sizeof(line), "%08lx ", addr + i);
 		for (j = 0; j < 16; j++) {
 			if (i + j < len)
-				n += snprintf(line + n, sizeof(line) - n, " %02x", p[i + j]);
+				n += sh_snprintf(line + n, sizeof(line) - n, " %02x", p[i + j]);
 			else
-				n += snprintf(line + n, sizeof(line) - n, "   ");
+				n += sh_snprintf(line + n, sizeof(line) - n, "   ");
 		}
 		line[n++] = ' ';
 		line[n++] = ' ';

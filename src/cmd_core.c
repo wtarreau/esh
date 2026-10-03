@@ -114,17 +114,17 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 					ret = 1;
 				}
 				if (width >= 0)
-					n += snprintf(spec + n, sizeof(spec) - n, "%d", width);
+					n += sh_snprintf(spec + n, sizeof(spec) - n, "%d", width);
 				if (prec >= 0)
-					n += snprintf(spec + n, sizeof(spec) - n, ".%d", prec);
+					n += sh_snprintf(spec + n, sizeof(spec) - n, ".%d", prec);
 				if (*p != 'c')
 					spec[n++] = 'l';
 				spec[n++] = *p;
 				spec[n] = 0;
 				if (*p == 'c')
-					sl = snprintf(tmp, sizeof(tmp), spec, (int)v);
+					sl = sh_snprintf(tmp, sizeof(tmp), spec, (int)v);
 				else
-					sl = snprintf(tmp, sizeof(tmp), spec, v);
+					sl = sh_snprintf(tmp, sizeof(tmp), spec, v);
 				if (*p == 'c' && !v)
 					sl = 0;
 				sb_add(&b, tmp, sl < (int)sizeof(tmp) ? sl : (int)sizeof(tmp) - 1);
