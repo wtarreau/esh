@@ -59,115 +59,75 @@ static int c_echo(struct sh_ctx *c, int argc, char **argv)
 	return i;
 }
 
+/*
+ * The format is processed by sh_snprintf() one conversion at a time: its
+ * specification is copied as is, with '*' replaced by the argument, and
+ * the argument converted to the type expected by the conversion.
+ */
 static int c_printf(struct sh_ctx *c, int argc, char **argv)
 {
-	struct sh_strbuf b = { NULL, 0, 0 }, f = { NULL, 0, 0 };
-	char spec[32], tmp[256];
-	const char *fmt, *p, *a;
-	int ai = 2, used, n, sl, prec, width, stop = 0, ret = 0;
+	struct sh_strbuf b = { NULL, 0, 0 }, f = { NULL, 0, 0 }, e = { NULL, 0, 0 };
+	const char *p, *a;
+	char spec[48];
+	int ai = 2, used, n, stop, ret = 0;
 	sh_int v;
 
 	if (argc < 2)
 		return sh_usage(c, argv[0]);
-	if (sh_unescape(argv[1], &f))
-		stop = 1;
-	fmt = sb_str(&f);
+	stop = sh_unescape(argv[1], &f);
 	do {
 		used = 0;
-		for (p = fmt; p < fmt + f.len; p++) {
+		for (p = sb_str(&f); *p; p++) {
 			if (*p != '%') {
 				sb_addc(&b, *p);
 				continue;
 			}
-			if (p[1] == '%') {
-				sb_addc(&b, '%');
-				p++;
-				continue;
-			}
-			n = 0;
-			spec[n++] = '%';
-			for (p++; *p && strchr("-+ 0#", *p) && n < 8; p++)
-				spec[n++] = *p;
-			width = prec = -1;
-			if (*p == '*') {
-				a = ai < argc ? argv[ai++] : "0";
+			spec[0] = '%';
+			for (n = 1, p++; *p && strchr("-+ #0123456789.*", *p) && n < 32; p++) {
+				if (*p != '*') {
+					spec[n++] = *p;
+					continue;
+				}
+				v = 0;
+				if (ai < argc && sh_arg_int(c, argv[ai++], &v))
+					ret = 1;
 				used = 1;
-				width = atoi(a);
-				p++;
-			} else if (*p >= '0' && *p <= '9') {
-				width = atoi(p);
-				while (*p >= '0' && *p <= '9')
-					p++;
+				n += sh_snprintf(spec + n, sizeof(spec) - n, "%d", (int)v);
 			}
-			if (*p == '.') {
+			/* length modifiers are ignored: the conversion decides */
+			while (*p && strchr("hlLjzt", *p) && p[1])
 				p++;
-				prec = atoi(p);
-				while (*p >= '0' && *p <= '9')
-					p++;
-			}
-			if (width > 200)
-				width = 200;
-			if (prec > 200)
-				prec = 200;
 			if (!*p)
 				break;
+			if (*p == '%') {
+				sb_addc(&b, '%');
+				continue;
+			}
 			a = ai < argc ? argv[ai++] : NULL;
-			if (a)
-				used = 1;
-			switch (*p) {
-			case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'c':
+			used |= a != NULL;
+			if (strchr("diuxXo", *p)) {
 				v = 0;
-				if (*p == 'c') {
-					v = a ? (unsigned char)a[0] : 0;
-				} else if (a && *a && sh_arg_int(c, a, &v)) {
+				if (a && *a && sh_arg_int(c, a, &v))
 					ret = 1;
+				sh_snprintf(spec + n, sizeof(spec) - n, "l%c", *p);
+				sb_printf(&b, spec, v);
+			} else if (*p == 'c') {
+				/* first character of the argument, nothing if empty */
+				if (a && *a) {
+					sh_snprintf(spec + n, sizeof(spec) - n, "c");
+					sb_printf(&b, spec, *a);
 				}
-				if (width >= 0)
-					n += sh_snprintf(spec + n, sizeof(spec) - n, "%d", width);
-				if (prec >= 0)
-					n += sh_snprintf(spec + n, sizeof(spec) - n, ".%d", prec);
-				if (*p != 'c')
-					spec[n++] = 'l';
-				spec[n++] = *p;
-				spec[n] = 0;
-				if (*p == 'c')
-					sl = sh_snprintf(tmp, sizeof(tmp), spec, (int)v);
-				else
-					sl = sh_snprintf(tmp, sizeof(tmp), spec, v);
-				if (*p == 'c' && !v)
-					sl = 0;
-				sb_add(&b, tmp, sl < (int)sizeof(tmp) ? sl : (int)sizeof(tmp) - 1);
-				break;
-			case 's': case 'b':
-				if (!a)
-					a = "";
-				if (*p == 'b') {
-					struct sh_strbuf e = { NULL, 0, 0 };
+			} else if (*p == 's' || *p == 'b') {
+				e.len = 0;
+				if (*p == 'b' && a)
 					sh_unescape(a, &e);
-					sl = e.len;
-					if (prec >= 0 && sl > prec)
-						sl = prec;
-					for (n = sl; spec[1] != '-' && n < width; n++)
-						sb_addc(&b, ' ');
-					sb_add(&b, sb_str(&e), sl);
-					for (; spec[1] == '-' && n < width; n++)
-						sb_addc(&b, ' ');
-					sb_free(&e);
-					break;
-				}
-				sl = strlen(a);
-				if (prec >= 0 && sl > prec)
-					sl = prec;
-				for (n = sl; !strchr(spec, '-') && n < width; n++)
-					sb_addc(&b, ' ');
-				sb_add(&b, a, sl);
-				for (; strchr(spec, '-') && n < width; n++)
-					sb_addc(&b, ' ');
-				break;
-			default:
+				sh_snprintf(spec + n, sizeof(spec) - n, "s");
+				sb_printf(&b, spec, *p == 'b' ? sb_str(&e) : a ? a : "");
+			} else {
 				sh_eprintf(c, "printf: bad format '%%%c'\n", *p);
 				ret = 1;
 				stop = 1;
+				break;
 			}
 		}
 	} while (!stop && used && ai < argc);
@@ -175,6 +135,7 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 		ret = 1;
 	sb_free(&b);
 	sb_free(&f);
+	sb_free(&e);
 	return ret;
 }
 

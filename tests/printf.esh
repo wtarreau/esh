@@ -1,0 +1,14 @@
+# printf conversions, flags, width, precision, '*', %b and argument reuse
+printf "[%d|%5d|%-5d|%05d|%+d|% d|%x|%X|%#x|%o|%#o|%u]\n" 42 42 42 42 42 42 255 255 255 8 8 -1
+printf "[%s|%10s|%-10s|%.2s|%10.3s|%c|%5c|%-3c|%%]\n" abc abc abc abc abcdef xyz q r
+printf "[%*d|%-*d|%.*s|%*.*s]\n" 6 42 6 42 2 abcdef 8 3 abcdef
+printf "[%b|%5b|%s]\n" 'a\tb' 'x\n' 'no\tescape'
+printf "%s=%d\n" a 1 b 2 c
+printf "[%d]\n" 0x1f 017 '3*4' ""
+printf "no args %d %s|\n"
+printf "[%c]\n" ""
+printf "[%ld %lx %i]\n" -5 255 7
+printf "bad %d\n" notanumber
+printf "%q\n" x
+printf 'stop\c here'; echo
+printf "%"

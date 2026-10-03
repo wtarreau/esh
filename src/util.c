@@ -31,6 +31,24 @@ int sb_add(struct sh_strbuf *b, const char *p, int n)
 	return 0;
 }
 
+/* appends formatted text */
+int sb_printf(struct sh_strbuf *b, const char *fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = sh_vsnprintf(NULL, 0, fmt, ap);
+	va_end(ap);
+	if (n <= 0 || sb_grow(b, n))
+		return n;
+	va_start(ap, fmt);
+	sh_vsnprintf(b->s + b->len, n + 1, fmt, ap);
+	va_end(ap);
+	b->len += n;
+	return n;
+}
+
 int sb_addc(struct sh_strbuf *b, int ch)
 {
 	char c = ch;

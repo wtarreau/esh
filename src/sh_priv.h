@@ -126,6 +126,7 @@ struct sh_ctx {
 int  sb_add(struct sh_strbuf *b, const char *p, int n);
 int  sb_addc(struct sh_strbuf *b, int ch);
 int  sb_adds(struct sh_strbuf *b, const char *s);
+int  sb_printf(struct sh_strbuf *b, const char *fmt, ...) SH_PRINTF(2, 3);
 char *sb_str(struct sh_strbuf *b);
 char *sb_take(struct sh_strbuf *b);
 void sb_free(struct sh_strbuf *b);

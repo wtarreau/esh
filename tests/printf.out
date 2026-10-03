@@ -1,0 +1,19 @@
+[42|   42|42   |00042|+42| 42|ff|FF|0xff|10|010|18446744073709551615]
+[abc|       abc|abc       |ab|       abc|x|    q|r  |%]
+[    42|42    |ab|     abc]
+[a	b|   x
+|no\tescape]
+a=1
+b=2
+c=0
+[31]
+[15]
+[12]
+[0]
+no args 0 |
+[]
+[-5 ff 7]
+bad 0
+printf: bad format '%q'
+stop
+[exit 0]
