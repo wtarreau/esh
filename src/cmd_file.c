@@ -190,6 +190,7 @@ static int c_ls(struct sh_ctx *c, int argc, char **argv)
 
 static int copy_io(struct sh_ctx *c, struct sh_io *in, int fd)
 {
+	int interactive = in == &c->conio.io;
 	char buf[128];
 	int n = 0, ch;
 
@@ -197,7 +198,7 @@ static int copy_io(struct sh_ctx *c, struct sh_io *in, int fd)
 		ch = sh_io_getc(in, -1);
 		if (ch >= 0)
 			buf[n++] = ch;
-		if (n && (ch < 0 || n == (int)sizeof(buf))) {
+		if (n && (ch < 0 || n == (int)sizeof(buf) || (interactive && ch == '\n'))) {
 			if (sh_write(c, fd, buf, n) < 0)
 				return -1;
 			n = 0;
@@ -313,7 +314,7 @@ static int c_df(struct sh_ctx *c, int argc, char **argv)
 static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_io *io;
-	unsigned char buf[256];
+	unsigned char buf[16];
 	sh_int off = 0, len = -1;
 	int n, ch, own = 0;
 
@@ -337,8 +338,9 @@ static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 		sh_eprintf(c, "hexdump: cannot seek\n");
 		goto out;
 	}
+	/* one row at a time so that interactive input is shown progressively */
 	while (len) {
-		for (n = 0; n < (int)sizeof(buf) && n != len && (ch = sh_io_getc(io, -1)) >= 0; n++)
+		for (n = 0; n < 16 && n != len && (ch = sh_io_getc(io, -1)) >= 0; n++)
 			buf[n] = ch;
 		if (!n)
 			break;
@@ -346,7 +348,7 @@ static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 		off += n;
 		if (len > 0)
 			len -= n;
-		if (n < (int)sizeof(buf) || sh_break(c))
+		if (n < 16 || sh_break(c))
 			break;
 	}
 out:

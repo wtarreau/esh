@@ -63,9 +63,43 @@ void sh_con_write(struct sh_ctx *c, const char *p, int n)
 		c->con->write(c->con, s, e - s);
 }
 
+/*
+ * Commands reading an interactive console are served like on a cooked
+ * terminal: a whole line is first typed with the line editor (with echo),
+ * ^D on an empty line is the end of input and ^C interrupts. With a
+ * timeout, only the first key is waited for within that time.
+ */
 static int con_getc(struct sh_io *io, int timeout_ms)
 {
-	return sh_con_getc(((struct sh_conio *)io)->c, timeout_ms);
+	struct sh_ctx *c = ((struct sh_conio *)io)->c;
+	int n, ch;
+
+	if (!(c->con->flags & SH_STREAM_TTY))
+		return sh_con_getc(c, timeout_ms);
+	if (c->cin_pos < c->cin_len)
+		return (unsigned char)c->cin[c->cin_pos++];
+	if (c->brk)
+		return SH_EOF;
+	if (timeout_ms >= 0) {
+		ch = sh_con_getc(c, timeout_ms);
+		if (ch < 0)
+			return ch;
+		if (c->ta_len == (int)sizeof(c->ta))
+			c->ta_len--;
+		memmove(c->ta + 1, c->ta, c->ta_len++);
+		c->ta[0] = ch;
+	}
+	if (!c->cin && !(c->cin = sh_malloc(SH_LINE_MAX + 1)))
+		return SH_EOF;
+	n = sh_readline(c, "", c->cin, SH_LINE_MAX, NULL);
+	if (n == -2)
+		c->brk = BRK_ECHOED;
+	if (n < 0)
+		return SH_EOF;
+	c->cin[n++] = '\n';
+	c->cin_len = n;
+	c->cin_pos = 1;
+	return (unsigned char)c->cin[0];
 }
 
 static int con_write(struct sh_io *io, const char *buf, int len)
@@ -441,7 +475,7 @@ int sh_read_line(struct sh_ctx *c, int fd, struct sh_strbuf *b, const char *prom
 			sb_add(b, buf, n);
 		sh_free(buf);
 		if (n == -2)
-			c->brk = 1;
+			c->brk = BRK_ECHOED;
 		return n < 0 ? SH_EOF : 0;
 	}
 	if (prompt && sh_fd_is_console(c, fd) && (c->con->flags & SH_STREAM_TTY))
@@ -455,7 +489,7 @@ int sh_read_line(struct sh_ctx *c, int fd, struct sh_strbuf *b, const char *prom
 		if (ch == '\n')
 			return 0;
 		if (ch == 3 && sh_fd_is_console(c, fd)) {
-			c->brk = 1;
+			c->brk = BRK_PENDING;
 			return SH_EOF;
 		}
 		if (ch != '\r')

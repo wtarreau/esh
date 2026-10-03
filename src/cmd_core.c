@@ -529,9 +529,13 @@ static int c_inkey(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, argv[0]);
 	if (argc > 2 && sh_arg_int(c, argv[2], &to))
 		return 2;
-	k = sh_getc(c, 0, (int)to);
+	/* single raw key on the console, not a line */
+	if (sh_fd_is_console(c, 0))
+		k = sh_con_getc(c, (int)to);
+	else
+		k = sh_getc(c, 0, (int)to);
 	if (k == 3 && sh_fd_is_console(c, 0))
-		c->brk = 1;
+		c->brk = BRK_PENDING;
 	if (k >= 0)
 		ch[0] = k;
 	sh_setvar(c, argv[1], ch);

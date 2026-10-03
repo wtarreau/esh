@@ -63,6 +63,22 @@ def main():
         ("x:=6*7; echo $x\r", "42\r\n"),
         ("ome" + HOME + "echo h''\r", "home\r\n"),                   # Home key
     ]
+    # commands reading the console get edited lines, ^D ends the input,
+    # ^C interrupts, inkey still reads raw keys
+    checks += [
+        ("hexdump\r", "hexdump\r\n"),
+        ("abc\r", "abc\r\n"),
+        ("\x04", "61 62 63 0a"),
+        ("cat\r", "cat\r\n"),
+        ("line1\r", "line1\r\nline1\r\n"),                         # echo + output
+        ("\x03", "^C\r\n$ "),
+        ("echo s''t=$?\r", "st=130\r\n"),
+        ("inkey k; echo k''ey=$k\r", "\r\n"),
+        ("z", "key=z\r\n"),
+        ("read -t 200 x; echo s''t=$?\r", "st=2\r\n"),               # timeout
+        ("read -t 3000 x; echo \"x=[$x]\"\r", "\r\n"),
+        ("typed in time\r", "x=[typed in time]\r\n"),
+    ]
     for keys, want in checks:
         t.send(keys)
         t.expect(want)

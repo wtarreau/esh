@@ -17,6 +17,8 @@
 
 /* error states (c->err): anything non-zero unwinds to the top level */
 enum { SH_EOK = 0, SH_ESYNTAX, SH_EINCOMPLETE, SH_EINTR, SH_EFATAL };
+/* c->brk: ^C seen, possibly already echoed by the line editor */
+enum { BRK_NONE = 0, BRK_PENDING, BRK_ECHOED };
 /* pending control flow (c->flow) */
 enum { FL_NONE = 0, FL_BREAK, FL_CONTINUE, FL_RETURN, FL_EXIT };
 /* token types */
@@ -100,7 +102,9 @@ struct sh_ctx {
 	char **argv;
 	char *arg0;
 	int status, flow, flow_n, err, depth, nest, loops;
-	int brk, xtrace, last_cr, subst_status;
+	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
+	char *cin;               /* line being read by a command on the console */
+	int cin_len, cin_pos;
 	unsigned long last_poll, rnd;
 	unsigned char ta[16];    /* type-ahead collected while polling for ^C */
 	int ta_len;

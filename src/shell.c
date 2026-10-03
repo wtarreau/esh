@@ -103,6 +103,7 @@ void sh_destroy(struct sh_ctx *c)
 	for (i = 3; i < SH_MAX_FD; i++)
 		sh_handle_close(c, i);
 	vars_free(c);
+	sh_free(c->cin);
 	sh_free(c->root.owned);
 	sh_free(c->arg0);
 	sh_free(c);
@@ -164,7 +165,7 @@ int sh_break(struct sh_ctx *c)
 		if (ch < 0)
 			break;
 		if (ch == 3) {
-			c->brk = 1;
+			c->brk = BRK_PENDING;
 			c->ta_len = 0;
 			return 1;
 		}
@@ -177,7 +178,8 @@ int sh_break(struct sh_ctx *c)
 int sh_finish(struct sh_ctx *c)
 {
 	if (c->err == SH_EINTR || c->brk) {
-		sh_eprintf(c, "^C\n");
+		if (c->brk != BRK_ECHOED)
+			sh_eprintf(c, "^C\n");
 		c->status = 130;
 	} else if (c->err == SH_EINCOMPLETE) {
 		sh_eprintf(c, "syntax error: unexpected end of file\n");
@@ -187,7 +189,9 @@ int sh_finish(struct sh_ctx *c)
 			c->status = c->err == SH_ESYNTAX ? 2 : 1;
 	}
 	c->err = 0;
-	c->brk = 0;
+	c->brk = BRK_NONE;
+	/* unread console input is not handed to the next command */
+	c->cin_len = c->cin_pos = 0;
 	c->nest = 0;
 	c->loops = 0;
 	if (c->flow != FL_EXIT)
