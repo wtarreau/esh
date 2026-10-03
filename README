@@ -159,8 +159,9 @@ file descriptors used through redirections:
 pos [set|cur|end]", "tell [var]" and "inkey var [ms]" (one key) use the
 standard input. On the interactive console, commands reading their input get
 edited lines, "^D" ends the input and "^C" interrupts them. File commands:
-"ls [pattern]", "cat [file|-]", "cp", "mv", "rm", "df", "hexdump [file|-]
-[off [len]]", "test -e/-f/-s file".
+"ls [pattern]", "cat [file|-]", "cp", "mv", "rm", "df", "size file..." and
+"wc [file...]" (byte counts, alone for a single file so that "n=$(size f)"
+works), "hexdump [file|-] [off [len]]", "test -e/-f/-s file".
 
 Networking
 ~~~~~~~~~~

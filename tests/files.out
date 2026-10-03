@@ -43,4 +43,12 @@ seek: cannot seek to -5
 echo: write error
 write refused
 7: file descriptor not open
-[exit 1]
+12
+size in a variable: 12
+12 a.txt
+58 people.csv
+missing.txt: cannot open
+12
+4
+12
+[exit 0]

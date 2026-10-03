@@ -72,3 +72,12 @@ seek -5 <&3
 echo refused >&3 || echo "write refused"
 exec 3<&-
 echo nope >&7
+
+# byte counts
+printf "hello\nworld\n" > a.txt
+size a.txt
+n=$(size a.txt); echo "size in a variable: $n"
+size a.txt people.csv missing.txt
+wc a.txt
+echo abc | wc
+wc < a.txt

@@ -254,6 +254,54 @@ static int c_cp(struct sh_ctx *c, int argc, char **argv)
 	return r;
 }
 
+/* counts the bytes readable from io, -1 if interrupted */
+static long count_bytes(struct sh_ctx *c, struct sh_io *io)
+{
+	long n = 0;
+
+	while (io && sh_io_getc(io, -1) >= 0) {
+		if (!(++n & 1023) && sh_break(c))
+			return -1;
+	}
+	return n;
+}
+
+/* "size" (seeks to the end) and "wc" (reads): byte counts. A single
+ * result is printed alone, so that n=$(size file) works.
+ */
+static int c_size(struct sh_ctx *c, int argc, char **argv)
+{
+	int wc = argv[0][0] == 'w', i, r = 0;
+	struct sh_io *io;
+	long n;
+
+	if (argc == 1) {
+		if (!wc)
+			return sh_usage(c, argv[0]);
+		if ((n = count_bytes(c, c->fd[0])) < 0)
+			return 130;
+		sh_printf(c, "%ld\n", n);
+		return 0;
+	}
+	for (i = 1; i < argc; i++) {
+		io = sh_file_open(argv[i], "r");
+		if (!io) {
+			sh_eprintf(c, "%s: cannot open\n", argv[i]);
+			r = 1;
+			continue;
+		}
+		n = wc ? count_bytes(c, io) : io->ops->seek(io, 0, SH_SEEK_END);
+		sh_io_unref(io);
+		if (n < 0)
+			return wc ? 130 : 1;
+		if (argc == 2)
+			sh_printf(c, "%ld\n", n);
+		else
+			sh_printf(c, "%ld %s\n", n, argv[i]);
+	}
+	return r;
+}
+
 static int c_df(struct sh_ctx *c, int argc, char **argv)
 {
 	long total, used;
@@ -322,5 +370,7 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "mv",       c_mv,       "mv from to - rename a file" },
 	{ "cp",       c_cp,       "cp from to - copy a file" },
 	{ "df",       c_df,       "df - file system usage" },
+	{ "size",     c_size,     "size file... - file sizes in bytes" },
+	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
 	{ "hexdump",  c_hexdump,  "hexdump [file|-] [offset [len]] - hex dump (default: stdin)" },
 );
