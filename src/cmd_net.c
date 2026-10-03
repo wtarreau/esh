@@ -1,0 +1,250 @@
+/*
+ * esh - tcp and udp commands. TCP connections are handles, so print,
+ * readline, read, cat and redirections work on them.
+ */
+#include "sh_priv.h"
+
+#if SH_NET
+
+struct sockio {
+	struct sh_io io;
+	int s, rlen, rpos;
+	unsigned char rb[128];
+};
+
+static int so_getc(struct sh_io *io, int timeout_ms)
+{
+	struct sockio *so = (struct sockio *)io;
+	int n;
+
+	if (so->rpos < so->rlen)
+		return so->rb[so->rpos++];
+	n = port_sock_recv(so->s, so->rb, sizeof(so->rb), timeout_ms);
+	if (n == SH_TIMEOUT)
+		return SH_TIMEOUT;
+	if (n <= 0)
+		return SH_EOF;
+	so->rlen = n;
+	so->rpos = 1;
+	return so->rb[0];
+}
+
+static int so_write(struct sh_io *io, const char *buf, int len)
+{
+	return port_sock_send(((struct sockio *)io)->s, buf, len);
+}
+
+static void so_close(struct sh_io *io)
+{
+	port_sock_close(((struct sockio *)io)->s);
+	sh_free(io);
+}
+
+static const struct sh_io_ops so_ops = { so_getc, so_write, NULL, so_close };
+
+static struct sh_io *sock_io(int s)
+{
+	struct sockio *so = sh_malloc(sizeof(*so));
+
+	if (!so) {
+		port_sock_close(s);
+		return NULL;
+	}
+	memset(so, 0, sizeof(*so));
+	sh_io_init(&so->io, &so_ops);
+	so->s = s;
+	return &so->io;
+}
+
+static int port_arg(struct sh_ctx *c, const char *s, int *port)
+{
+	sh_int v;
+
+	if (sh_arg_int(c, s, &v) || v < 0 || v > 65535) {
+		sh_eprintf(c, "%s: bad port\n", s);
+		return -1;
+	}
+	*port = v;
+	return 0;
+}
+
+static int t_connect(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_io *io;
+	int port, s;
+
+	if (argc != 4)
+		return sh_usage(c, "tcp");
+	if (port_arg(c, argv[3], &port))
+		return 2;
+	s = port_tcp_connect(argv[2], port);
+	if (s < 0) {
+		sh_eprintf(c, "tcp: cannot connect to %s:%d\n", argv[2], port);
+		return 1;
+	}
+	io = sock_io(s);
+	return !io || sh_handle_new(c, argv[1], io) < 0;
+}
+
+static int t_listen(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_io *io;
+	int port, s;
+
+	if (argc != 3)
+		return sh_usage(c, "tcp");
+	if (port_arg(c, argv[2], &port))
+		return 2;
+	s = port_tcp_listen(port);
+	if (s < 0) {
+		sh_eprintf(c, "tcp: cannot listen on port %d\n", port);
+		return 1;
+	}
+	io = sock_io(s);
+	return !io || sh_handle_new(c, argv[1], io) < 0;
+}
+
+static int t_accept(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_io *io;
+	char peer[64];
+	sh_int to = -1;
+	int fd, s;
+
+	if (argc < 3 || argc > 4)
+		return sh_usage(c, "tcp");
+	if ((fd = sh_handle(c, argv[2])) < 0)
+		return 2;
+	if (c->fd[fd]->ops != &so_ops) {
+		sh_eprintf(c, "%s: not a socket\n", argv[2]);
+		return 2;
+	}
+	if (argc > 3 && sh_arg_int(c, argv[3], &to))
+		return 2;
+	for (;;) {
+		/* wait in small steps to remain interruptible */
+		s = port_tcp_accept(((struct sockio *)c->fd[fd])->s,
+		                    (to < 0 || to > 100) ? 100 : (int)to, peer, sizeof(peer));
+		if (s != SH_TIMEOUT)
+			break;
+		if (sh_break(c))
+			return 130;
+		if (to >= 0 && (to -= 100) <= 0)
+			return 1;
+	}
+	if (s < 0) {
+		sh_eprintf(c, "tcp: accept failed\n");
+		return 1;
+	}
+	sh_setvar(c, "TCP_PEER", peer);
+	io = sock_io(s);
+	return !io || sh_handle_new(c, argv[1], io) < 0;
+}
+
+static int t_close(struct sh_ctx *c, int argc, char **argv)
+{
+	int fd;
+
+	if (argc != 2)
+		return sh_usage(c, "tcp");
+	if ((fd = sh_handle(c, argv[1])) < 3)
+		return 2;
+	sh_handle_close(c, fd);
+	return 0;
+}
+
+static const struct sh_cmd tcp_sub[] = {
+	{ "connect", t_connect, "connect #n|var host port" },
+	{ "listen",  t_listen,  "listen #n|var port" },
+	{ "accept",  t_accept,  "accept #n|var #listen [timeout_ms]  (sets TCP_PEER)" },
+	{ "close",   t_close,   "close #n" },
+};
+
+static int c_tcp(struct sh_ctx *c, int argc, char **argv)
+{
+	return sh_subcmd(c, argc, argv, tcp_sub, sizeof(tcp_sub) / sizeof(tcp_sub[0]));
+}
+
+static int u_send(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_strbuf b = { NULL, 0, 0 };
+	int port, s, i, r;
+
+	if (argc < 4)
+		return sh_usage(c, "udp");
+	if (port_arg(c, argv[2], &port))
+		return 2;
+	for (i = 3; i < argc; i++) {
+		if (i > 3)
+			sb_addc(&b, ' ');
+		sb_adds(&b, argv[i]);
+	}
+	s = port_udp_open(0);
+	r = s < 0 || port_udp_sendto(s, argv[1], port, sb_str(&b), b.len) != b.len;
+	if (s >= 0)
+		port_sock_close(s);
+	if (r)
+		sh_eprintf(c, "udp: cannot send to %s:%d\n", argv[1], port);
+	sb_free(&b);
+	return r;
+}
+
+#define UDP_MAX 1500
+
+static int u_recv(struct sh_ctx *c, int argc, char **argv)
+{
+	char *buf, from[64];
+	sh_int to = -1;
+	int port, fport = 0, s, n;
+
+	if (argc < 3 || argc > 4)
+		return sh_usage(c, "udp");
+	if (port_arg(c, argv[1], &port) || (argc > 3 && sh_arg_int(c, argv[3], &to)))
+		return 2;
+	s = port_udp_open(port);
+	if (s < 0) {
+		sh_eprintf(c, "udp: cannot bind port %d\n", port);
+		return 1;
+	}
+	buf = sh_malloc(UDP_MAX);
+	if (!buf) {
+		port_sock_close(s);
+		return 1;
+	}
+	for (;;) {
+		n = port_udp_recvfrom(s, buf, UDP_MAX, (to < 0 || to > 100) ? 100 : (int)to,
+		                      from, sizeof(from), &fport);
+		if (n != SH_TIMEOUT)
+			break;
+		if (sh_break(c) || (to >= 0 && (to -= 100) <= 0))
+			break;
+	}
+	port_sock_close(s);
+	if (n >= 0)
+		sh_setvarn(c, argv[2], strlen(argv[2]), buf, n);
+	sh_free(buf);
+	if (n < 0) {
+		sh_setvar(c, argv[2], "");
+		return c->brk ? 130 : 1;
+	}
+	sh_setvar(c, "UDP_FROM", from);
+	sh_setvar_int(c, "UDP_PORT", fport);
+	return 0;
+}
+
+static const struct sh_cmd udp_sub[] = {
+	{ "send", u_send, "send host port data..." },
+	{ "recv", u_recv, "recv port var [timeout_ms]  (sets UDP_FROM, UDP_PORT)" },
+};
+
+static int c_udp(struct sh_ctx *c, int argc, char **argv)
+{
+	return sh_subcmd(c, argc, argv, udp_sub, sizeof(udp_sub) / sizeof(udp_sub[0]));
+}
+
+SH_CMD_TABLE(sh_net_cmds,
+	{ "tcp", c_tcp, "tcp connect|listen|accept|close ... - TCP connections as handles" },
+	{ "udp", c_udp, "udp send|recv ... - UDP datagrams" },
+);
+
+#endif

@@ -5,7 +5,7 @@ LDFLAGS  ?=
 
 CORE_SRC = src/util.c src/io.c src/vars.c src/expr.c src/lex.c src/expand.c \
            src/exec.c src/shell.c src/lineedit.c src/cmd_core.c src/cmd_file.c \
-           src/cmd_edit.c
+           src/cmd_edit.c src/cmd_net.c
 UNIX_SRC = port/unix/port_unix.c port/unix/cmds_unix.c port/unix/main.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
