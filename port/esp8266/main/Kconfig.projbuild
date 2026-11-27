@@ -1,0 +1,25 @@
+menu "esh"
+
+config ESH_STACK
+	int "Stack of each shell task (bytes)"
+	default 10240
+
+config ESH_CONSOLE_UART
+	bool
+	default y
+
+config ESH_UART_BAUD
+	int "UART0 speed at startup"
+	default 115200
+
+config ESH_TELNET_PORT
+	int "Telnet port (0: no telnet server)"
+	default 23
+
+config ESH_SESSIONS
+	int "Telnet sessions at once"
+	depends on ESH_TELNET_PORT != 0
+	range 1 2
+	default 1
+
+endmenu
