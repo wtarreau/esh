@@ -92,8 +92,12 @@ static const char *fs_path(const char *name, char *buf, int size, int root_ok)
 	return buf;
 }
 
+/* handles are fd + 1, plus RO for files opened read-only: LittleFS
+ * asserts instead of failing when they are written to
+ */
+#define RO       0x10000
 #define FD2H(fd) ((void *)(intptr_t)((fd) + 1))
-#define H2FD(h)  ((int)(intptr_t)(h) - 1)
+#define H2FD(h)  ((int)((intptr_t)(h) & (RO - 1)) - 1)
 
 void *port_fs_open(const char *name, const char *mode)
 {
@@ -111,7 +115,9 @@ void *port_fs_open(const char *name, const char *mode)
 	if (mode[1] == '+')
 		flags = (flags & ~O_ACCMODE) | O_RDWR;
 	fd = open(path, flags, 0666);
-	return fd < 0 ? NULL : FD2H(fd);
+	if (fd < 0)
+		return NULL;
+	return (void *)((intptr_t)FD2H(fd) | (flags == O_RDONLY ? RO : 0));
 }
 
 int port_fs_read(void *f, void *buf, int len)
@@ -121,6 +127,8 @@ int port_fs_read(void *f, void *buf, int len)
 
 int port_fs_write(void *f, const void *buf, int len)
 {
+	if ((intptr_t)f & RO)
+		return -1;
 	return write(H2FD(f), buf, len);
 }
 
