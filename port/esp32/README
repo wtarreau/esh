@@ -1,0 +1,113 @@
+esh for ESP-IDF (ESP32, ESP32-S2/S3, ESP32-C3/C6...)
+====================================================
+
+Building and flashing
+---------------------
+
+This port needs ESP-IDF 5.x (tested with 5.4). From this directory:
+
+    . $IDF_PATH/export.sh
+    idf.py set-target esp32         # or esp32c3, esp32s3...
+    idf.py menuconfig               # optional, see "esh" below
+    idf.py build flash monitor
+
+The first build fetches the LittleFS component (joltwallet/littlefs)
+from the component registry. Any VT100 terminal works as well as "idf.py
+monitor", e.g. "picocom -b 115200 /dev/ttyUSB0". See ../../HOWTO-ESP.txt
+for the installation of ESP-IDF and the boards.
+
+Consoles
+--------
+
+A shell runs on the console (UART0, or the USB Serial/JTAG port of the
+C3/S3/C6), and a script named "autorun" runs there at startup.
+
+Each telnet client gets its own shell (2 at once by default), as soon as
+the board has an address: "telnet <address>". A client beyond the limit
+is told "too many sessions". "exit" ends a telnet session, and starts a
+new prompt on the console.
+
+Network
+-------
+
+    wifi scan                       lists the networks around
+    wifi connect ssid [password]    joins one, sets $WIFI_IP
+    wifi status                     shows the connection
+    wifi off                        leaves the network and forgets it
+    ip                              prints the address, also in $IP
+
+The network given to "wifi connect" is kept in the flash by ESP-IDF and
+joined again at each startup, and after a disconnection. The "tcp" and
+"udp" commands and "/dev/tcp/host/port" work as on Unix, host names are
+resolved by DNS.
+
+Files
+-----
+
+The files are in the internal flash, in LittleFS (384 kB), as plain
+names for now. "df" shows the space used.
+
+Commands of this port
+---------------------
+
+    gpio read n                 level of pin n
+    gpio write n v              drives pin n (set "gpio mode n out" first)
+    gpio mode n in|out|od|up|down|float
+    mem read addr [width]       width 1, 2 or 4 (default)
+    mem write addr value [width]
+    mem dump addr [len]
+    peek addr, poke addr value  a byte
+    heap                        free memory, lowest since boot, largest
+                                block
+    reboot
+
+"mem", "peek" and "poke" accept the internal RAM and the flash-mapped
+data with any width, and the peripheral registers with 32-bit aligned
+accesses only (other accesses would crash the chip), e.g. "mem read
+0x3ff44004" for the input levels of GPIO0-31 on the ESP32. Other
+addresses are refused. "stty speed 230400" changes the speed of UART0.
+
+Configuration ("idf.py menuconfig", menu "esh")
+-----------------------------------------------
+
+  option              default  meaning
+  ------------------  -------  -------------------------------------------
+  task stack          12288    per shell (about 1.1 kB per nested call)
+  console             UART0    or the USB Serial/JTAG port
+  UART0 speed         115200
+  telnet port         23       0: no telnet server
+  telnet sessions     2        at once
+  QEMU Ethernet       no       QEMU's emulated Ethernet instead of Wi-Fi
+                               (ESP32 only, for testing without a board)
+
+"sdkconfig.defaults" sets 1 ms FreeRTOS ticks, keeps only error messages
+from the system on the console and selects "partitions.csv": a 1.5 MB
+application and a 384 kB file system on 4 MB of flash.
+
+The application is about 770 kB on ESP32, most of which is the Wi-Fi
+and IP stacks; with the QEMU Ethernet instead it is about 390 kB.
+
+Running in QEMU
+---------------
+
+With the "QEMU Ethernet" option, the network works in Espressif's QEMU,
+including telnet sessions forwarded from the PC:
+
+    idf.py qemu \
+        --qemu-extra-args="-nic user,model=open_eth,hostfwd=tcp::2323-:23" \
+        monitor
+    telnet localhost 2323           # from another terminal
+
+The PC is 10.0.2.2 for the board, e.g. "exec {h}<>/dev/tcp/10.0.2.2/80".
+
+Files of the port
+-----------------
+
+    main/main.c          console streams, telnet server and sessions
+    main/port_esp.c      time, file system, lwIP sockets
+    main/cmds_esp.c      wifi, ip, gpio, mem, peek, poke, heap, reboot,
+                         and the network setup
+    main/Kconfig.projbuild  the "esh" configuration menu
+
+The ESP8266 project in ../esp8266 builds these same sources (the
+differences are under CONFIG_IDF_TARGET_ESP8266).

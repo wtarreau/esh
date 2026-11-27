@@ -1,0 +1,49 @@
+menu "esh"
+
+config ESH_STACK
+	int "Stack of each shell task (bytes)"
+	default 12288
+	help
+	  Each level of function call or "$(..)" takes about 1.1 kB, the
+	  line editor about 1 kB.
+
+choice ESH_CONSOLE
+	prompt "Console"
+	default ESH_CONSOLE_UART
+
+config ESH_CONSOLE_UART
+	bool "UART0"
+
+config ESH_CONSOLE_USB
+	bool "USB Serial/JTAG"
+	depends on SOC_USB_SERIAL_JTAG_SUPPORTED
+	help
+	  The built-in USB port of the ESP32-C3/S3/C6... "stty" cannot
+	  change its speed.
+endchoice
+
+config ESH_UART_BAUD
+	int "UART0 speed at startup"
+	depends on ESH_CONSOLE_UART
+	default 115200
+
+config ESH_TELNET_PORT
+	int "Telnet port (0: no telnet server)"
+	default 23
+
+config ESH_SESSIONS
+	int "Telnet sessions at once"
+	depends on ESH_TELNET_PORT != 0
+	range 1 8
+	default 2
+
+config ESH_QEMU_ETH
+	bool "Ethernet of QEMU (OpenCores MAC) instead of Wi-Fi"
+	depends on IDF_TARGET_ESP32
+	select ETH_USE_OPENETH
+	help
+	  For running in Espressif's QEMU with "-nic user,model=open_eth":
+	  the address comes from QEMU's DHCP server. The wifi command is
+	  then not available.
+
+endmenu
