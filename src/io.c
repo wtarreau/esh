@@ -299,11 +299,59 @@ static void file_close(struct sh_io *io)
 
 static const struct sh_io_ops file_ops = { file_getc, file_write, file_seek, file_close };
 
-struct sh_io *sh_file_open(const char *name, const char *mode)
+/* "a/../b", "./b" and "b/" are "b" from the current directory, "/b" from
+ * the root; ".." stops at the root
+ */
+const char *sh_path(struct sh_ctx *c, const char *name, char *buf, int size)
+{
+	const char *p = name, *e;
+	int len = 0, n;
+
+	if (!*name || size < 1)
+		return NULL;
+	if (*p != '/') {
+		len = strlen(c->cwd);
+		if (len >= size)
+			return NULL;
+		memcpy(buf, c->cwd, len);
+	}
+	buf[len] = 0;
+	for (; *p; p = e) {
+		while (*p == '/')
+			p++;
+		for (e = p; *e && *e != '/'; e++)
+			;
+		n = e - p;
+		if (!n || (n == 1 && *p == '.'))
+			continue;
+		if (n == 2 && p[0] == '.' && p[1] == '.') {
+			while (len > 0 && buf[len - 1] != '/')
+				len--;
+			if (len)
+				len--;
+			buf[len] = 0;
+			continue;
+		}
+		if (len + (len > 0) + n >= size)
+			return NULL;
+		if (len)
+			buf[len++] = '/';
+		memcpy(buf + len, p, n);
+		len += n;
+		buf[len] = 0;
+	}
+	return buf;
+}
+
+struct sh_io *sh_file_open(struct sh_ctx *c, const char *name, const char *mode)
 {
 	struct sh_fileio *f;
-	void *h = port_fs_open(name, mode);
+	char path[SH_PATH_MAX];
+	void *h;
 
+	if (!sh_path(c, name, path, sizeof(path)))
+		return NULL;
+	h = port_fs_open(path, mode);
 	if (!h)
 		return NULL;
 	f = sh_malloc(sizeof(*f));

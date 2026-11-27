@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives esh through a pseudo-terminal to test line editing, history,
-completion, multi-line input and ^C handling."""
+completion of commands and paths, multi-line input and ^C handling."""
 import os
 import pty
 import select
@@ -58,6 +58,13 @@ def main():
         ("done\r", "it2\r\n"),
         ("ech\t", "echo "),                                        # completion
         ("ta''b\r", "tab\r\n"),
+        ("mkdir subdir; echo con''tent > subdir/file1\r", "$ "),   # paths
+        ("cat sub\t", "dir/"),
+        ("fi\t", "le1 "),
+        ("\r", "content\r\n"),
+        ("cd /sub\t", "dir/"),
+        ("\r", "$ "),
+        ("p''wd\r", "/subdir\r\n"),
         ("read -p 'name? ' n; echo \"hi $n\"\r", "name? "),
         ("bob\r", "hi bob\r\n"),
         ("x:=6*7; echo $x\r", "42\r\n"),

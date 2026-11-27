@@ -160,15 +160,19 @@ static int t_int(struct targs *t, const char *s, sh_int *v)
 	return 0;
 }
 
-static int t_file(const char *name, int nonempty)
+/* -e: exists, -f: file, -d: directory, -s: non-empty file */
+static int t_file(struct sh_ctx *c, const char *name, int op)
 {
-	struct sh_io *io = sh_file_open(name, "r");
-	int r = io != NULL;
+	char path[SH_PATH_MAX];
+	long size = 0;
+	int r;
 
-	if (io && nonempty)
-		r = io->ops->seek && io->ops->seek(io, 0, SH_SEEK_END) > 0;
-	sh_io_unref(io);
-	return r;
+	if (!sh_path(c, name, path, sizeof(path)))
+		return 0;
+	r = port_fs_stat(path, &size);
+	if (r < 0)
+		return 0;
+	return op == 'e' || (op == 'd' ? r == 1 : r == 0 && (op == 'f' || size > 0));
 }
 
 static int t_prim(struct targs *t)
@@ -218,14 +222,13 @@ static int t_prim(struct targs *t)
 			}
 		}
 	}
-	if (a[0] == '-' && a[1] && !a[2] && strchr("znefsv", a[1]) && t->i + 1 < t->n) {
+	if (a[0] == '-' && a[1] && !a[2] && strchr("znefdsv", a[1]) && t->i + 1 < t->n) {
 		b = t->a[t->i + 1];
 		t->i += 2;
 		switch (a[1]) {
 		case 'z': return !*b;
 		case 'n': return *b != 0;
-		case 'e': case 'f': return t_file(b, 0);
-		case 's': return t_file(b, 1);
+		case 'e': case 'f': case 'd': case 's': return t_file(t->c, b, a[1]);
 		default: return sh_getvar(t->c, b) != NULL;
 		}
 	}

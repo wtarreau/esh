@@ -251,9 +251,9 @@ static struct sh_io *redir_open(struct sh_ctx *c, struct redir *r, struct sh_buf
 	if (!strncmp(r->arg, "/dev/tcp/", 9))
 		return sh_tcp_open(c, r->arg + 9);
 #endif
-	io = sh_file_open(r->arg, modes[r->op]);
+	io = sh_file_open(c, r->arg, modes[r->op]);
 	if (!io && r->op == R_RDWR)
-		io = sh_file_open(r->arg, "w+");
+		io = sh_file_open(c, r->arg, "w+");
 	if (!io)
 		sh_eprintf(c, "%s: cannot open\n", r->arg);
 	return io;

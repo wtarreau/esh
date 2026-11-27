@@ -104,7 +104,11 @@ void sh_io_init(struct sh_io *io, const struct sh_io_ops *ops);
 int  sh_io_getc(struct sh_io *io, int timeout_ms);
 struct sh_io *sh_io_ref(struct sh_io *io);
 void sh_io_unref(struct sh_io *io);                  /* closes on last reference */
-struct sh_io *sh_file_open(const char *name, const char *mode);
+/* file name -> path from the root of the file system, resolved against
+ * the current directory; NULL if too long
+ */
+const char *sh_path(struct sh_ctx *c, const char *name, char *buf, int size);
+struct sh_io *sh_file_open(struct sh_ctx *c, const char *name, const char *mode);
 struct sh_io *sh_get_io(struct sh_ctx *c, int fd);
 int  sh_fd_arg(struct sh_ctx *c, const char *spec);   /* "3" -> 3 if open, else error, -1 */
 /* installs io (taking over the caller's reference) on descriptor <spec>

@@ -12,7 +12,10 @@ tools and must not be used in a terminal where ESP-IDF was set up.
 
 Everything described in ../esp32/README applies, except:
 
-  - files are in SPIFFS (1 MB, names of up to 30 characters)
+  - files are in SPIFFS (1 MB, names of up to 30 characters), which has
+    no directories: "mkdir" fails and "cd" only goes to "/". A '/' in a
+    name is accepted as a plain character ("echo x > lib/a" creates a
+    file named "lib/a" at the root)
   - one telnet session at once by default (2 at most), each shell task
     having 10 kB of stack
   - the shell has the smaller limits suggested in PORTING.txt: lines of

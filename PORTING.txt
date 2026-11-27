@@ -14,13 +14,22 @@ one shell context per console.
   -------  -----------------------------------------------------------------
   time     "port_ms()", "port_sleep_ms()", "port_yield()" (feed the
            watchdog)
-  files    "port_fs_open/read/write/seek/close/remove/rename/list/info"
+  files    "port_fs_open/read/write/seek/close/remove/rename",
+           "port_fs_mkdir/rmdir/stat/list/info"
   network  "port_tcp_connect/listen/accept",
            "port_udp_open/sendto/recvfrom", "port_sock_send/recv/close"
            (only with "SH_NET=1")
 
-File names are plain names (SPIFFS/LittleFS style). "port_fs_open()"
-receives "r", "w", "a", "r+" or "w+". "port_fs_info()" may return -1.
+The core resolves the names typed by the user against the current
+directory of the context ("cd") and passes clean paths from the root of the
+file system: "docs/a.txt", never a leading '/', "." nor "..", and "" for the
+root itself. A port only has to map them below its mount point.
+"port_fs_open()" receives "r", "w", "a", "r+" or "w+". "port_fs_list(dir,
+cb, arg)" reports directories with a size of -1, sorted by name.
+"port_fs_stat()" returns 0 for a file, 1 for a directory, and must say 1
+for "". A flat file system (SPIFFS) lists only "", fails in
+"port_fs_mkdir()", and may still accept '/' inside names.
+"port_fs_info()" may return -1.
 
 Consoles are "struct sh_stream" objects:
 
@@ -168,6 +177,9 @@ Useful helpers (all in "sh.h"):
     pipe or here-doc)
   - "sh_break(c)": call it in long loops and stop when it returns non-zero
     ("^C")
+  - files: "sh_file_open(c, name, mode)" opens a file named relative to
+    the current directory; "sh_path(c, name, buf, size)" gives the path
+    to pass to the "port_fs_*()" functions
   - "sh_getvar()", "sh_setvar()", "sh_setvar_int()", "sh_arg_int()",
     "sh_eval()"
   - file descriptors: implement "struct sh_io_ops" (getch/write/seek/close)

@@ -1,0 +1,48 @@
+# directories: cd, pwd, mkdir, rmdir, paths in every file command
+pwd
+mkdir docs src
+mkdir docs || echo "mkdir of an existing directory refused"
+echo top > top.txt
+echo readme > docs/readme.txt
+echo notes >> docs/notes.txt
+ls
+ls docs
+ls docs/r*
+ls /docs/*.txt
+ls nowhere/ || echo "no such directory status $?"
+test -d docs && echo "docs is a directory"
+test -f docs || echo "docs is not a file"
+test -f docs/readme.txt && echo "docs/readme.txt is a file"
+test -e docs/none || echo "docs/none does not exist"
+
+cd docs
+pwd
+cat readme.txt ../top.txt /top.txt
+ls
+cd ..
+pwd
+cd docs/../src/.
+pwd
+echo 'echo "sourced from $(pwd)"' > script
+. ./script
+cd ../../..
+pwd
+cd nowhere || echo "cd to a missing directory refused"
+cd top.txt || echo "cd to a file refused"
+cd src; cd; pwd
+
+# moving and copying into directories
+cp top.txt src
+mv docs/notes.txt src/moved.txt
+mv src/script docs
+ls src docs
+rm src || echo "rm refuses directories"
+rmdir docs || echo "rmdir refuses a non-empty directory"
+rm docs/readme.txt docs/script
+rmdir docs && echo "docs removed"
+mv src lib
+ls
+cat lib/moved.txt
+x=$(cat lib/top.txt); echo "x=$x"
+echo redirected > lib/out; cat < lib/out
+rmdir / || echo "rmdir / refused"

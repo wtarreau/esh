@@ -1,5 +1,5 @@
 /*
- * esh - Unix port: time, flat file system in the current directory,
+ * esh - Unix port: time, file system below the current directory,
  * BSD sockets, and console streams for stdio and telnet clients. It
  * builds with a regular libc or with nolibc (see compat.h).
  */
@@ -31,15 +31,27 @@ void port_yield(void)
 {
 }
 
-/* ---- flat file system: plain files of the current directory ---- */
+/* ---- file system: below the current directory (esh -d dir) ---- */
 
 /* files are file descriptors stored as fd+1 so that 0 is never valid */
 #define FD2H(fd) ((void *)(intptr_t)((fd) + 1))
 #define H2FD(h)  ((int)(intptr_t)(h) - 1)
 
-static int bad_name(const char *n)
+/* the core never passes "." nor "..", which would leave the directory;
+ * the root "" is "." for the system
+ */
+static const char *sys_path(const char *n, int root_ok)
 {
-	return !*n || strchr(n, '/') || !strcmp(n, ".") || !strcmp(n, "..");
+	const char *p;
+
+	if (!*n)
+		return root_ok ? "." : NULL;
+	for (p = n; *p; p++) {
+		if ((p == n || p[-1] == '/') &&
+		    (*p == '/' || (p[0] == '.' && (!p[1] || p[1] == '/' || (p[1] == '.' && (!p[2] || p[2] == '/'))))))
+			return NULL;
+	}
+	return p[-1] == '/' ? NULL : n;
 }
 
 void *port_fs_open(const char *name, const char *mode)
@@ -47,7 +59,7 @@ void *port_fs_open(const char *name, const char *mode)
 	struct stat st;
 	int flags, fd;
 
-	if (bad_name(name))
+	if (!sys_path(name, 0))
 		return NULL;
 	switch (mode[0]) {
 	case 'r': flags = O_RDONLY; break;
@@ -105,26 +117,52 @@ void port_fs_close(void *f)
 
 int port_fs_remove(const char *name)
 {
-	return bad_name(name) ? -1 : unlink(name);
+	return sys_path(name, 0) ? unlink(name) : -1;
 }
 
 int port_fs_rename(const char *from, const char *to)
 {
-	return (bad_name(from) || bad_name(to)) ? -1 : rename(from, to);
+	return (sys_path(from, 0) && sys_path(to, 0)) ? rename(from, to) : -1;
 }
 
-int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
+int port_fs_mkdir(const char *name)
 {
-	struct dir_it *d = dir_open(".");
-	struct stat st;
-	const char *name;
-	char **names = NULL, **nn, *t;
-	int n = 0, i, j;
+	return sys_path(name, 0) ? mkdir(name, 0777) : -1;
+}
 
-	if (!d)
+int port_fs_rmdir(const char *name)
+{
+	return sys_path(name, 0) ? rmdir(name) : -1;
+}
+
+/* plain files and directories only */
+int port_fs_stat(const char *name, long *size)
+{
+	const char *p = sys_path(name, 1);
+	struct stat st;
+
+	if (!p || stat(p, &st))
+		return -1;
+	if (S_ISDIR(st.st_mode))
+		return 1;
+	if (!S_ISREG(st.st_mode))
+		return -1;
+	*size = st.st_size;
+	return 0;
+}
+
+int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
+{
+	const char *dp = sys_path(dir, 1), *name;
+	struct dir_it *d;
+	char **names = NULL, **nn, *t, path[512];
+	long size;
+	int n = 0, i, j, r;
+
+	if (!dp || port_fs_stat(dir, &size) != 1 || !(d = dir_open(dp)))
 		return -1;
 	while ((name = dir_next(d))) {
-		if (name[0] == '.' || stat(name, &st) || !S_ISREG(st.st_mode))
+		if (name[0] == '.')
 			continue;
 		nn = realloc(names, (n + 1) * sizeof(*names));
 		if (!nn)
@@ -144,7 +182,11 @@ int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
 		names[j] = t;
 	}
 	for (i = 0; i < n; i++) {
-		if (!stat(names[i], &st) && cb(arg, names[i], st.st_size))
+		if (strlen(dir) + strlen(names[i]) + 2 > sizeof(path))
+			continue;
+		sh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]);
+		r = port_fs_stat(path, &size);
+		if (r >= 0 && cb(arg, names[i], r ? -1 : size))
 			break;
 	}
 	for (i = 0; i < n; i++)

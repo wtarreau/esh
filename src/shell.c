@@ -217,7 +217,7 @@ int sh_run(struct sh_ctx *c, const char *text, int len)
 int sh_source(struct sh_ctx *c, const char *name, int argc, char **argv)
 {
 	struct sh_strbuf b = { NULL, 0, 0 };
-	struct sh_io *io = sh_file_open(name, "r");
+	struct sh_io *io = sh_file_open(c, name, "r");
 	int ch, sargc = c->argc, r;
 	char **sargv = c->argv;
 

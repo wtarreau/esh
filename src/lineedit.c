@@ -113,6 +113,7 @@ static void le_set(struct le *l, const char *s)
 /* completion of command names (first word) or file names */
 struct cmpl {
 	struct le *l;
+	const char *dir;         /* directory part of a file name, as typed */
 	const char *w;
 	int wl, count, cl, print;
 	char common[64];
@@ -141,9 +142,15 @@ static void cm_add(struct cmpl *m, const char *name)
 	m->cl = i;
 }
 
+/* directories end with '/' */
 static int cm_file(void *arg, const char *name, long size)
 {
-	(void)size;
+	char buf[64];
+
+	if (size < 0) {
+		sh_snprintf(buf, sizeof(buf), "%s/", name);
+		name = buf;
+	}
 	cm_add(arg, name);
 	return 0;
 }
@@ -154,8 +161,13 @@ static void cm_all(struct cmpl *m, int first)
 	struct sh_func *f;
 	int i;
 
+	char path[SH_PATH_MAX];
+
 	if (!first) {
-		port_fs_list(cm_file, m);
+		if (!*m->dir)
+			port_fs_list(m->l->c->cwd, cm_file, m);
+		else if (sh_path(m->l->c, m->dir, path, sizeof(path)))
+			port_fs_list(path, cm_file, m);
 		return;
 	}
 	for (t = sh_tables; t; t = t->next)
@@ -168,7 +180,7 @@ static void cm_all(struct cmpl *m, int first)
 static void le_complete(struct le *l)
 {
 	struct cmpl m;
-	char word[64];
+	char word[66], *slash;	/* room to split "dir/name" */
 	int ws = l->pos, first = 1, i;
 
 	while (ws > 0 && !strchr(" ;|&(", l->buf[ws - 1]))
@@ -181,20 +193,30 @@ static void le_complete(struct le *l)
 			break;
 		}
 	}
-	if (l->pos - ws >= (int)sizeof(word))
+	if (l->pos - ws >= 64)
 		return;
 	memcpy(word, l->buf + ws, l->pos - ws);
 	word[l->pos - ws] = 0;
 	memset(&m, 0, sizeof(m));
 	m.l = l;
+	m.dir = "";
 	m.w = word;
-	m.wl = l->pos - ws;
+	slash = first ? NULL : strrchr(word, '/');
+	if (slash) {
+		/* "dir/na": "na" is completed in "dir", "/na" in the root */
+		memmove(slash + 2, slash + 1, strlen(slash + 1) + 1);
+		slash[1] = 0;
+		m.dir = word;
+		m.w = slash + 2;
+	}
+	m.wl = strlen(m.w);
 	cm_all(&m, first);
 	if (!m.count) {
 		out(l, "\a", 1);
 	} else if (m.count == 1) {
 		le_insert(l, m.common + m.wl, m.cl - m.wl);
-		le_insert(l, " ", 1);
+		if (m.common[m.cl - 1] != '/')
+			le_insert(l, " ", 1);
 	} else if (m.cl > m.wl) {
 		le_insert(l, m.common + m.wl, m.cl - m.wl);
 	} else {

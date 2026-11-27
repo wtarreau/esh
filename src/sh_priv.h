@@ -118,6 +118,7 @@ struct sh_ctx {
 	sh_cmd_fn notfound;
 	void *user;
 	char num[24];
+	char cwd[SH_PATH_MAX];   /* current directory, "" for the root */
 	int hist_len;
 	char hist[SH_HIST_SIZE];
 };

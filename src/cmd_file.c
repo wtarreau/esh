@@ -110,10 +110,22 @@ static int c_tell(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* 0 for a file, 1 for a directory, <0 if missing or invalid */
+static int fs_type(struct sh_ctx *c, const char *name, long *size)
+{
+	char path[SH_PATH_MAX];
+	long sz;
+
+	if (!sh_path(c, name, path, sizeof(path)))
+		return -1;
+	return port_fs_stat(path, size ? size : &sz);
+}
+
 struct lsarg {
 	struct sh_ctx *c;
+	const char *prefix;      /* printed before the names: "" or "dir/" */
 	int n, npat;
-	char **pat;
+	char **pat;              /* names to match, all without */
 };
 
 static int ls_cb(void *arg, const char *name, long size)
@@ -126,20 +138,146 @@ static int ls_cb(void *arg, const char *name, long size)
 			break;
 	if (a->npat && i == a->npat)
 		return 0;
-	sh_printf(a->c, "%8ld  %s\n", size, name);
+	if (size < 0)
+		sh_printf(a->c, "     dir  %s%s/\n", a->prefix, name);
+	else
+		sh_printf(a->c, "%8ld  %s%s\n", size, a->prefix, name);
 	a->n++;
 	return sh_break(a->c);
 }
 
+/* lists directory dir (as typed, "" for the current one) and returns the
+ * number of entries shown, or -1 if dir is not a directory
+ */
+static int ls_dir(struct sh_ctx *c, const char *dir, int dl, char **pat, int npat)
+{
+	char path[SH_PATH_MAX], prefix[SH_PATH_MAX];
+	struct lsarg a = { c, prefix, 0, npat, pat };
+
+	while (dl > 1 && dir[dl - 1] == '/')
+		dl--;
+	if (dl >= (int)sizeof(prefix) - 1)
+		return -1;
+	memcpy(prefix, dir, dl);
+	prefix[dl] = 0;
+	if (dl && !sh_path(c, prefix, path, sizeof(path)))
+		return -1;
+	if (dl && prefix[dl - 1] != '/')
+		strcpy(prefix + dl, "/");
+	if (port_fs_list(dl ? path : c->cwd, ls_cb, &a) < 0)
+		return -1;
+	return a.n;
+}
+
+static int is_wild(const char *s)
+{
+	for (; *s; s++)
+		if (*s == '*' || *s == '?' || *s == '[')
+			return 1;
+	return 0;
+}
+/* "ls" lists the current directory, "ls *.txt x" the names matching any
+ * of these patterns there, "ls dir" another directory, and "ls dir/a*"
+ * the names matching "a*" there
+ */
 static int c_ls(struct sh_ctx *c, int argc, char **argv)
 {
-	struct lsarg a = { c, 0, argc - 1, argv + 1 };
+	char **pat = NULL, *s;
+	int i, n, np = 0, r = 0;
 
-	if (port_fs_list(ls_cb, &a) < 0) {
-		sh_eprintf(c, "ls: failed\n");
+	if (argc > 1 && !(pat = sh_malloc(argc * sizeof(*pat))))
+		return 1;
+	for (i = 1; i < argc; i++)
+		if (!strchr(argv[i], '/') && (is_wild(argv[i]) || fs_type(c, argv[i], NULL) != 1))
+			pat[np++] = argv[i];
+	if (argc == 1 || np) {
+		n = ls_dir(c, "", 0, pat, np);
+		if (n < 0)
+			sh_eprintf(c, "ls: failed\n");
+		r = n <= 0 && np;
+	}
+	for (i = 1; i < argc && !sh_break(c); i++) {
+		s = argv[i];
+		if (!strchr(s, '/') && (is_wild(s) || fs_type(c, s, NULL) != 1))
+			continue;
+		if (!is_wild(s) && fs_type(c, s, NULL) == 1) {
+			n = ls_dir(c, s, strlen(s), NULL, 0);
+		} else {
+			/* the last component is a pattern */
+			char *slash = strrchr(s, '/'), *p = slash + 1;
+
+			n = slash ? ls_dir(c, s, slash == s ? 1 : slash - s, &p, 1) : -1;
+			if (n == 0) {
+				sh_eprintf(c, "%s: not found\n", s);
+				r = 1;
+				continue;
+			}
+		}
+		if (n < 0) {
+			sh_eprintf(c, "%s: no such directory\n", s);
+			r = 1;
+		}
+	}
+	sh_free(pat);
+	return r;
+}
+
+/* "to", or "to/<last component of from>" when to is a directory */
+static const char *dest_name(struct sh_ctx *c, const char *from, const char *to, char *buf, int size)
+{
+	const char *b = strrchr(from, '/');
+
+	if (fs_type(c, to, NULL) != 1)
+		return to;
+	b = b ? b + 1 : from;
+	if (!*b || (int)(strlen(to) + 1 + strlen(b)) >= size)
+		return NULL;
+	sh_snprintf(buf, size, "%s/%s", to, b);
+	return buf;
+}
+
+static int c_cd(struct sh_ctx *c, int argc, char **argv)
+{
+	char path[SH_PATH_MAX];
+	long size;
+
+	if (argc > 2)
+		return sh_usage(c, argv[0]);
+	if (argc == 1) {
+		c->cwd[0] = 0;
+		return 0;
+	}
+	if (!sh_path(c, argv[1], path, sizeof(path)) || port_fs_stat(path, &size) != 1) {
+		sh_eprintf(c, "cd: %s: no such directory\n", argv[1]);
 		return 1;
 	}
-	return a.npat && !a.n;
+	strcpy(c->cwd, path);
+	return 0;
+}
+
+static int c_pwd(struct sh_ctx *c, int argc, char **argv)
+{
+	(void)argc; (void)argv;
+	sh_printf(c, "/%s\n", c->cwd);
+	return 0;
+}
+
+/* mkdir and rmdir */
+static int c_mkdir(struct sh_ctx *c, int argc, char **argv)
+{
+	int mk = argv[0][0] == 'm', i, r = 0;
+	char path[SH_PATH_MAX];
+
+	if (argc < 2)
+		return sh_usage(c, argv[0]);
+	for (i = 1; i < argc; i++) {
+		if (!sh_path(c, argv[i], path, sizeof(path)) || !*path ||
+		    (mk ? port_fs_mkdir(path) : port_fs_rmdir(path))) {
+			sh_eprintf(c, "%s: cannot %s\n", argv[i], mk ? "create" : "remove");
+			r = 1;
+		}
+	}
+	return r;
 }
 
 static int copy_io(struct sh_ctx *c, struct sh_io *in, int fd)
@@ -180,7 +318,7 @@ static int c_cat(struct sh_ctx *c, int argc, char **argv)
 				r = 1;
 			continue;
 		}
-		io = sh_file_open(argv[i], "r");
+		io = sh_file_open(c, argv[i], "r");
 		if (!io) {
 			sh_eprintf(c, "%s: cannot open\n", argv[i]);
 			r = 1;
@@ -197,8 +335,13 @@ static int c_rm(struct sh_ctx *c, int argc, char **argv)
 {
 	int i, r = 0;
 
+	char path[SH_PATH_MAX];
+
 	for (i = 1; i < argc; i++) {
-		if (port_fs_remove(argv[i])) {
+		if (fs_type(c, argv[i], NULL) == 1) {
+			sh_eprintf(c, "%s: is a directory (rmdir)\n", argv[i]);
+			r = 1;
+		} else if (!sh_path(c, argv[i], path, sizeof(path)) || port_fs_remove(path)) {
 			sh_eprintf(c, "%s: cannot remove\n", argv[i]);
 			r = 1;
 		}
@@ -208,9 +351,14 @@ static int c_rm(struct sh_ctx *c, int argc, char **argv)
 
 static int c_mv(struct sh_ctx *c, int argc, char **argv)
 {
+	char a[SH_PATH_MAX], b[SH_PATH_MAX], buf[SH_PATH_MAX];
+	const char *to;
+
 	if (argc != 3)
 		return sh_usage(c, argv[0]);
-	if (port_fs_rename(argv[1], argv[2])) {
+	to = dest_name(c, argv[1], argv[2], buf, sizeof(buf));
+	if (!to || !sh_path(c, argv[1], a, sizeof(a)) || !sh_path(c, to, b, sizeof(b)) ||
+	    port_fs_rename(a, b)) {
 		sh_eprintf(c, "%s: cannot rename\n", argv[1]);
 		return 1;
 	}
@@ -220,19 +368,21 @@ static int c_mv(struct sh_ctx *c, int argc, char **argv)
 static int c_cp(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_io *in, *out;
-	char buf[128];
+	char buf[128], name[SH_PATH_MAX];
+	const char *to;
 	int n = 0, ch, r = 0;
 
 	if (argc != 3)
 		return sh_usage(c, argv[0]);
-	in = sh_file_open(argv[1], "r");
+	to = dest_name(c, argv[1], argv[2], name, sizeof(name));
+	in = to ? sh_file_open(c, argv[1], "r") : NULL;
 	if (!in) {
 		sh_eprintf(c, "%s: cannot open\n", argv[1]);
 		return 1;
 	}
-	out = sh_file_open(argv[2], "w");
+	out = sh_file_open(c, to, "w");
 	if (!out) {
-		sh_eprintf(c, "%s: cannot create\n", argv[2]);
+		sh_eprintf(c, "%s: cannot create\n", to);
 		sh_io_unref(in);
 		return 1;
 	}
@@ -242,7 +392,7 @@ static int c_cp(struct sh_ctx *c, int argc, char **argv)
 			buf[n++] = ch;
 		if (n && (ch < 0 || n == (int)sizeof(buf))) {
 			if (out->ops->write(out, buf, n) != n) {
-				sh_eprintf(c, "%s: write error\n", argv[2]);
+				sh_eprintf(c, "%s: write error\n", to);
 				r = 1;
 				break;
 			}
@@ -284,7 +434,7 @@ static int c_size(struct sh_ctx *c, int argc, char **argv)
 		return 0;
 	}
 	for (i = 1; i < argc; i++) {
-		io = sh_file_open(argv[i], "r");
+		io = sh_file_open(c, argv[i], "r");
 		if (!io) {
 			sh_eprintf(c, "%s: cannot open\n", argv[i]);
 			r = 1;
@@ -327,7 +477,7 @@ static int c_hexdump(struct sh_ctx *c, int argc, char **argv)
 		if (!io)
 			return 1;
 	} else {
-		io = sh_file_open(argv[1], "r");
+		io = sh_file_open(c, argv[1], "r");
 		if (!io) {
 			sh_eprintf(c, "%s: cannot open\n", argv[1]);
 			return 1;
@@ -364,11 +514,15 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "eof",      c_eof,      "eof - succeed if stdin is at its end" },
 	{ "seek",     c_seek,     "seek pos [set|cur|end] - move in the file on stdin (seek 0 <&3)" },
 	{ "tell",     c_tell,     "tell [var] - position in the file on stdin" },
-	{ "ls",       c_ls,       "ls [pattern...] - list files (with sizes)" },
+	{ "ls",       c_ls,       "ls [pattern|dir|dir/pattern...] - list files (with sizes)" },
 	{ "cat",      c_cat,      "cat [file|-...] - print files (or stdin)" },
 	{ "rm",       c_rm,       "rm file... - remove files" },
-	{ "mv",       c_mv,       "mv from to - rename a file" },
-	{ "cp",       c_cp,       "cp from to - copy a file" },
+	{ "mv",       c_mv,       "mv from to|dir - rename or move a file or directory" },
+	{ "cp",       c_cp,       "cp from to|dir - copy a file" },
+	{ "cd",       c_cd,       "cd [dir] - change the current directory (default: /)" },
+	{ "pwd",      c_pwd,      "pwd - print the current directory" },
+	{ "mkdir",    c_mkdir,    "mkdir dir... - create directories" },
+	{ "rmdir",    c_mkdir,    "rmdir dir... - remove empty directories" },
 	{ "df",       c_df,       "df - file system usage" },
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },

@@ -22,8 +22,9 @@ Consoles
 A shell runs on the console (UART0, or the USB Serial/JTAG port of the
 C3/S3/C6), and a script named "autorun" runs there at startup.
 
-Each telnet client gets its own shell (2 at once by default), as soon as
-the board has an address: "telnet <address>". A client beyond the limit
+Each telnet client gets its own shell (2 at once by default), with its
+own variables and current directory, as soon as the board has an address:
+"telnet <address>". A client beyond the limit
 is told "too many sessions". "exit" ends a telnet session, and starts a
 new prompt on the console.
 
@@ -44,8 +45,10 @@ resolved by DNS.
 Files
 -----
 
-The files are in the internal flash, in LittleFS (384 kB), as plain
-names for now. "df" shows the space used.
+The files are in the internal flash, in LittleFS (384 kB), with
+directories: "mkdir", "cd", "pwd", "rmdir", and paths such as "lib/x.esh"
+in every command. "df" shows the space used. The "autorun" script is the
+one at the root.
 
 Commands of this port
 ---------------------

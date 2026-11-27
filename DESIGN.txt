@@ -39,7 +39,7 @@ the way they are.
 ----------------
 
   include/sh.h         public API (contexts, commands, I/O, variables)
-  include/sh_port.h    what a port must provide (time, flat FS, sockets,
+  include/sh_port.h    what a port must provide (time, file system, sockets,
                        console streams)
   include/sh_config.h  limits and feature switches
   src/sh_priv.h        internal structures, shared by the core modules
@@ -209,8 +209,10 @@ handles which every command had to accept as an argument.
   - $(..) installs a capture buffer on fd 1 with its own reference, so
     "exec 4>&1" inside it is safe; bufio_take() copies the data if the
     buffer is still referenced.
-  - Files go through the port's flat file system (port_fs_*), with a
-    small read buffer in the core.
+  - Files go through the port's file system (port_fs_*), with a small
+    read buffer in the core. Each context has a current directory
+    (c->cwd); sh_path() resolves names against it, so ports only see
+    clean paths from the root and cannot be escaped with "..".
 
 Console specifics:
 
@@ -269,7 +271,7 @@ sh_snprintf() do the work (see sb_printf()).
 10. Ports
 ---------
 
-A port provides time, a flat file system, optionally sockets (SH_NET),
+A port provides time, a file system, optionally sockets (SH_NET),
 and console streams (struct sh_stream: getch with timeout/poll, write,
 optional mode() for raw/cooked switching and ctl() for stty). It creates
 one context per console with sh_new() and calls sh_repl().

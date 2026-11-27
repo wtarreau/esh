@@ -33,6 +33,9 @@
 #ifndef SH_SCRIPT_MAX
 #define SH_SCRIPT_MAX     16384  /* max script file / multi-line input size */
 #endif
+#ifndef SH_PATH_MAX
+#define SH_PATH_MAX       96     /* longest path, current directory included */
+#endif
 #ifndef SH_EDIT_MAX_LINES
 #define SH_EDIT_MAX_LINES 1000   /* max lines handled by the 'edit' command */
 #endif

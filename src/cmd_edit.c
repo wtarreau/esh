@@ -60,7 +60,7 @@ static void ed_delete(struct ed *e, int a, int b)
 static int ed_load(struct ed *e)
 {
 	struct sh_strbuf b = { NULL, 0, 0 };
-	struct sh_io *io = sh_file_open(e->name, "r");
+	struct sh_io *io = sh_file_open(e->c, e->name, "r");
 	int ch;
 
 	if (!io) {
@@ -87,7 +87,7 @@ static int ed_load(struct ed *e)
 
 static int ed_save(struct ed *e, const char *name)
 {
-	struct sh_io *io = sh_file_open(name, "w");
+	struct sh_io *io = sh_file_open(e->c, name, "w");
 	int i, r = 0;
 
 	if (!io) {

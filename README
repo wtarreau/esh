@@ -41,21 +41,23 @@ available, and "mem" accesses do not guarantee the access width.
     esh [-d dir] [-x] [-c command | script [args...]]
     esh [-d dir] -l port          # serve sessions to telnet clients
 
-"-d dir" selects the directory holding the flat file system (default: the
-current one). File names are plain names: no directories nor devices, except
-"/dev/null" which is always available as a sink. On Unix, names that are
-neither functions nor builtins are run as external programs. Their input and
-output follow redirections, pipes and "$(..)".
+"-d dir" selects the directory holding the file system (default: the current
+one), which is "/" for the shell: names cannot leave it. Each session has
+its own current directory, changed with "cd". There are no devices, except
+"/dev/null" which is always available as a sink, and "/dev/tcp/..." (see
+Networking). On Unix, names that are neither functions nor builtins are run
+as external programs. Their input and output follow redirections, pipes and
+"$(..)".
 
 Interactive use
 ---------------
 
 The line editor understands arrows, Home/End/Del, "^A ^E ^B ^F ^D ^H ^K ^U
 ^W ^L", history with Up/Down ("^P"/"^N"), and Tab completion of commands,
-functions and file names. Unfinished input (open quotes, "if" without "fi",
-here-docs...) continues on the next line with the "$PS2" prompt. "^C"
-cancels the line, or interrupts a running loop, "sleep", "cat", a network
-wait, and so on.
+functions and file names (in other directories too: "cat docs/re<Tab>").
+Unfinished input (open quotes, "if" without "fi", here-docs...) continues on
+the next line with the "$PS2" prompt. "^C" cancels the line, or interrupts a
+running loop, "sleep", "cat", a network wait, and so on.
 
 "edit file" is a small line-numbered editor in the spirit of BASIC:
 
@@ -159,9 +161,13 @@ file descriptors used through redirections:
 pos [set|cur|end]", "tell [var]" and "inkey var [ms]" (one key) use the
 standard input. On the interactive console, commands reading their input get
 edited lines, "^D" ends the input and "^C" interrupts them. File commands:
-"ls [pattern]", "cat [file|-]", "cp", "mv", "rm", "df", "size file..." and
-"wc [file...]" (byte counts, alone for a single file so that "n=$(size f)"
-works), "hexdump [file|-] [off [len]]", "test -e/-f/-s file".
+"ls [pattern|dir|dir/pattern...]", "cat [file|-]", "cp from to|dir", "mv
+from to|dir", "rm", "df", "size file..." and "wc [file...]" (byte counts,
+alone for a single file so that "n=$(size f)" works), "hexdump [file|-] [off
+[len]]", "test -e/-f/-d/-s file", and for directories "cd [dir]", "pwd",
+"mkdir dir..." and "rmdir dir...". File names may be paths: "docs/a.txt",
+"../b", "/c" (from the root). A port whose file system is flat (SPIFFS on
+ESP8266) refuses "mkdir".
 
 Networking
 ~~~~~~~~~~

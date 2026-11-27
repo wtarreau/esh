@@ -1,0 +1,49 @@
+/
+docs: cannot create
+mkdir of an existing directory refused
+     dir  docs/
+     dir  src/
+       4  top.txt
+       6  docs/notes.txt
+       7  docs/readme.txt
+       7  docs/readme.txt
+       6  /docs/notes.txt
+       7  /docs/readme.txt
+nowhere/: no such directory
+no such directory status 1
+docs is a directory
+docs is not a file
+docs/readme.txt is a file
+docs/none does not exist
+/docs
+readme
+top
+top
+       6  notes.txt
+       7  readme.txt
+/
+/src
+sourced from /src
+/
+cd: nowhere: no such directory
+cd to a missing directory refused
+cd: top.txt: no such directory
+cd to a file refused
+/
+       6  src/moved.txt
+       4  src/top.txt
+       7  docs/readme.txt
+      27  docs/script
+src: is a directory (rmdir)
+rm refuses directories
+docs: cannot remove
+rmdir refuses a non-empty directory
+docs removed
+     dir  lib/
+       4  top.txt
+notes
+x=top
+redirected
+/: cannot remove
+rmdir / refused
+[exit 0]

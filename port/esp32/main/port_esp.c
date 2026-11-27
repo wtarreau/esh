@@ -50,7 +50,7 @@ void port_yield(void)
 	}
 }
 
-/* ---- flat file system ---- */
+/* ---- file system: directories on LittleFS, flat on SPIFFS ---- */
 
 int esp_fs_init(void)
 {
@@ -76,12 +76,19 @@ int esp_fs_init(void)
 #endif
 }
 
-/* names only, mapped below the mount point into buf */
-static const char *fs_path(const char *name, char *buf, int size)
+#define PATH_SZ (SH_PATH_MAX + sizeof(FS_DIR) + 1)
+
+/* path from the core, mapped below the mount point into buf; the root ""
+ * only when root_ok. SPIFFS takes '/' as part of flat names.
+ */
+static const char *fs_path(const char *name, char *buf, int size, int root_ok)
 {
-	if (!*name || strchr(name, '/') || !strcmp(name, ".") || !strcmp(name, ".."))
+	if (!*name && !root_ok)
 		return NULL;
-	sh_snprintf(buf, size, FS_DIR "/%s", name);
+	if (name[0] == '/' || strstr(name, "//") || (*name && name[strlen(name) - 1] == '/'))
+		return NULL;
+	if (sh_snprintf(buf, size, FS_DIR "%s%s", *name ? "/" : "", name) >= size)
+		return NULL;
 	return buf;
 }
 
@@ -90,10 +97,10 @@ static const char *fs_path(const char *name, char *buf, int size)
 
 void *port_fs_open(const char *name, const char *mode)
 {
-	char path[80];
+	char path[PATH_SZ];
 	int flags, fd;
 
-	if (!fs_path(name, path, sizeof(path)))
+	if (!fs_path(name, path, sizeof(path), 0))
 		return NULL;
 	switch (mode[0]) {
 	case 'r': flags = O_RDONLY; break;
@@ -129,18 +136,55 @@ void port_fs_close(void *f)
 
 int port_fs_remove(const char *name)
 {
-	char path[80];
+	char path[PATH_SZ];
 
-	return fs_path(name, path, sizeof(path)) ? unlink(path) : -1;
+	return fs_path(name, path, sizeof(path), 0) ? unlink(path) : -1;
 }
 
 int port_fs_rename(const char *from, const char *to)
 {
-	char a[80], b[80];
+	char a[PATH_SZ], b[PATH_SZ];
 
-	if (!fs_path(from, a, sizeof(a)) || !fs_path(to, b, sizeof(b)))
+	if (!fs_path(from, a, sizeof(a), 0) || !fs_path(to, b, sizeof(b), 0))
 		return -1;
 	return rename(a, b);
+}
+
+int port_fs_mkdir(const char *name)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	return -1;
+#else
+	char path[PATH_SZ];
+
+	return fs_path(name, path, sizeof(path), 0) ? mkdir(path, 0777) : -1;
+#endif
+}
+
+int port_fs_rmdir(const char *name)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	return -1;
+#else
+	char path[PATH_SZ];
+
+	return fs_path(name, path, sizeof(path), 0) ? rmdir(path) : -1;
+#endif
+}
+
+int port_fs_stat(const char *name, long *size)
+{
+	char path[PATH_SZ];
+	struct stat st;
+
+	if (!*name)
+		return 1;	/* the mount point cannot be stat()ed on SPIFFS */
+	if (!fs_path(name, path, sizeof(path), 0) || stat(path, &st))
+		return -1;
+	if (S_ISDIR(st.st_mode))
+		return 1;
+	*size = st.st_size;
+	return 0;
 }
 
 static int name_cmp(const void *a, const void *b)
@@ -148,15 +192,19 @@ static int name_cmp(const void *a, const void *b)
 	return strcmp(*(char * const *)a, *(char * const *)b);
 }
 
-int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
+int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
 {
-	char path[80], **names = NULL, **nn;
+	char path[PATH_SZ], **names = NULL, **nn;
 	struct dirent *de;
-	struct stat st;
-	int n = 0, i;
-	DIR *d = opendir(FS_DIR);
+	long size;
+	int n = 0, i, r;
+	DIR *d;
 
-	if (!d)
+#if CONFIG_IDF_TARGET_ESP8266
+	if (*dir)
+		return -1;
+#endif
+	if (!fs_path(dir, path, sizeof(path), 1) || port_fs_stat(dir, &size) != 1 || !(d = opendir(path)))
 		return -1;
 	while ((de = readdir(d))) {
 		if (de->d_name[0] == '.')
@@ -174,8 +222,10 @@ int port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg)
 	if (n)
 		qsort(names, n, sizeof(*names), name_cmp);
 	for (i = 0; i < n; i++) {
-		if (fs_path(names[i], path, sizeof(path)) && !stat(path, &st) &&
-		    !S_ISDIR(st.st_mode) && cb(arg, names[i], (long)st.st_size))
+		if (sh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]) >= (int)sizeof(path))
+			continue;
+		r = port_fs_stat(path, &size);
+		if (r >= 0 && cb(arg, names[i], r ? -1 : size))
 			break;
 	}
 	for (i = 0; i < n; i++)

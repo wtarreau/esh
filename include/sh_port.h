@@ -52,16 +52,28 @@ unsigned long port_ms(void);              /* monotonic milliseconds */
 void port_sleep_ms(unsigned long ms);
 void port_yield(void);                    /* feed watchdogs, let other tasks run */
 
-/* flat file system: names only, no directories nor devices */
+/* file system. Paths are relative to its root, which is "": components
+ * separated by single '/', never "." nor "..", no leading nor trailing
+ * '/'. The core resolves the names typed by the user against the current
+ * directory of each context. A flat file system lists only "", and fails
+ * in port_fs_mkdir().
+ */
 void *port_fs_open(const char *name, const char *mode);  /* "r", "w", "a", "r+", "w+" */
 int   port_fs_read(void *f, void *buf, int len);         /* bytes read, 0 at EOF, <0 error */
 int   port_fs_write(void *f, const void *buf, int len);
 long  port_fs_seek(void *f, long off, int whence);       /* new position or <0 */
 void  port_fs_close(void *f);
-int   port_fs_remove(const char *name);                  /* 0 on success */
-int   port_fs_rename(const char *from, const char *to);
-/* calls cb() for each file; stops if cb() returns non-zero */
-int   port_fs_list(int (*cb)(void *arg, const char *name, long size), void *arg);
+int   port_fs_remove(const char *name);                  /* 0 on success, files only */
+int   port_fs_rename(const char *from, const char *to);  /* files and directories */
+int   port_fs_mkdir(const char *name);                   /* 0 on success */
+int   port_fs_rmdir(const char *name);                   /* 0 on success, if empty */
+/* 0 for a file (its size in *size), 1 for a directory, <0 if missing */
+int   port_fs_stat(const char *name, long *size);
+/* calls cb() for each entry of directory dir, in name order, with a size
+ * of -1 for directories; stops if cb() returns non-zero. <0 if dir is not
+ * a directory.
+ */
+int   port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg);
 int   port_fs_info(long *total, long *used);             /* <0 if unsupported */
 
 #if SH_NET
