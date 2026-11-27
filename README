@@ -53,11 +53,12 @@ Interactive use
 ---------------
 
 The line editor understands arrows, Home/End/Del, "^A ^E ^B ^F ^D ^H ^K ^U
-^W ^L", history with Up/Down ("^P"/"^N"), and Tab completion of commands,
-functions and file names (in other directories too: "cat docs/re<Tab>").
-Unfinished input (open quotes, "if" without "fi", here-docs...) continues on
-the next line with the "$PS2" prompt. "^C" cancels the line, or interrupts a
-running loop, "sleep", "cat", a network wait, and so on.
+^W ^L", history with Up/Down ("^P"/"^N"), Tab completion of commands,
+functions and file names (in other directories too: "cat docs/re<Tab>"), and
+"^V" to insert the next key as is (e.g. a tab in a here-doc). Unfinished
+input (open quotes, "if" without "fi", here-docs...) continues on the next
+line with the "$PS2" prompt. "^C" cancels the line, or interrupts a running
+loop, "sleep", "cat", a network wait, and so on.
 
 "edit file" is a small line-numbered editor in the spirit of BASIC:
 

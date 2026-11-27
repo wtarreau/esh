@@ -1,7 +1,7 @@
 /*
  * esh - VT100 line editor with history and completion.
  *
- * Keys: arrows, Home/End/Del, ^A ^E ^B ^F ^D ^H ^K ^U ^W ^L ^P ^N, Tab.
+ * Keys: arrows, Home/End/Del, ^A ^E ^B ^F ^D ^H ^K ^U ^W ^L ^P ^N, Tab, ^V.
  */
 #include "sh_priv.h"
 
@@ -361,6 +361,14 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 		case 16: le_hist(&l, &hidx, &saved, 1); break;
 		case 14: le_hist(&l, &hidx, &saved, -1); break;
 		case '\t': le_complete(&l); break;
+		case 22:
+			/* ^V: the next key is inserted as is, e.g. a tab */
+			ch = sh_con_getc(c, -1);
+			if (ch > 0 && ch < 256) {
+				ch8 = ch;
+				le_insert(&l, &ch8, 1);
+			}
+			break;
 		case 27:
 			ch = sh_con_getc(c, 100);
 			if (ch != '[' && ch != 'O')
