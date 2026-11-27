@@ -1,0 +1,986 @@
+esh user guide
+==============
+
+esh is a small command shell for microcontroller boards (ESP32, ESP8266...)
+and other systems. It looks like the Bourne shell found on Unix machines,
+with integer arithmetic, file and network commands, and a few extensions
+meant for small devices. This guide explains how to use it, and ends with
+a reference of every command and keyword in alphabetical order.
+
+Nothing here requires a Unix machine: everything is typed on the board's
+console. Some commands only exist on some boards; they are marked
+"(board)" in the reference, and "help" lists those really available.
+
+Contents
+
+    1.  Getting a prompt
+    2.  Typing commands: the line editor
+    3.  What is loaded, what is kept
+    4.  Files and directories
+    5.  The language
+    6.  Networking
+    7.  Limits
+    8.  For those who know the Unix shell
+    9.  Reference, A to Z
+    10. Examples
+
+
+1. Getting a prompt
+-------------------
+
+A shell runs on the console of the board: its serial port (often through
+the USB connector), at 115200 bauds, 8 bits, no parity, 1 stop bit. Any
+terminal program works, as long as it emulates a VT100 (all usual ones
+do): PuTTY, Tera Term, minicom, picocom, screen, or the monitor of the
+development tools.
+
+Boards with a network also accept telnet connections, each one getting
+its own shell, independent from the console and from the others:
+
+    telnet 192.168.1.42
+
+The shell shows a prompt, "$ ", and waits for a command:
+
+    esh ready. Type 'help' for commands.
+    $ echo hello
+    hello
+    $ help
+    :         true      false     echo      printf    test      [
+    ...
+    $ help ls
+    ls [pattern|dir|dir/pattern...] - list files (with sizes)
+
+"help" lists the commands, "help name" shows how to use one. When a
+command is used incorrectly, its usage is shown the same way.
+
+On telnet, "exit" ends the session. On the console, "exit" just starts a
+new prompt, since the console cannot be closed.
+
+There is no login nor password: anybody who can reach the board on the
+network can open a shell on it, read its files and run its commands.
+Only connect such boards to networks you trust, or set the telnet port
+to 0 in the build configuration to disable telnet.
+
+
+2. Typing commands: the line editor
+-----------------------------------
+
+The line being typed can be edited before Enter is pressed:
+
+  key                  action
+  -------------------  ------------------------------------------------
+  Left, Right          move the cursor (also ^B, ^F)
+  Home, End            go to the start or the end (also ^A, ^E)
+  Backspace            delete before the cursor (^H or ^?, see "stty")
+  Del                  delete under the cursor (also ^D)
+  ^K                   delete up to the end of the line
+  ^U                   delete up to the start of the line
+  ^W                   delete the word before the cursor
+  Up, Down             previous and next lines in the history (^P, ^N)
+  Tab                  complete a command or file name
+  ^V                   insert the next key as is (e.g. a real tab)
+  ^L                   clear the screen
+  ^C                   cancel the line, or interrupt a running command
+  ^D                   on an empty line: same as "exit"
+
+("^C" means holding Ctrl and pressing C.)
+
+Completion: Tab completes the first word of a command from the commands
+and functions, and the other words from the file names. After a '/', it
+completes in that directory: "cat docs/re<Tab>". When several names
+match, Tab completes what they have in common, or lists them when they
+have nothing more in common.
+
+History: the last commands typed are kept in memory for the session
+("history" lists them), and Up recalls them. They are lost when the
+session ends.
+
+Multi-line input: when a command is not finished (an open quote, an "if"
+without its "fi", a loop without "done"...), Enter shows the "> " prompt
+and the command goes on on the next line:
+
+    $ for i in 1 2 3; do
+    > echo "step $i"
+    > done
+    step 1
+    step 2
+    step 3
+
+Interrupting: ^C stops a running loop, a "sleep", a "cat" waiting for
+input, a network wait, and so on. The status of the interrupted command
+is 130.
+
+Commands reading the console ("read", "cat" without a file...) also get
+edited lines. ^D on an empty line ends their input.
+
+Pasting scripts: a whole script can be pasted into the terminal; the shell
+runs each command as its lines arrive. Indent pasted scripts with spaces
+rather than tabs, since a tab triggers the completion (a tab can still be
+typed with ^V Tab). Keep pasted lines shorter than the line limit (section
+7).
+
+"stty" shows and changes the console settings: its speed, an extra erase
+key for terminals sending something unusual, and the echo of typed keys:
+
+    stty                 show the settings
+    stty 230400          change the speed (switch the terminal too)
+    stty erase ^X        accept ^X as Backspace in addition to ^H and ^?
+    stty -echo           do not show what is typed (passwords)
+
+
+3. What is loaded, what is kept
+-------------------------------
+
+At power on, the board starts the shell on its console. If a file named
+"autorun" exists at the root of the file system, it is run there first,
+as a script, before the first prompt. It is the place for settings and
+for programs that must start by themselves. Telnet sessions do not run
+it.
+
+Each session (the console, each telnet client) has its own variables,
+functions, history, open files and current directory. They are all in
+memory only, and lost when the session ends or the board restarts.
+Sessions only share the files.
+
+What survives a restart:
+
+  - the files, in the flash memory of the board;
+  - on boards with Wi-Fi, the network given to "wifi connect", which the
+    board joins again by itself at each startup.
+
+Anything else that must survive goes into a file, for instance settings
+written by a script and read back by "autorun":
+
+    echo "threshold=25" > settings
+    . settings                       # sets $threshold again
+
+An "autorun" script that runs forever keeps the console busy: ^C on the
+console stops it, and "rm autorun" then removes it.
+
+
+4. Files and directories
+------------------------
+
+Files live in the flash memory of the board. They are created by
+redirecting output to them ("echo hello > greeting"), by "cp", by the
+"edit" command, or by programs.
+
+    $ echo "first line" > notes
+    $ echo "second line" >> notes
+    $ cat notes
+    first line
+    second line
+    $ ls
+          23  notes
+    $ df
+    total 393216, used 8192, free 385024
+
+Directories organize files in a tree, whose top is "/". Each session has
+a current directory, "/" at the beginning, changed by "cd" and shown by
+"pwd". A file name is looked up from the current directory, unless it
+starts with '/':
+
+    $ mkdir lib
+    $ echo 'echo hi' > lib/hello
+    $ cd lib
+    $ pwd
+    /lib
+    $ cat hello ../notes /notes
+    $ cd                             # back to /
+
+".." is the directory above, "." the current one. Names cannot go above
+"/". "ls" shows directories with "dir" instead of a size, and a '/' at
+the end of their name.
+
+Some file systems (SPIFFS, used on the ESP8266) have no directories:
+"mkdir" fails, and a '/' in a name is just a character of that name.
+
+Names: letters, digits, '.', '-' and '_' are safe everywhere. Spaces work
+if the names are quoted ("my file"), but are best avoided. Names starting
+with '.' are not shown by "ls". The longest path accepted is 95
+characters; some file systems allow less (30 on SPIFFS).
+
+Two special names exist without being files: "/dev/null", which reads as
+empty and swallows anything written to it, and "/dev/tcp/host/port",
+which is a network connection (section 6).
+
+Files are read and written by commands through redirections (section
+5.8): "cat < notes", "echo x >> log". They can also stay open on a
+numbered descriptor, to be read one line at a time:
+
+    exec 3< notes                    # open notes on descriptor 3
+    readline first <&3               # read one line
+    readline second <&3
+    exec 3<&-                        # close it
+
+
+5. The language
+---------------
+
+5.1. Commands and arguments
+
+A command is a name followed by arguments, separated by spaces:
+
+    echo Hello world
+    cp notes notes.bak
+
+The command's result is its exit status, a number: 0 means success,
+anything else failure or "false". "$?" holds the status of the last
+command. Conditions ("if", "while", "&&"...) test it.
+
+Several commands go on one line separated by ';', or on separate lines.
+"a && b" runs b only if a succeeded, "a || b" only if it failed, and
+"! a" inverts a's status:
+
+    test -f notes && echo "notes exists"
+    cd lib || echo "no lib directory"
+
+"#" starts a comment, up to the end of the line.
+
+5.2. Quoting
+
+Spaces separate arguments, and some characters have a special meaning
+($ ; & | < > ( ) " ' \ # and spaces). Quoting removes it:
+
+  - 'text': everything literally, up to the next single quote.
+  - "text": literally too, except "$" expansions and "\$", "\"", "\\".
+  - \c: the character c literally.
+
+    echo 'It costs $5; really'
+    echo "Hello $name, today is $day"
+    echo It\'s fine
+
+5.3. Variables
+
+A variable holds a text. It is set with "name=value" (no spaces around
+"=") and used with "$name" or "${name}":
+
+    name=world
+    greeting="Hello $name"
+    echo "$greeting!"
+    echo "${name}wide"
+
+An unset variable expands to nothing. "unset name" removes a variable,
+"set" lists them all. Names are made of letters, digits and '_', not
+starting with a digit.
+
+A variable used as an argument is split into several arguments where it
+contains spaces, tabs or newlines (the characters of "$IFS"). Double
+quotes prevent this, so "$var" is safer than $var when the value may
+contain spaces:
+
+    f="a b"
+    set -- $f; echo $#               # 2
+    set -- "$f"; echo $#             # 1
+
+Special variables:
+
+  variable        meaning
+  --------------  --------------------------------------------------------
+  $?              exit status of the last command
+  $1 ... $9       arguments of the script or function; ${10} and beyond
+  $#              number of arguments
+  $@, $*          all the arguments; "$@" keeps each one separate
+  $0              name of the shell
+  $IFS            characters splitting words (space, tab, newline)
+  $PS1, $PS2      the prompts, "$ " and "> "
+  $RANDOM         a random number
+  $MS             milliseconds since the board started
+  $REPLY          the line read by "read" without a variable name
+  $TCP_PEER       address of the last client accepted by "tcp accept"
+  $UDP_FROM, $UDP_PORT  sender of the last datagram ("udp recv")
+
+Boards may set others, such as $IP ("ip") or $WIFI_IP ("wifi status").
+
+5.4. Expansions
+
+  form             value
+  ---------------  ----------------------------------------------------
+  ${x:-word}       $x, or word if x is unset or empty
+  ${x-word}        $x, or word if x is unset
+  ${x:=word}       like :- but also sets x to word
+  ${x:+word}       word if x is set and not empty, else nothing
+  ${x:?message}    $x, or stop with the message if unset or empty
+  ${#x}            the number of characters of $x
+  ${x#pattern}     $x without the shortest start matching pattern
+  ${x##pattern}    the same, longest start
+  ${x%pattern}     $x without the shortest end matching pattern
+  ${x%%pattern}    the same, longest end
+  ${x:off}         $x from character off (0 is the first)
+  ${x:off:len}     len characters from off
+  $(command)       the output of the command, final newlines removed
+  $((expr))        the value of an arithmetic expression
+
+    file=data.csv
+    echo ${file%.csv}.bak            # data.bak
+    echo ${#file}                    # 8
+    echo ${port:-23}                 # 23 if $port is not set
+    now=$(pwd)
+
+Patterns use "*" (any text), "?" (any character), "[abc]" (one of these),
+"[a-z]" (a range) and "[!x]" (anything but x). They are used by "case",
+"${x#...}" and "ls", but not on the command line: "rm *" removes a file
+named "*", if any, not all files.
+
+5.5. Arithmetic
+
+Numbers are integers, without decimals: on most boards from -2147483648
+to 2147483647. The usual operators of the C language work, with the same
+precedence:
+
+    + - * / %             add, subtract, multiply, divide, remainder
+    << >> & | ^ ~         bit shifts and bitwise operations
+    < <= > >= == !=       comparisons, 1 if true, 0 if false
+    && || !               logical and, or, not
+    a ? b : c             b if a is not 0, else c
+    ( )                   grouping
+
+Numbers may be written 42, 0x2a (hexadecimal), 0b101010 (binary), 052
+(octal) or 'A' (code of the character). Inside an expression, variables
+are used by their name, without "$"; an unset variable counts as 0.
+
+    x:=6*7                 # x is set to 42
+    x += 8                 # 50; also -= *= /= %= <<= >>= &= |= ^=
+    x++                    # 51; x-- as well
+    echo $((x / 3))        # 17: $((...)) gives the value
+    (( x > 50 )) && echo big    # ((...)) is a condition
+    mask:=1 << 4
+
+"x:=expr" evaluates expr, while "x=word" stores the text as it is:
+"y=1+2" stores "1+2", "y:=1+2" stores 3. Spaces are allowed around ":="
+and the other assignments, which end at ';', '#', "&&", "||" or the end
+of the line: "test -f log && n+=1 || n:=0" works. Put "&&" and "||"
+inside parentheses to use them in the expression: "ok:=(a > 1 && b < 2)".
+
+Dividing by zero, or a malformed expression, is an error that stops the
+current command line or script.
+
+5.6. Conditions and loops
+
+"test" (also written "[ ... ]") checks files, texts and numbers; its
+status is used by "if", "while", "&&"... "((expr))" is true when expr is
+not 0.
+
+    if test -f settings; then
+        . settings
+    elif [ "$mode" = auto ]; then
+        echo "default settings"
+    else
+        echo "no settings"
+    fi
+
+    n:=0
+    while (( n < 3 )); do echo $n; n++; done
+    until ip >/dev/null; do sleep 1; done
+
+    for f in a b c; do echo "item $f"; done
+
+    case $answer in
+        y|yes) echo "OK" ;;
+        n*)    echo "no" ;;
+        *)     echo "what?" ;;
+    esac
+
+"break" leaves a loop, "continue" goes to its next round. Both take a
+number to act on enclosing loops: "break 2".
+
+5.7. Functions
+
+A function is a named group of commands, used like a command. Its
+arguments are $1, $2... and $#, and "return n" ends it with status n:
+
+    greet() {
+        echo "Hello $1"
+    }
+    greet world
+
+    max() {
+        if (( $1 > $2 )); then echo $1; else echo $2; fi
+    }
+    big=$(max 3 8)
+
+Variables are shared with the rest of the session, unless declared with
+"local" inside the function: a function that calls itself, or that is
+used in "$(...)", should declare its variables local. "type name" shows
+the body of a function, "unset -f name" removes it.
+
+5.8. Redirections and descriptors
+
+A command reads its input from descriptor 0 (the console by default) and
+writes its output to 1, and its error messages to 2 (the console too).
+Redirections change them for one command:
+
+    echo hello > file       # output to file (replaced)
+    echo again >> file      # output appended to file
+    wc < file               # input from file
+    cmd 2> errors           # error messages to a file
+    cmd > out 2>&1          # both to out
+    cmd 2> /dev/null        # error messages discarded
+
+Descriptors 3 and above stay open across commands with "exec", which
+lets a script read a file line by line, or write a log, without opening
+it again each time:
+
+    exec 3> log             # open log for writing on descriptor 3
+    echo "started" >&3
+    exec 3>&-               # close it
+
+    exec {f}< data          # open on a free descriptor, number in $f
+    while readline line <&$f; do echo "got $line"; done
+    exec {f}<&-
+
+"<>" opens for reading and writing. "seek" and "tell" move in a file open
+on a descriptor, "eof" tells whether its end was reached.
+
+Here-documents give a command's input inline, up to a line holding only
+the end word:
+
+    cat <<EOF
+    Hello $name
+    EOF
+
+"<<'EOF'" does not expand "$" inside, and "<<-EOF" removes the tabs at
+the start of each line.
+
+Two extensions avoid temporary files: ">@var" sends a command's output
+into a variable, and "<@var" uses a variable as the input:
+
+    ls >@listing
+    wc <@listing
+
+5.9. Pipes and command output
+
+"a | b" sends the output of a to the input of b:
+
+    cat log | while readline l; do echo "> $l"; done
+
+and "$(a)" is replaced by the output of a. In both cases, a runs first
+and its output is kept in memory (up to a limit, section 7), then b runs.
+Neither starts a separate shell: variables set inside them remain set
+afterwards, which is handy ("cat f | while read l; do n+=1; done" leaves
+the count in n) but also means that a function used in "$(...)" changes
+the variables of the caller, unless they are "local".
+
+5.10. Scripts
+
+A script is a file of commands. "source file" (or ". file") runs it in
+the current session, with arguments in $1, $2...:
+
+    echo 'echo "hello $1"' > hi
+    . hi world               # hello world
+
+"return" ends a script early. The whole script is checked for syntax
+errors before it starts, so a typo does not leave it half done.
+Arithmetic errors and runaway recursion stop the script. "set -x" shows
+each command before it runs, to follow what a script does.
+
+The "edit" command is a small editor, convenient to write scripts on the
+board itself (see "edit" in the reference).
+
+
+6. Networking
+-------------
+
+On boards with a network, connections are descriptors like files. A
+connection to a server is opened with "/dev/tcp/host/port" or "tcp
+connect", read and written with redirections, and closed with "exec
+n<&-":
+
+    exec {h}<>/dev/tcp/example.com/80
+    printf "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n" >&$h
+    cat <&$h
+    exec {h}<&-
+
+A server listens on a port and accepts clients, each on a new
+descriptor:
+
+    tcp listen srv 8080              # listening descriptor in $srv
+    while true; do
+        tcp accept c $srv || continue    # waits for a client, in $c
+        readline request <&$c
+        printf "HTTP/1.0 200 OK\r\n\r\nHello from esh\r\n" >&$c
+        exec {c}<&-
+    done
+
+Datagrams (UDP):
+
+    udp send 192.168.1.10 5000 "temperature 21"
+    udp recv 5000 msg 2000 && echo "$msg from $UDP_FROM"
+
+Host names are resolved by DNS. Wi-Fi boards are connected with "wifi
+connect" (section 9).
+
+
+7. Limits
+---------
+
+esh is made for small memories, so everything has a limit. Typical
+values (they are chosen when the firmware is built):
+
+  limit                                    ESP32   ESP8266  PC
+  ---------------------------------------  ------  -------  ------
+  characters in a command line             255     127      255
+  history kept, in characters              1024    512      1024
+  nested function calls, $(..) and "."     32 *    6 *      32
+  nested if/while/for/case...              64      16       64
+  output kept by $(..), pipes, >@var       8192    2048     8192
+  size of a script run by "."              16384   4096     16384
+  descriptors                              0-9     0-5      0-9
+  characters in a path                     95      95       95
+  integers, in bits                        32      32       64
+  telnet sessions at once                  2       1
+
+  (*) also limited by the stack, see below.
+
+The stack of each session also bounds the nesting: on an ESP32, about 14
+levels of function calls, or 8 when each also uses "$(..)". Going deeper
+stops with "nesting too deep" instead of crashing the board. "heap"
+(board) shows the memory left.
+
+There are no floating point numbers, arrays, background jobs nor
+pathname wildcards.
+
+
+8. For those who know the Unix shell
+------------------------------------
+
+esh follows the Bourne shell where it can. The main differences:
+
+  - No subshells: "(...)", "$(...)" and pipes run in the current session,
+    one after the other, so their variables remain afterwards. Only
+    "exit", "return" and "break" stop at the end of "$(...)"; inside
+    "(...)" they act on the session.
+  - Integer assignments: "x:=expr", "x+=1", "x++", and "((...))".
+  - ">@var", ">>@var" and "<@var" capture output into variables and read
+    them; "{var}" in redirections picks a free descriptor (as in bash).
+  - No pathname globbing: patterns only apply in "case", "${x#...}" and
+    "ls".
+  - Missing: "eval", "export", traps, "set -e", job control, backquotes
+    (use "$(...)"), arrays, "<<<", "$$".
+  - Extra builtins: "readline", "eof", "seek", "tell", "inkey", "tcp",
+    "udp", "edit", "size", "hexdump"... and the commands of each board.
+  - The prompts $PS1 and $PS2 are shown as they are, without expansion.
+
+
+9. Reference, A to Z
+--------------------
+
+Each entry gives the syntax ([...] is optional, ... means "repeated")
+and short examples. Commands marked (board) depend on the board; "help"
+lists those present.
+
+!  command
+    Inverts the exit status of the command.
+        ! test -f lock && echo "not locked"
+
+&&  and  ||
+    "a && b" runs b if a succeeded, "a || b" if it failed.
+        mkdir logs || echo "cannot create logs"
+
+( list )
+    Groups commands, e.g. to redirect them together. As there are no
+    subshells, it behaves like "{ list; }": "exit" inside ends the
+    session.
+        (echo one; echo two) > both
+
+(( expr ))
+    Evaluates an arithmetic expression; succeeds if it is not 0.
+        (( n % 2 == 0 )) && echo even
+        while (( i < 10 )); do i++; done
+
+.  file [args...]
+    Same as "source".
+        . settings
+
+:  [args...]
+    Does nothing and succeeds; the arguments are expanded.
+        while :; do sleep 1; done
+        : ${port:=23}
+
+[  expr ]
+    Same as "test", with a closing "]".
+        [ "$a" = yes ] && echo ok
+
+{ list; }
+    Groups commands, e.g. to redirect their output together or as the
+    body of a function. Needs a ';' or newline before '}'.
+        { echo "--- start"; ls; } >> log
+
+name() { list; }
+    Defines a function named name.
+        hello() { echo "Hello $1"; }
+        hello Bob
+
+break [n]
+    Leaves the innermost loop, or n nested loops.
+        for f in a b c; do [ $f = b ] && break; echo $f; done
+
+case word in pattern[|pattern]) list ;; ... esac
+    Runs the list of the first pattern matching word. Patterns: * ? [a-z]
+    [!x], several separated by '|'.
+        case $key in
+            q) echo quit ;;
+            [0-9]) echo digit ;;
+            *) echo other ;;
+        esac
+
+cat [file|-...]
+    Prints files, or its input without argument or for "-".
+        cat notes
+        cat > newfile        (type lines, end with ^D)
+
+cd [dir]
+    Changes the current directory, to "/" without argument.
+        cd lib; cd ..; cd /lib/old
+
+continue [n]
+    Goes to the next round of the innermost loop, or of the n-th one.
+        for i in 1 2 3; do [ $i = 2 ] && continue; echo $i; done
+
+cp from to|dir
+    Copies a file; into the directory if "to" is one.
+        cp notes notes.bak
+        cp notes lib
+
+df
+    Shows the size of the file system, the space used and the space free.
+        df
+
+echo [-n] [-e] [args...]
+    Prints its arguments separated by spaces, then a newline. -n: no
+    final newline. -e: interpret \n, \t, \\, \xHH, \c (stop here).
+        echo "x is $x"
+        echo -n "Value: "; echo -e "a\tb"
+
+edit file
+    A line-numbered editor. Its commands: "l [a[,b]]" lists lines, a
+    number alone edits that line with the line editor, "<n> text"
+    replaces line n, "i <n> [text]" inserts before line n, "a [text]"
+    appends, "d <a>[,b]" deletes, "/text" finds, "w [file]" saves, "run"
+    runs the text in the shell, "!cmd" runs a command, "q" quits ("q!"
+    without saving), "h" shows this help. "i" and "a" without text read
+    lines until a line holding only ".".
+        edit autorun
+        a
+        echo "board started"
+        .
+        w
+        q
+
+eof
+    Succeeds if its input is at its end, without reading anything.
+        exec 3< data; until eof <&3; do readline l <&3; echo "$l"; done
+
+exec redirections...
+    Makes the redirections permanent for the session: opens or closes
+    descriptors.
+        exec 3> log                  # open log on descriptor 3
+        exec {in}< data              # open on a free descriptor, in $in
+        exec 3>&- {in}<&-            # close both
+
+exit [n]
+    Ends the session with status n (default: that of the last command).
+    On the console, a new prompt starts.
+        exit
+        [ -f config ] || exit 1
+
+false
+    Fails (status 1).
+        false || echo "failed as expected"
+
+for name [in words...]; do list; done
+    Runs the list once for each word, in variable name. Without "in",
+    loops over the arguments ($1, $2...).
+        for i in 1 2 3; do echo "round $i"; done
+        for pin in 2 4 5; do gpio mode $pin out; done
+
+gpio read n | write n value | mode n in|out|od|up|down|float   (board)
+    Reads or drives a pin. "mode" sets it as input, output, open drain
+    output, or enables a pull-up, pull-down or no pull resistor.
+        gpio mode 2 out; gpio write 2 1
+        level=$(gpio read 0)
+
+heap   (board)
+    Shows the free memory, the lowest it has been since the start, and
+    on some boards the largest block available.
+        heap
+
+help [command]
+    Lists the commands, or shows how to use one.
+        help
+        help printf
+
+hexdump [file|-] [offset [len]]
+    Shows bytes in hexadecimal and as text, from its input by default.
+        hexdump data 0 64
+        echo hi | hexdump
+
+history
+    Lists the commands typed in this session.
+        history
+
+if list; then list; [elif list; then list;]... [else list;] fi
+    Runs the "then" part of the first condition that succeeds, otherwise
+    the "else" part.
+        if [ -f autorun ]; then echo "has autorun"; fi
+        if (( t > 30 )); then echo hot; elif (( t < 10 )); then echo cold;
+        else echo fine; fi
+
+inkey var [timeout_ms]
+    Reads a single key, without waiting for Enter, into var. Fails
+    (status 1) if no key came within the timeout.
+        inkey k 5000 || echo "no key within 5 s"
+        while inkey k 0; do :; done      # drop pending keys
+
+ip   (board)
+    Prints the board's network address, also stored in $IP; fails if it
+    has none.
+        ip
+        ip >/dev/null && echo "telnet $IP"
+
+local name[=value]...
+    Inside a function, makes variables private to it.
+        count() { local n=0; for x in "$@"; do n++; done; echo $n; }
+
+ls [pattern|dir|dir/pattern...]
+    Lists the current directory, the names matching patterns, another
+    directory, or names matching a pattern in another directory. Sizes
+    are in bytes, directories show "dir".
+        ls
+        ls *.txt lib
+        ls lib/*.esh
+
+mem read addr [width] | write addr value [width] | dump addr [len]   (board)
+    Reads, writes or dumps memory and hardware registers; width is 1, 2
+    or 4 bytes (default 4). Only safe ranges are accepted; registers
+    need width 4 and an address multiple of 4.
+        mem read 0x3ff44004
+        mem dump 0x3ffb0000 32
+
+mkdir dir...
+    Creates directories (not on SPIFFS).
+        mkdir lib logs
+
+mv from to|dir
+    Renames or moves a file or directory; into the directory if "to" is
+    one.
+        mv log log.old
+        mv test.esh lib
+
+peek addr   (board)
+    Prints the byte at an address, in decimal.
+        peek 0x3ffb0000
+
+poke addr value   (board)
+    Writes a byte at an address. Careful: a wrong address can crash the
+    board.
+        poke 0x3ffb0000 0x55
+
+printf format [args...]
+    Formatted output. The format is reused while arguments remain.
+    Conversions: %d %i (integer), %u (unsigned), %x %X (hexadecimal), %o
+    (octal), %c (character), %s (text), %b (text with \ escapes), %%;
+    with flags "-" (left), "0", "+", " ", "#", a width and a precision.
+    Escapes \n \t \\ \r \xHH work in the format. No final newline unless
+    asked.
+        printf "%-8s %5d\n" apples 12 pears 7
+        printf "0x%04x\n" 255
+
+pwd
+    Prints the current directory.
+        pwd
+
+read [-F sep] [-p prompt] [-t ms] [var...]
+    Reads a line from its input and splits it into words, one per
+    variable, the last one getting the rest. Without variable, the line
+    goes to $REPLY. -F: split on sep instead of spaces. -p: show a
+    prompt. -t: give up after ms milliseconds (status 2). Status 1 at
+    the end of the input.
+        read -p "Your name? " name
+        while read -F , city temp; do echo "$city: $temp"; done < data.csv
+
+readline var
+    Reads a whole line into var, without splitting it. Status 1 at the
+    end of the input.
+        readline first < notes
+        while readline l <&3; do echo "$l"; done
+
+reboot   (board)
+    Restarts the board.
+        reboot
+
+return [n]
+    Ends a function, or a script run by ".", with status n.
+        is_big() { return $(( $1 < 100 )); }
+        is_big 500 && echo big
+
+rm file...
+    Removes files (use "rmdir" for directories).
+        rm log.old notes.bak
+
+rmdir dir...
+    Removes empty directories.
+        rmdir logs
+
+seek pos [set|cur|end]
+    Moves in the file open on its input: from the start (default), from
+    the current position, or from the end. Only works on descriptors
+    opened with "exec".
+        exec 3< data; seek 0 end <&3; seek 10 <&3
+
+set [-x|+x] [--] [args...]
+    Without argument, lists the variables. -x shows each command before
+    running it, +x stops. "set -- args" replaces $1, $2...
+        set -x; . myscript; set +x
+        set -- a b c; echo $2
+
+shift [n]
+    Drops the first argument (or n), so $2 becomes $1, and so on.
+        while [ $# -gt 0 ]; do echo "$1"; shift; done
+
+size file...
+    Prints the size of files in bytes, alone for a single file.
+        n=$(size log)
+        size a b c
+
+sleep seconds[.fraction]
+    Waits; ^C interrupts.
+        sleep 2
+        sleep 0.25
+
+source file [args...]
+    Runs a script in the current session, with optional arguments in $1,
+    $2...; its variables and functions remain afterwards.
+        source lib/functions
+        source setup fast
+
+stty [[speed] baud] [erase ^X] [echo|-echo]
+    Shows or changes the console settings (speed, extra erase key, echo
+    of typed keys).
+        stty
+        stty -echo; read pw; stty echo
+
+tcp connect fd|var host port
+tcp listen fd|var port
+tcp accept fd|var listen_fd [timeout_ms]
+    Network connections on descriptors, given as a number or as the name
+    of a variable receiving a free one. "accept" waits for a client
+    (status 1 after the timeout) and sets $TCP_PEER. Close with "exec
+    n<&-".
+        tcp connect s 192.168.1.10 80
+        tcp listen l 2000; tcp accept c $l 10000 && echo "$TCP_PEER"
+
+tell [var]
+    Prints the position in the file open on its input, or stores it in
+    var.
+        tell pos <&3
+
+test expr
+    Checks a condition; its status is 0 when true. Files: -e name
+    (exists), -f (is a file), -d (is a directory), -s (is a non-empty
+    file). Texts: -z s (empty), -n s (not empty), a = b, a != b, a < b,
+    a > b (alphabetical order). Numbers: a -eq b, -ne, -lt, -le, -gt,
+    -ge. -v name (variable set). Combine with ! (not), -a (and), -o (or)
+    and ( ). Quote "<", ">", "(" and ")", which are otherwise
+    redirections or groups.
+        test -d lib || mkdir lib
+        [ "$n" -gt 10 -a -f log ] && echo "check the log"
+        [ "$a" "<" "$b" ] && echo "$a comes first"
+
+true
+    Succeeds.
+        while true; do sleep 1; done
+
+type name...
+    Tells whether each name is a function (and shows its body) or a
+    builtin command.
+        type greet echo
+
+udp send host port data...
+udp recv port var [timeout_ms]
+    Sends a datagram, or waits for one on a port into var (status 1 after
+    the timeout), setting $UDP_FROM and $UDP_PORT.
+        udp send 192.168.1.255 4000 "hello all"
+        udp recv 4000 m 5000 && echo "$UDP_FROM says $m"
+
+unset [-f] name...
+    Removes variables, or functions with -f.
+        unset tmp count
+        unset -f greet
+
+until list; do list; done
+    Runs the body as long as the condition fails.
+        until ip >/dev/null; do sleep 1; done
+
+wc [file...]
+    Counts the bytes of files, or of its input.
+        wc notes
+        n=$(wc < notes)
+
+while list; do list; done
+    Runs the body as long as the condition succeeds.
+        while readline l; do echo "> $l"; done < notes
+        n:=5; while (( n > 0 )); do echo $n; n--; done
+
+wifi scan | connect ssid [password] | status | off   (board)
+    Lists the networks around, joins one (remembered and joined again at
+    each startup), shows the connection and sets $WIFI_IP, or leaves the
+    network and forgets it.
+        wifi scan
+        wifi connect MyNetwork secret123
+        wifi status
+
+
+10. Examples
+------------
+
+Blinking a LED 10 times (GPIO2 on many boards):
+
+    gpio mode 2 out
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        gpio write 2 1; sleep 0.2
+        gpio write 2 0; sleep 0.2
+    done
+
+Waiting for a button on GPIO0 (pressed = 0), with a timeout:
+
+    gpio mode 0 up
+    start:=MS
+    while (( $(gpio read 0) == 1 )); do
+        (( MS - start > 10000 )) && { echo "timeout"; break; }
+        sleep 0.05
+    done
+
+Logging a value every minute, keeping the log small:
+
+    log() {
+        echo "$MS $1" >> log
+        (( $(size log) > 4000 )) && mv log log.old
+    }
+    while true; do log "$(gpio read 4)"; sleep 60; done
+
+Reading a settings file of "name=value" lines:
+
+    while read -F = key value; do
+        case $key in
+            port) port=$value ;;
+            name) name=$value ;;
+        esac
+    done < settings
+
+An "autorun" that joins the network and announces the board:
+
+    wifi status >/dev/null || sleep 5
+    ip >/dev/null && udp send 192.168.1.255 4000 "board up at $IP"
+
+A tiny web server showing the free memory:
+
+    tcp listen srv 80
+    while true; do
+        tcp accept c $srv || continue
+        readline req <&$c
+        heap >@mem
+        printf "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n%s\r\n" \
+            "$mem" >&$c
+        exec {c}<&-
+    done

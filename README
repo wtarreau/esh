@@ -229,6 +229,8 @@ Layout
                     qemu_esp32.py (the same scripts on
                     the ESP32 port in QEMU)
 
-See PORTING.txt to bring esh to a new system or add commands, and
-HOWTO-ESP.txt to install the SDKs, build and flash the ESP32 and ESP8266
-ports (port/esp32/README and port/esp8266/README describe them).
+GUIDE.txt is the user guide: how to use the shell and its language on a
+board, with a reference of every command. See PORTING.txt to bring esh to a
+new system or add commands, and HOWTO-ESP.txt to install the SDKs, build and
+flash the ESP32 and ESP8266 ports (port/esp32/README and port/esp8266/README
+describe them).
