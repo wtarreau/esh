@@ -1,0 +1,17 @@
+# deep recursion, which needs more stack than small boards give a shell
+fib() {
+	local n=$1 a b
+	if (( n < 2 )); then
+		echo $n
+		return
+	fi
+	a=$(fib $((n - 1)))
+	b=$(fib $((n - 2)))
+	echo $((a + b))
+}
+echo "fib 15 = $(fib 15)"
+
+# runaway recursion is a fatal error that aborts the script
+deep() { deep; }
+deep
+echo not reached

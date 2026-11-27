@@ -397,7 +397,7 @@ void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fie
 {
 	const char *q;
 
-	if (++c->nest > SH_MAX_NEST) {
+	if (++c->nest > SH_MAX_NEST || stack_low(c)) {
 		sh_eprintf(c, "expansion too deep\n");
 		c->err = SH_EFATAL;
 	}

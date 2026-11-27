@@ -944,7 +944,7 @@ static void compound_body(struct sh_ctx *c, int ex, int kind)
 {
 	struct tok t;
 
-	if (++c->nest > SH_MAX_NEST) {
+	if (++c->nest > SH_MAX_NEST || stack_low(c)) {
 		sh_eprintf(c, "nesting too deep\n");
 		c->err = SH_EFATAL;
 	}
@@ -1149,12 +1149,26 @@ static void parse_list(struct sh_ctx *c, int ex)
 
 /* ---- entry points ---- */
 
+/* 1 if the stack used since the outermost exec_text() is over the limit */
+int stack_low(struct sh_ctx *c)
+{
+	char here;
+	unsigned long used;
+
+	if (!c->stack_max || !c->stack_top)
+		return 0;
+	used = &here < c->stack_top ? c->stack_top - &here : &here - c->stack_top;
+	return used > c->stack_max;
+}
+
 int exec_text(struct sh_ctx *c, const char *text, int len, int ex)
 {
 	struct sh_src src, *old = c->src;
 	struct tok t;
 
-	if (c->depth >= SH_MAX_DEPTH) {
+	if (!c->depth)
+		c->stack_top = (char *)&src;
+	if (c->depth >= SH_MAX_DEPTH || stack_low(c)) {
 		sh_eprintf(c, "nesting too deep\n");
 		c->err = SH_EFATAL;
 		return 1;

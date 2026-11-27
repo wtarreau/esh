@@ -75,7 +75,8 @@ Configuration ("idf.py menuconfig", menu "esh")
 
   option              default  meaning
   ------------------  -------  -------------------------------------------
-  task stack          12288    per shell (about 1.1 kB per nested call)
+  task stack          20480    per shell: 14 levels of function calls,
+                               8 if each also uses "$(..)"
   console             UART0    or the USB Serial/JTAG port
   UART0 speed         115200
   telnet port         23       0: no telnet server
@@ -106,7 +107,8 @@ The PC is 10.0.2.2 for the board, e.g. "exec {h}<>/dev/tcp/10.0.2.2/80".
 Files of the port
 -----------------
 
-    main/main.c          console streams, telnet server and sessions
+    main/main.c          console streams, telnet server and sessions,
+                         stack limit of each shell
     main/port_esp.c      time, file system, lwIP sockets
     main/cmds_esp.c      wifi, ip, gpio, mem, peek, poke, heap, reboot,
                          and the network setup

@@ -15,7 +15,7 @@ fib() {
 	b=$(fib $((n - 2)))
 	echo $((a + b))
 }
-echo "fib 15 = $(fib 15)"
+echo "fib 6 = $(fib 6)"
 
 counter=10
 bump() {
@@ -62,8 +62,3 @@ small() { echo small; }
 type small echo nosuch
 unset -f small
 type small
-
-# runaway recursion is a fatal error that aborts the script
-deep() { deep; }
-deep
-echo not reached

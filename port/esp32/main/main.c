@@ -13,6 +13,11 @@
 #include "sh.h"
 #include "port_esp.h"
 
+/* stack left to libc, lwIP and the file system below the deepest nesting
+ * accepted by the shell
+ */
+#define STACK_RESERVE 4096
+
 /* ---- console ---- */
 
 #if CONFIG_ESH_CONSOLE_USB
@@ -110,6 +115,7 @@ static void console_task(void *arg)
 		con_write(&con, "esh: out of memory\r\n", 20);
 		vTaskDelete(NULL);
 	}
+	sh_set_stack(c, CONFIG_ESH_STACK - STACK_RESERVE);
 	f = port_fs_open("autorun", "r");
 	if (f) {
 		port_fs_close(f);
@@ -194,6 +200,7 @@ static void session_task(void *arg)
 	port_sock_send(t->sock, nego, sizeof(nego));
 	c = sh_new(&t->s);
 	if (c) {
+		sh_set_stack(c, CONFIG_ESH_STACK - STACK_RESERVE);
 		sh_puts(c, "esh ready. Type 'help' for commands.\n");
 		sh_repl(c);
 		sh_destroy(c);

@@ -119,9 +119,14 @@ struct sh_ctx {
 	void *user;
 	char num[24];
 	char cwd[SH_PATH_MAX];   /* current directory, "" for the root */
+	char *stack_top;         /* stack at the outermost exec_text() */
+	unsigned long stack_max; /* bytes usable from there, 0: unchecked */
 	int hist_len;
 	char hist[SH_HIST_SIZE];
 };
+
+/* exec.c */
+int  stack_low(struct sh_ctx *c);
 
 /* util.c */
 int  sb_add(struct sh_strbuf *b, const char *p, int n);

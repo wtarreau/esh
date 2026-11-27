@@ -2,10 +2,11 @@ menu "esh"
 
 config ESH_STACK
 	int "Stack of each shell task (bytes)"
-	default 12288
+	default 20480
 	help
-	  Each level of function call or "$(..)" takes about 1.1 kB, the
-	  line editor about 1 kB.
+	  The shell refuses to nest deeper than this stack allows, keeping
+	  4 kB for the system calls. On the ESP32, 20 kB gives 14 levels of
+	  function calls, or 8 when each level also uses "$(..)".
 
 choice ESH_CONSOLE
 	prompt "Console"

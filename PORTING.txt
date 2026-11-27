@@ -118,9 +118,14 @@ Set these with "-D..." or in a header named by
 Stack: scripts are executed by a recursive parser. Each level of function
 call or "$(..)" uses about 1.1 KB of stack (measured on lx106, Cortex-M3 and
 rv32imc), and the line editor needs about 1 KB. With the suggested values,
-give the shell task 10-12 KB of stack. The depth limits are what keeps
-hostile or buggy scripts from overflowing it. The heap holds variables,
-function bodies, captured output and the script being executed.
+give the shell task 10-12 KB of stack. The depth limits keep hostile or
+buggy scripts from overflowing it, and "sh_set_stack(c, bytes)" makes sure
+of it: the shell then refuses to nest deeper than "bytes" below the point
+where "sh_repl()", "sh_run()" or "sh_source()" was called. Pass the task's
+stack minus what the deepest libc, network and file system calls need (the
+ESP ports keep 4 KB). The Xtensa ESP32 needs more stack per level than the
+figures above: 20 KB give 14 levels of function calls. The heap holds
+variables, function bodies, captured output and the script being executed.
 
 "make size" reports the code size of the core for a 32-bit x86 build. With
 all features at -Os, the core measures about 48.6 KB on the ESP8266

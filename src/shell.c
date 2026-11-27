@@ -142,6 +142,7 @@ void sh_set_args(struct sh_ctx *c, const char *arg0, int argc, char **argv)
 
 void sh_set_notfound(struct sh_ctx *c, sh_cmd_fn fn) { c->notfound = fn; }
 void sh_set_user(struct sh_ctx *c, void *user) { c->user = user; }
+void sh_set_stack(struct sh_ctx *c, unsigned long bytes) { c->stack_max = bytes; }
 void *sh_user(struct sh_ctx *c) { return c->user; }
 struct sh_stream *sh_console(struct sh_ctx *c) { return c->con; }
 int sh_exited(struct sh_ctx *c) { return c->flow == FL_EXIT; }

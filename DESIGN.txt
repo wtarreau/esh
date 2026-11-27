@@ -246,8 +246,12 @@ Console specifics:
     Large per-command arrays were moved to the heap and the biggest
     parse functions are SH_NOINLINE so that their frames do not add up.
     SH_MAX_DEPTH (calls, $(..), source) and SH_MAX_NEST (compound
-    commands, expansions, expressions, quote scanning) are what really
-    protects the stack: lower them on small targets (PORTING.txt).
+    commands, expansions, expressions, quote scanning) protect the
+    stack: lower them on small targets (PORTING.txt). As frame sizes
+    vary between architectures, sh_set_stack() adds a guard: the
+    outermost exec_text() records the stack position, and the places
+    that bound the depth also compare the stack used since then with
+    the limit given by the port.
   - Glob matching (pmatch()) is iterative and only backtracks on the
     last '*', so it is linear and uses no stack.
   - Code size of the full core at -Os (measured with the bare
@@ -364,8 +368,6 @@ shell blocks while waiting for input; the NONOS SDK is not suitable.
   - SH_MAX_FD is limited to 10 because redirections only parse a single
     digit.
   - No backquotes, no "local -", no "set -e", no traps.
-  - Possible extensions: an ESP8266/ESP32 port (UART + telnet tasks,
-    SPIFFS/LittleFS, wifi/gpio commands), a stack guard asking the port
-    for the remaining stack, "read -u fd" style shortcuts if
+  - Possible extensions: "read -u fd" style shortcuts if
     redirections prove too verbose, compiled caching of loop bodies if
     speed ever matters.

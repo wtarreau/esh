@@ -1,6 +1,6 @@
 hello world (2 args)
 hello with space (1 args)
-fib 15 = 610
+fib 6 = 8
 inner 101
 outer 10 yes
 7 > 5
@@ -20,5 +20,4 @@ small() { echo small; }
 echo is a builtin
 nosuch: not found
 small: not found
-nesting too deep
 [exit 1]

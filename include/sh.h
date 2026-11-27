@@ -70,6 +70,11 @@ int  sh_source(struct sh_ctx *c, const char *name, int argc, char **argv);
 void sh_set_args(struct sh_ctx *c, const char *arg0, int argc, char **argv);
 void sh_set_notfound(struct sh_ctx *c, sh_cmd_fn fn);  /* return <0 if not found */
 void sh_set_user(struct sh_ctx *c, void *user);
+/* stack the shell may use below the sh_repl/sh_run/sh_source call, which
+ * should leave room for the deepest libc and port calls: deeper nesting
+ * is refused. 0 (the default) does not check.
+ */
+void sh_set_stack(struct sh_ctx *c, unsigned long bytes);
 void *sh_user(struct sh_ctx *c);
 struct sh_stream *sh_console(struct sh_ctx *c);
 int  sh_exited(struct sh_ctx *c);
