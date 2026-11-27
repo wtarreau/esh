@@ -104,6 +104,55 @@ and "telnet localhost 2323" from another terminal opens a session. The
 PC is 10.0.2.2 for the board. Writing to the emulated flash is much
 slower than on a real board.
 
+2.5. Testing in QEMU
+
+tests/qemu_esp32.py runs the test scripts of tests/ on the emulated
+ESP32 and compares what the board prints with the Unix port's results
+(the .out files). Keep the QEMU build apart from the one for the board,
+in its own build directory, so that switching between them does not
+reset the configuration:
+
+    . ~/espressif/esp32/esp-idf/export.sh
+    cd esp32shell/port/esp32
+    echo CONFIG_ESH_QEMU_ETH=y > /tmp/qemu.defaults
+    idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig \
+        -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;/tmp/qemu.defaults" \
+        -DIDF_TARGET=esp32 build
+    cd ../..
+    tests/qemu_esp32.py port/esp32/build-qemu          # all tests
+    tests/qemu_esp32.py port/esp32/build-qemu dirs     # only dirs.esh
+    tests/qemu_esp32.py port/esp32/build-qemu -i       # console only
+
+For each test, the script boots a board with an empty file system, types
+the .esh script into a file over the serial console (with "stty -echo",
+and ^V before each tab so that it is not taken as completion), checks
+its size, runs it with ". .t.esh a1 'b 2'" like tests/run.sh, and
+compares the output. Then the "telnet" check opens a telnet session
+through the forwarded port, verifies that its current directory is not
+the console's, and fetches a file from a small HTTP server it runs on
+the PC. The whole run takes about 3 minutes and ends with:
+
+    arith      ok
+    ...
+    telnet     ok
+    11 passed, 0 failed
+
+Two scripts are skipped: net.esh, which needs servers on the same
+machine, and deep.esh, which recurses deeper than a shell task's stack
+allows (the board answers "nesting too deep" instead). Results that only
+differ because "long" has 32 bits on the ESP32 are accepted.
+
+A failing test prints the difference with the Unix results; a crash
+shows the board's backtrace, which can be decoded with:
+
+    xtensa-esp32-elf-addr2line -pfiaC -e port/esp32/build-qemu/esh.elf \
+        0x400d9c71 0x400db237 ...
+
+"-i" boots the same image with the console on the terminal, to try
+things by hand (quit with Ctrl-A X). The ESP8266 port has no emulator,
+but it builds the same sources: what passes on the ESP32 in QEMU mostly
+holds there, except the file system (SPIFFS, without directories).
+
 
 3. ESP8266 (Wemos D1 mini and other boards with 4 MB of flash)
 --------------------------------------------------------------

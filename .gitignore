@@ -9,3 +9,5 @@
 /port/*/sdkconfig
 /port/*/sdkconfig.old
 /port/esp32/dependencies.lock
+/port/esp32/build-qemu/
+__pycache__/

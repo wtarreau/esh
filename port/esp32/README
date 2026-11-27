@@ -104,6 +104,11 @@ including telnet sessions forwarded from the PC:
 
 The PC is 10.0.2.2 for the board, e.g. "exec {h}<>/dev/tcp/10.0.2.2/80".
 
+tests/qemu_esp32.py runs the test scripts of tests/ on the emulated board
+and compares the results with those of the Unix port, then checks a
+telnet session and a connection to the PC. See "Testing in QEMU" in
+../../HOWTO-ESP.txt.
+
 Files of the port
 -----------------
 

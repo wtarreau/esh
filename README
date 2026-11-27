@@ -225,7 +225,9 @@ Layout
     port/esp8266/   ESP8266_RTOS_SDK project using
                     port/esp32's sources, with SPIFFS
     tests/          *.esh scripts, *.in REPL sessions,
-                    expected *.out, pty_edit.py
+                    expected *.out, pty_edit.py,
+                    qemu_esp32.py (the same scripts on
+                    the ESP32 port in QEMU)
 
 See PORTING.txt to bring esh to a new system or add commands, and
 HOWTO-ESP.txt to install the SDKs, build and flash the ESP32 and ESP8266
