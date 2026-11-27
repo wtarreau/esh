@@ -212,7 +212,14 @@ Layout
     port/unix/      Unix port: console/telnet streams,
                     files, sockets, mem/msr/exec
                     commands
+    port/esp32/     ESP-IDF port: UART/USB console, telnet
+                    sessions, LittleFS, Wi-Fi, gpio/mem
+                    commands
+    port/esp8266/   ESP8266_RTOS_SDK project using
+                    port/esp32's sources, with SPIFFS
     tests/          *.esh scripts, *.in REPL sessions,
                     expected *.out, pty_edit.py
 
-See PORTING.txt to bring esh to a new system or add commands.
+See PORTING.txt to bring esh to a new system or add commands, and
+HOWTO-ESP.txt to install the SDKs, build and flash the ESP32 and ESP8266
+ports (port/esp32/README and port/esp8266/README describe them).
