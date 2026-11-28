@@ -11,8 +11,8 @@
  *   lcd on | off                 the backlight
  *
  * There is no framebuffer: the commands draw on the display directly.
- * Colors are names or 0xRRGGBB. The text is UTF-8, shown with the
- * CP437 glyphs of ebasic's font (accents, degrees, boxes...).
+ * Colors are names or 0xRRGGBB. The text is UTF-8 or Latin-1, shown
+ * with the CP437 glyphs of ebasic's font (accents, degrees, boxes...).
  */
 #include <string.h>
 #include <stdlib.h>
@@ -180,34 +180,35 @@ static const uint16_t cp_hi[128] = {
 	0x00b0, 0x2219, 0x00b7, 0x221a, 0x207f, 0x00b2, 0x25a0, 0x00a0,
 };
 
-/* the CP437 code of the UTF-8 character at *p, which moves past it; '?'
- * when the font has none
+/* the CP437 code of the character at *p, which moves past it: UTF-8, or
+ * else one byte of ISO-8859-1 (Latin-1 terminals); a blank when the font
+ * has none
  */
 static int next_char(const unsigned char **p)
 {
 	const unsigned char *s = *p;
 	unsigned u = *s++;
-	int n = 0, c;
+	int n = 0, i, c;
 
-	if (u >= 0xf0)
+	if (u >= 0xf0 && u < 0xf5)
 		u &= 0x07, n = 3;
-	else if (u >= 0xe0)
+	else if (u >= 0xe0 && u < 0xf0)
 		u &= 0x0f, n = 2;
-	else if (u >= 0xc0)
+	else if (u >= 0xc2 && u < 0xe0)
 		u &= 0x1f, n = 1;
-	else if (u >= 0x80)
-		u = '?';                        /* a stray continuation byte */
-	for (; n && (*s & 0xc0) == 0x80; n--)
-		u = u << 6 | (*s++ & 0x3f);
+	for (i = 0; i < n && (s[i] & 0xc0) == 0x80; i++)
+		u = u << 6 | (s[i] & 0x3f);
+	if (i < n)
+		u = **p;                        /* not UTF-8: Latin-1 */
+	else
+		s += n;
 	*p = s;
-	if (n)
-		return '?';
-	if (u < 0x80)
+	if (u >= 0x20 && u < 0x7f)
 		return u;
 	for (c = 0; c < 128; c++)
 		if (cp_hi[c] == u)
 			return 0x80 + c;
-	return '?';
+	return 0xff;                            /* the blank of CP437 */
 }
 
 /* a color name or 0xRRGGBB, as RGB565 ready to send */

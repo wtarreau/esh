@@ -198,9 +198,11 @@ free ones first.
 
 Its display is drawn by "lcd": 320x240 pixels, text with the 8x16 font
 of ebasic scaled 1 to 8 times, and filled rectangles. The text is
-UTF-8: the accents, the degree sign and the box characters of the font's
-CP437 set show as such. Colors are names (black, white, red,
-green, blue, yellow, cyan, magenta, gray, darkgray, orange) or 0xRRGGBB.
+UTF-8, or Latin-1 where it is not valid UTF-8: the accents, the degree
+sign and the box characters of the font's CP437 set show as such, other
+characters as blanks; "$(printf '\xb0')" gives a degree sign from any
+terminal. Colors are names (black, white, red, green, blue, yellow,
+cyan, magenta, gray, darkgray, orange) or 0xRRGGBB.
 The backlight comes on at the first drawing; "pwm 14 5000 30" dims it,
 and "lcd on" brings it back to full.
 
