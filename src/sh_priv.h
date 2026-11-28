@@ -208,6 +208,7 @@ extern struct sh_cmd_table sh_edit_cmds;
 #endif
 #if SH_NET
 extern struct sh_cmd_table sh_net_cmds;
+extern struct sh_cmd_table sh_http_cmds;
 #endif
 #if SH_CLOCK
 extern struct sh_cmd_table sh_time_cmds;

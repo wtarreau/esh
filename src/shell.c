@@ -63,6 +63,7 @@ static void core_init(void)
 		return;
 	done = 1;
 #if SH_NET
+	sh_register(&sh_http_cmds);
 	sh_register(&sh_net_cmds);
 #endif
 #if SH_EDIT

@@ -12,12 +12,13 @@ network is then reachable with telnet on localhost:2323.
     python3 tests/qemu_esp32.py BUILD_DIR [test...]   # default: all that apply
     python3 tests/qemu_esp32.py BUILD_DIR -i          # console, Ctrl-A X quits
 
-net.esh is skipped since it needs servers on the same machine, and
+net.esh and http.esh are skipped since they need servers on the same
+machine, and
 deep.esh since it nests deeper than the stack of a shell task allows. The
 results that differ only because "long" has 32 bits are accepted. The
 pseudo-test "telnet" checks the telnet password (printed at startup), a
-telnet session, its own current directory, and an HTTP request from the
-board to a server on the PC.
+telnet session, its own current directory, and HTTP requests from the
+board to a server on the PC, by hand and with "http get".
 """
 import os, re, select, shutil, subprocess, sys, tempfile, time
 
@@ -170,9 +171,11 @@ def run_net(flash, efuse):
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "
                "printf 'GET /hi.txt HTTP/1.0\\r\\n\\r\\n' >&$h; cat <&$h; exec {h}<&-\r" % httpd.server_port)
+        cmd2 = ("x=$(http get http://10.0.2.2:%d/hi.txt); echo \"got $x, status $HTTP\"\r"
+                % httpd.server_port)
         # a wrong password first, then the right one
-        got, end, sent, tries = b"", time.time() + 30, False, 0
-        while time.time() < end and b"hello from the PC" not in got:
+        got, end, sent, sent2, tries = b"", time.time() + 30, False, False, 0
+        while time.time() < end and b"got hello" not in got:
             try:
                 got += t.recv(4096)
             except socket.timeout:
@@ -183,9 +186,13 @@ def run_net(flash, efuse):
             if not sent and b"$ " in got:
                 t.sendall(cmd.encode())
                 sent = True
+            if not sent2 and got.rstrip().endswith(b"$") and got.count(b"hello from the PC") >= 1:
+                t.sendall(cmd2.encode())
+                sent2 = True
         t.close()
         got = clean(re.sub(rb"\xff[\xfb-\xfe].", b"", got))
-        if "wrong password" not in got or "/tel\n" not in got or "hello from the PC" not in got:
+        if ("wrong password" not in got or "/tel\n" not in got or "hello from the PC" not in got
+                or "got hello from the PC, status 200" not in got):
             return "telnet session:\n" + got
         b.out = b""
         b.send("pwd\r")
@@ -200,7 +207,7 @@ def run_net(flash, efuse):
 
 
 def applies(name):
-    return name not in ("net", "deep")
+    return name not in ("net", "http", "deep")
 
 
 def main():
