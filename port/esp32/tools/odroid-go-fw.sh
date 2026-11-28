@@ -5,13 +5,13 @@
 # application, and keeps its own "nvs" partition, used for Wi-Fi.
 #
 # usage: tools/odroid-go-fw.sh [mkfw]   (from port/esp32; the default is
-#        the mkfw found in $PATH, from odroid-go-firmware/tools/mkfw)
+#        tools/mkfw/mkfw, from odroid-go-firmware, built if needed)
 # environment: APP_KB (default 2048) and FILES_KB (default 12288), the
 #        sizes of both partitions, multiples of 64.
 # output: build/esh.fw, to copy to the card's "odroid/firmware" directory.
 
 set -e
-MKFW=${1:-mkfw}
+MKFW=$1
 APP_KB=${APP_KB:-2048}
 FILES_KB=${FILES_KB:-12288}
 BIN=build/esh.bin
@@ -25,6 +25,10 @@ fi
 if [ "$(wc -c < "$BIN")" -gt $((APP_KB * 1024)) ]; then
 	echo "$BIN does not fit in APP_KB=$APP_KB" >&2
 	exit 1
+fi
+if [ -z "$MKFW" ]; then
+	MKFW=tools/mkfw/mkfw
+	[ -x "$MKFW" ] || make -s -C tools/mkfw >/dev/null
 fi
 command -v "$MKFW" >/dev/null || { echo "$MKFW: not found" >&2; exit 1; }
 MKFW=$(command -v "$MKFW")

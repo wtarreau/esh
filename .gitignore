@@ -12,3 +12,4 @@
 /port/esp32/build-qemu/
 __pycache__/
 /port/esp32/*.local
+/port/esp32/tools/mkfw/mkfw

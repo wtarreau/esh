@@ -59,17 +59,18 @@ Instead of replacing the ODROID-GO's launcher with "idf.py flash", esh
 can be installed from the SD card like the launcher's other firmwares.
 After "idf.py build" with the odroid-go preset:
 
-    tools/odroid-go-fw.sh /path/to/mkfw
+    tools/odroid-go-fw.sh
 
-packs build/esh.fw, to copy to the card's "odroid/firmware" directory.
-mkfw is in the launcher's sources (odroid-go-firmware, tools/mkfw). The
-launcher creates the partitions listed in the file: a 2 MB one for esh
-and a 12 MB "storage" one for the files (APP_KB and FILES_KB in the
-environment change them, in multiples of 64 kB). Wi-Fi uses the
-launcher's own "nvs" partition. Its partition table has no MD5
-checksum, which the preset tells ESP-IDF not to require
-(CONFIG_PARTITION_TABLE_MD5=n). The file system is formatted on the
-first start, and again whenever esh.fw is installed again.
+packs build/esh.fw, to copy to the card's "odroid/firmware" directory. It
+uses mkfw from the launcher's sources (odroid-go-firmware, tools/mkfw),
+copied in tools/mkfw and built the first time, or another one given as
+argument. The launcher creates the partitions listed in the file: a 2 MB one
+for esh and a 12 MB "storage" one for the files (APP_KB and FILES_KB in the
+environment change them, in multiples of 64 kB). Wi-Fi uses the launcher's
+own "nvs" partition. Its partition table has no MD5 checksum, which the
+preset tells ESP-IDF not to require (CONFIG_PARTITION_TABLE_MD5=n). The file
+system is formatted on the first start, and again whenever esh.fw is
+installed again.
 
 Consoles
 --------
