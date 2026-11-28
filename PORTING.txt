@@ -126,6 +126,13 @@ Set these with "-D..." or in a header named by
   "SH_CLOCK"           1        as needed           "date", with its own
                                                     calendar and $TZ rules
   "SH_XMODEM"          1        as needed           xrecv, xsend, ysend
+  "SH_XFER_BUF"        4096     4096                buffer of "http recv",
+                                                    from SH_XFER_MALLOC()
+                                                    when defined (e.g. DMA
+                                                    capable memory)
+  "SH_VERSION_H"       none                         header defining
+                                                    ESH_VERSION, sent as
+                                                    "User-Agent: esh/<v>"
   "sh_malloc" & co     libc                         allocator
 
 Stack: scripts are executed by a recursive parser. Each level of function
