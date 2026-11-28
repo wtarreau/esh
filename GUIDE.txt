@@ -807,6 +807,15 @@ df [dir]
         df
         df /sd
 
+dht pin [11|22]   (board)
+    Reads a DHT22 (AM2302, the default) or DHT11 temperature and
+    humidity sensor on a pin, and prints both in tenths of a degree C and
+    of a percent, also stored in $TEMP and $HUMIDITY. The sensor needs a
+    pull-up resistor (most modules have one) and 2 seconds between two
+    readings; status 1 if it does not answer or the data is damaged.
+        dht 4                     # 215 450: 21.5 C, 45.0 %
+        dht 4 >/dev/null && echo "$(( TEMP / 10 )).$(( TEMP % 10 )) C"
+
 echo [-n] [-e] [args...]
     Prints its arguments separated by spaces, then a newline. -n: no
     final newline. -e: interpret \n, \t, \\, \xHH, \c (stop here).

@@ -7,6 +7,7 @@
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
+ *   dht pin [11|22]
  *   deepsleep seconds [pin level], bootreason
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
@@ -30,6 +31,12 @@
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
 #include "esp_sleep.h"
+#include "esp_timer.h"
+#if CONFIG_IDF_TARGET_ESP8266
+#include "rom/ets_sys.h"
+#else
+#include "esp_rom_sys.h"
+#endif
 #if CONFIG_IDF_TARGET_ESP8266
 #include "lwip/apps/sntp.h"
 #else
@@ -582,6 +589,103 @@ static int c_gpio(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, gpio_sub, sizeof(gpio_sub) / sizeof(gpio_sub[0]));
 }
 
+/* ---- DHT11 / DHT22 (AM2302) temperature and humidity sensors ---- */
+
+#if CONFIG_IDF_TARGET_ESP8266
+#define DHT_ENTER() portENTER_CRITICAL()
+#define DHT_EXIT()  portEXIT_CRITICAL()
+#define dht_delay_us(us) os_delay_us(us)
+#else
+static portMUX_TYPE dht_mux = portMUX_INITIALIZER_UNLOCKED;
+#define DHT_ENTER() portENTER_CRITICAL(&dht_mux)
+#define DHT_EXIT()  portEXIT_CRITICAL(&dht_mux)
+#define dht_delay_us(us) esp_rom_delay_us(us)
+#endif
+
+/* how long the pin stays at level, in us; -1 beyond max */
+static int dht_level(int pin, int level, int max)
+{
+	int64_t t0 = esp_timer_get_time();
+	int d;
+
+	while (gpio_get_level(pin) == level) {
+		d = esp_timer_get_time() - t0;
+		if (d > max)
+			return -1;
+	}
+	return esp_timer_get_time() - t0;
+}
+
+/* dht pin [11|22]: prints the temperature and the humidity in tenths
+ * ("215 450": 21.5 C, 45.0 %), also in $TEMP and $HUMIDITY. The sensor
+ * needs a pull-up (most modules have one) and 2 s between readings.
+ */
+static int c_dht(struct sh_ctx *c, int argc, char **argv)
+{
+	unsigned char b[5] = { 0 };
+	sh_int type = 22;
+	int pin, i, h, t, hum, err = 0;
+
+	if (argc < 2 || argc > 3)
+		return sh_usage(c, argv[0]);
+	pin = gpio_num(c, argv[1]);
+	if (pin < 0 || (argc == 3 && sh_arg_int(c, argv[2], &type)))
+		return 1;
+	if (type != 11 && type != 22)
+		return sh_usage(c, argv[0]);
+	gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+#if CONFIG_IDF_TARGET_ESP8266
+	/* its pins are always readable */
+	gpio_set_direction(pin, GPIO_MODE_OUTPUT_OD);
+#else
+	gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT_OD);
+#endif
+	/* the start signal: low for 20 ms (DHT11) or 1.1 ms (DHT22) */
+	gpio_set_level(pin, 0);
+	if (type == 11)
+		vTaskDelay(pdMS_TO_TICKS(20));
+	else
+		dht_delay_us(1100);
+	/* the answer takes about 4 ms, timed with interrupts off */
+	DHT_ENTER();
+	gpio_set_level(pin, 1);
+	/* the sensor pulls low after 20-40 us, for 80 us, then high for 80 */
+	if (dht_level(pin, 1, 100) < 0 || dht_level(pin, 0, 120) < 0 || dht_level(pin, 1, 120) < 0)
+		err = 1;
+	/* 40 bits: low for 50 us, then high for 26-28 us (0) or 70 us (1) */
+	for (i = 0; i < 40 && !err; i++) {
+		if (dht_level(pin, 0, 100) < 0 || (h = dht_level(pin, 1, 120)) < 0)
+			err = 2;
+		else if (h > 45)
+			b[i / 8] |= 0x80 >> (i % 8);
+	}
+	DHT_EXIT();
+	gpio_set_direction(pin, GPIO_MODE_INPUT);
+	if (err == 1) {
+		sh_eprintf(c, "dht: no answer on pin %d\n", pin);
+		return 1;
+	}
+	if (err || ((b[0] + b[1] + b[2] + b[3]) & 0xff) != b[4]) {
+		sh_eprintf(c, "dht: transmission error, try again in 2 s\n");
+		return 1;
+	}
+	if (type == 11) {
+		hum = b[0] * 10 + b[1] % 10;
+		t = (b[2] & 0x7f) * 10 + b[3] % 10;
+		if (b[3] & 0x80)
+			t = -t;
+	} else {
+		hum = b[0] << 8 | b[1];
+		t = (b[2] & 0x7f) << 8 | b[3];
+		if (b[2] & 0x80)
+			t = -t;
+	}
+	sh_setvar_int(c, "TEMP", t);
+	sh_setvar_int(c, "HUMIDITY", hum);
+	sh_printf(c, "%d %d\n", t, hum);
+	return 0;
+}
+
 /* ---- memory ---- */
 
 /* peripheral registers */
@@ -860,6 +964,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "poke",   c_poke,   "poke addr value - write a byte" },
 	{ "heap",   c_heap,   "heap - free memory" },
 	{ "reboot", c_reboot, "reboot - restarts the board" },
+	{ "dht", c_dht, "dht pin [11|22] - temperature and humidity in tenths, also in $TEMP and $HUMIDITY" },
 	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );
