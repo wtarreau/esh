@@ -1,0 +1,58 @@
+menu "esh"
+
+config ESH_STACK
+	int "Stack of each shell task (bytes)"
+	default 10240 if IDF_TARGET_ESP8266
+	default 20480
+	help
+	  The shell refuses to nest deeper than this stack allows, keeping
+	  4 kB for the system calls. On the ESP32, 20 kB gives 14 levels of
+	  function calls, or 8 when each level also uses "$(..)".
+
+choice ESH_CONSOLE
+	prompt "Console"
+	default ESH_CONSOLE_UART
+
+config ESH_CONSOLE_UART
+	bool "UART0"
+
+config ESH_CONSOLE_USB
+	bool "USB Serial/JTAG"
+	depends on SOC_USB_SERIAL_JTAG_SUPPORTED
+	help
+	  The built-in USB port of the ESP32-C3/S3/C6... "stty" cannot
+	  change its speed.
+
+config ESH_CONSOLE_NONE
+	bool "none (telnet only)"
+endchoice
+
+config ESH_UART_BAUD
+	int "UART0 speed at startup"
+	depends on ESH_CONSOLE_UART
+	default 115200
+	help
+	  Unless the application installed the UART driver itself, whose
+	  settings then stay.
+
+config ESH_TELNET_PORT
+	int "Telnet port (0: no telnet server)"
+	default 23
+
+config ESH_SESSIONS
+	int "Telnet sessions at once"
+	depends on ESH_TELNET_PORT != 0
+	range 1 2 if IDF_TARGET_ESP8266
+	range 1 8
+	default 1 if IDF_TARGET_ESP8266
+	default 2
+
+config ESH_CMD_WIFI
+	bool "wifi command"
+	depends on !ESH_QEMU_ETH
+	default y
+	help
+	  For applications using Wi-Fi: "wifi connect" replaces the network
+	  joined by the application.
+
+endmenu

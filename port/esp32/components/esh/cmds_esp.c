@@ -1,15 +1,19 @@
 /*
- * esh - ESP-IDF and ESP8266_RTOS_SDK commands and network setup:
+ * esh - ESP-IDF and ESP8266_RTOS_SDK commands, acting on what the
+ * application set up:
  *
  *   wifi connect ssid [password] | status | scan | off
+ *   ip
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
- *   sd [info|mount|unmount]
  *   heap, reboot
  *
- * The Wi-Fi network is kept in the flash by the SDK and joined again at
- * startup. With CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
+ * "wifi" takes over the station of the application: the network given
+ * to "wifi connect" replaces the one it joined (and is kept for the next
+ * boots if the application lets the Wi-Fi driver save its settings, which
+ * is the default). Joining again after a disconnection is up to the
+ * application, as is starting Wi-Fi at all.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -19,9 +23,10 @@
 #include "sdkconfig.h"
 #include "esp_system.h"
 #include "esp_event.h"
-#include "esp_wifi.h"
-#include "nvs_flash.h"
 #include "driver/gpio.h"
+#if CONFIG_ESH_CMD_WIFI
+#include "esp_wifi.h"
+#endif
 #if CONFIG_IDF_TARGET_ESP8266
 #include "tcpip_adapter.h"
 #include "esp8266/eagle_soc.h"
@@ -30,22 +35,11 @@
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
 #include "soc/soc.h"
-#if CONFIG_ESH_QEMU_ETH
-#include "esp_eth.h"
 #endif
-#endif
-#include "sh.h"
-#include "port_esp.h"
+#include "esh.h"
+#include "esh_priv.h"
 
 /* ---- network ---- */
-
-#define GOT_IP BIT0
-
-static EventGroupHandle_t net_ev;
-static uint32_t net_ip;		/* network order, 0 without address */
-#if !CONFIG_ESH_QEMU_ETH
-static int auto_join;		/* join again after a disconnection */
-#endif
 
 static void ip_str(char *buf, int len, uint32_t a)
 {
@@ -53,120 +47,84 @@ static void ip_str(char *buf, int len, uint32_t a)
 	            (unsigned)(a >> 16 & 255), (unsigned)(a >> 24));
 }
 
-static void net_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+/* address of the station interface (sta) or of the first interface with
+ * one, in network order; 0 without
+ */
+static uint32_t net_ip(int sta)
 {
-	if (base == IP_EVENT && (id == IP_EVENT_STA_GOT_IP
-#if CONFIG_ESH_QEMU_ETH
-	    || id == IP_EVENT_ETH_GOT_IP
-#endif
-	    )) {
-		net_ip = ((ip_event_got_ip_t *)data)->ip_info.ip.addr;
-		xEventGroupSetBits(net_ev, GOT_IP);
-		return;
-	}
-#if !CONFIG_ESH_QEMU_ETH
-	if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && auto_join)
-		esp_wifi_connect();
-	if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-		net_ip = 0;
-		xEventGroupClearBits(net_ev, GOT_IP);
-		if (auto_join)
-			esp_wifi_connect();
-	}
-#endif
-}
-
-static const char *net_err = "not started";   /* NULL once working */
-
-const char *esp_net_init(void)
-{
-	esp_err_t e;
-
-	/* the IP stack first: sockets must work even without a network */
 #if CONFIG_IDF_TARGET_ESP8266
-	tcpip_adapter_init();
+	static const tcpip_adapter_if_t ifs[] = { TCPIP_ADAPTER_IF_STA, TCPIP_ADAPTER_IF_AP };
+	tcpip_adapter_ip_info_t ii;
 #else
-	esp_netif_init();
+	static const char *const ifs[] = { "WIFI_STA_DEF", "ETH_DEF", "WIFI_AP_DEF" };
+	esp_netif_ip_info_t ii;
+	esp_netif_t *nif;
 #endif
-	e = nvs_flash_init();
+	unsigned i;
 
-	if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-		nvs_flash_erase();
-		e = nvs_flash_init();
-	}
-	/* Wi-Fi keeps its calibration and settings there */
-	if (e == ESP_ERR_NOT_FOUND)
-		return net_err = "no \"nvs\" partition";
-	net_ev = xEventGroupCreate();
-	esp_event_loop_create_default();
-	esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, net_event, NULL);
-#if CONFIG_ESH_QEMU_ETH
-	{
-		esp_netif_config_t ncfg = ESP_NETIF_DEFAULT_ETH();
-		eth_mac_config_t mcfg = ETH_MAC_DEFAULT_CONFIG();
-		eth_phy_config_t pcfg = ETH_PHY_DEFAULT_CONFIG();
-		esp_eth_handle_t eth;
-		esp_netif_t *nif;
-		esp_eth_config_t ecfg;
-
-		nif = esp_netif_new(&ncfg);
-		pcfg.autonego_timeout_ms = 100;
-		ecfg = (esp_eth_config_t)ETH_DEFAULT_CONFIG(esp_eth_mac_new_openeth(&mcfg), esp_eth_phy_new_dp83848(&pcfg));
-		if (esp_eth_driver_install(&ecfg, &eth) != ESP_OK)
-			return net_err = "no Ethernet";
-		esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
-		esp_eth_start(eth);
-	}
+	for (i = 0; i < (sta ? 1 : sizeof(ifs) / sizeof(ifs[0])); i++) {
+#if CONFIG_IDF_TARGET_ESP8266
+		if (tcpip_adapter_get_ip_info(ifs[i], &ii) == ESP_OK && ii.ip.addr)
+			return ii.ip.addr;
 #else
-	{
-		wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-		wifi_config_t wc;
-
-#if !CONFIG_IDF_TARGET_ESP8266
-		esp_netif_create_default_wifi_sta();
+		nif = esp_netif_get_handle_from_ifkey(ifs[i]);
+		if (nif && esp_netif_get_ip_info(nif, &ii) == ESP_OK && ii.ip.addr)
+			return ii.ip.addr;
 #endif
-		esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, net_event, NULL);
-		e = esp_wifi_init(&cfg);
-		if (e != ESP_OK)
-			return net_err = esp_err_to_name(e);
-		esp_wifi_set_mode(WIFI_MODE_STA);
-		/* a network saved by "wifi connect" is joined again, otherwise
-		 * the one set in the configuration, if any
-		 */
-		auto_join = esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0];
-#ifdef CONFIG_ESH_WIFI_SSID
-		if (!auto_join && CONFIG_ESH_WIFI_SSID[0]) {
-			memset(&wc, 0, sizeof(wc));
-			strncpy((char *)wc.sta.ssid, CONFIG_ESH_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
-#ifdef CONFIG_ESH_WIFI_PASSWORD
-			strncpy((char *)wc.sta.password, CONFIG_ESH_WIFI_PASSWORD, sizeof(wc.sta.password) - 1);
-#endif
-			auto_join = esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK;
-		}
-#endif
-		e = esp_wifi_start();
-		if (e != ESP_OK)
-			return net_err = esp_err_to_name(e);
 	}
-#endif
-	return net_err = NULL;
+	return 0;
 }
 
-/* 0 if the network works, otherwise says why */
-static int net_ready(struct sh_ctx *c, const char *cmd)
+/* ip: the address, also in $IP; status 1 without */
+static int c_ip(struct sh_ctx *c, int argc, char **argv)
 {
-	if (!net_err)
-		return 0;
-	sh_eprintf(c, "%s: network not available: %s\n", cmd, net_err);
-	return -1;
+	uint32_t a = net_ip(0);
+	char ip[16];
+
+	ip_str(ip, sizeof(ip), a);
+	sh_setvar(c, "IP", a ? ip : "");
+	if (a)
+		sh_printf(c, "%s\n", ip);
+	return !a;
 }
 
-#if !CONFIG_ESH_QEMU_ETH
+#if CONFIG_ESH_CMD_WIFI
+
+#define GOT_IP BIT0
+
+static EventGroupHandle_t wifi_ev;
+
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+	xEventGroupSetBits(wifi_ev, GOT_IP);
+}
+
+/* 0 if the application initialized Wi-Fi, which needs the default event
+ * loop, where an address is then expected
+ */
+static int wifi_ready(struct sh_ctx *c)
+{
+	wifi_mode_t m;
+
+	if (esp_wifi_get_mode(&m) != ESP_OK) {
+		sh_eprintf(c, "wifi: not started by the application\n");
+		return -1;
+	}
+	if (!wifi_ev) {
+		wifi_ev = xEventGroupCreate();
+		if (!wifi_ev || esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL) != ESP_OK) {
+			sh_eprintf(c, "wifi: no event loop\n");
+			return -1;
+		}
+	}
+	return 0;
+}
+
 /* waits for an address, ^C stops */
 static int wait_ip(struct sh_ctx *c, int ms)
 {
 	for (; ms > 0; ms -= 100) {
-		if (xEventGroupWaitBits(net_ev, GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(100)) & GOT_IP)
+		if (xEventGroupWaitBits(wifi_ev, GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(100)) & GOT_IP)
 			return 0;
 		if (sh_break(c))
 			return -1;
@@ -177,7 +135,10 @@ static int wait_ip(struct sh_ctx *c, int ms)
 static int w_connect(struct sh_ctx *c, int argc, char **argv)
 {
 	wifi_config_t wc;
+	wifi_mode_t m;
+	esp_err_t e;
 	char ip[16];
+	int i;
 
 	if (argc < 2 || argc > 3 || strlen(argv[1]) >= sizeof(wc.sta.ssid) ||
 	    (argc == 3 && strlen(argv[2]) >= sizeof(wc.sta.password)))
@@ -186,19 +147,29 @@ static int w_connect(struct sh_ctx *c, int argc, char **argv)
 	strcpy((char *)wc.sta.ssid, argv[1]);
 	if (argc == 3)
 		strcpy((char *)wc.sta.password, argv[2]);
-	auto_join = 0;
-	esp_wifi_disconnect();
-	if (esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK) {
+	/* an access point of the application stays up */
+	if (esp_wifi_get_mode(&m) == ESP_OK && m != WIFI_MODE_STA && m != WIFI_MODE_APSTA)
+		esp_wifi_set_mode(m == WIFI_MODE_AP ? WIFI_MODE_APSTA : WIFI_MODE_STA);
+	/* the application may be joining its network again meanwhile */
+	for (i = 0; (e = esp_wifi_set_config(WIFI_IF_STA, &wc)) != ESP_OK && i < 20; i++) {
+		esp_wifi_disconnect();
+		vTaskDelay(pdMS_TO_TICKS(100));
+	}
+	if (e != ESP_OK) {
 		sh_eprintf(c, "wifi: invalid settings\n");
 		return 1;
 	}
-	auto_join = 1;
-	esp_wifi_connect();
+	xEventGroupClearBits(wifi_ev, GOT_IP);
+	esp_wifi_disconnect();
+	if (esp_wifi_connect() == ESP_ERR_WIFI_NOT_STARTED) {
+		esp_wifi_start();
+		esp_wifi_connect();
+	}
 	if (wait_ip(c, 20000)) {
-		sh_eprintf(c, "wifi: no address yet, still trying in the background\n");
+		sh_eprintf(c, "wifi: no address yet\n");
 		return 1;
 	}
-	ip_str(ip, sizeof(ip), net_ip);
+	ip_str(ip, sizeof(ip), net_ip(1));
 	sh_printf(c, "connected, ip %s\n", ip);
 	sh_setvar(c, "WIFI_IP", ip);
 	return 0;
@@ -206,11 +177,12 @@ static int w_connect(struct sh_ctx *c, int argc, char **argv)
 
 static int w_status(struct sh_ctx *c, int argc, char **argv)
 {
+	uint32_t a = net_ip(1);
 	wifi_ap_record_t ap;
 	wifi_config_t wc;
 	char ip[16];
 
-	ip_str(ip, sizeof(ip), net_ip);
+	ip_str(ip, sizeof(ip), a);
 	if (esp_wifi_get_config(WIFI_IF_STA, &wc) != ESP_OK || !wc.sta.ssid[0])
 		sh_printf(c, "no network\n");
 	else if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
@@ -218,8 +190,8 @@ static int w_status(struct sh_ctx *c, int argc, char **argv)
 		          (char *)ap.ssid, ap.primary, ap.rssi, ip);
 	else
 		sh_printf(c, "joining %s\n", (char *)wc.sta.ssid);
-	sh_setvar(c, "WIFI_IP", net_ip ? ip : "");
-	return net_ip ? 0 : 1;
+	sh_setvar(c, "WIFI_IP", a ? ip : "");
+	return a ? 0 : 1;
 }
 
 static int w_scan(struct sh_ctx *c, int argc, char **argv)
@@ -229,7 +201,7 @@ static int w_scan(struct sh_ctx *c, int argc, char **argv)
 	uint16_t n = 0, i;
 
 	if (esp_wifi_scan_start(NULL, true) != ESP_OK) {
-		sh_eprintf(c, "wifi: scan failed\n");
+		sh_eprintf(c, "wifi: scan failed (no station started?)\n");
 		return 1;
 	}
 	esp_wifi_scan_get_ap_num(&n);
@@ -252,10 +224,9 @@ static int w_off(struct sh_ctx *c, int argc, char **argv)
 {
 	wifi_config_t wc;
 
-	auto_join = 0;
-	esp_wifi_disconnect();
 	memset(&wc, 0, sizeof(wc));
 	esp_wifi_set_config(WIFI_IF_STA, &wc);
+	esp_wifi_disconnect();
 	return 0;
 }
 
@@ -268,25 +239,11 @@ static const struct sh_cmd wifi_sub[] = {
 
 static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 {
-	if (argc > 1 && net_ready(c, "wifi"))
+	if (argc > 1 && wifi_ready(c))
 		return 1;
 	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
 }
 #endif
-
-/* ip: the address, also in $IP; status 1 without */
-static int c_ip(struct sh_ctx *c, int argc, char **argv)
-{
-	char ip[16];
-
-	if (net_ready(c, "ip"))
-		return 1;
-	ip_str(ip, sizeof(ip), net_ip);
-	sh_setvar(c, "IP", net_ip ? ip : "");
-	if (net_ip)
-		sh_printf(c, "%s\n", ip);
-	return !net_ip;
-}
 
 /* ---- GPIO ---- */
 
@@ -554,53 +511,6 @@ static int c_poke(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-/* ---- SD card ---- */
-
-#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-#include "sdmmc_cmd.h"
-
-static int sd_info(struct sh_ctx *c, int argc, char **argv)
-{
-	sdmmc_card_t *card = esp_sd_card();
-
-	if (!card) {
-		sh_puts(c, "no card\n");
-		return 1;
-	}
-	sh_printf(c, "%s, %s, %lu MB\n", card->cid.name,
-	          card->is_mmc ? "MMC" : (card->ocr & (1 << 30)) ? "SDHC/SDXC" : "SDSC",
-	          (unsigned long)((uint64_t)card->csd.capacity * card->csd.sector_size >> 20));
-	return 0;
-}
-
-static int sd_mount(struct sh_ctx *c, int argc, char **argv)
-{
-	if (esp_sd_mount()) {
-		sh_eprintf(c, "sd: no card, or not FAT formatted\n");
-		return 1;
-	}
-	return 0;
-}
-
-static int sd_unmount(struct sh_ctx *c, int argc, char **argv)
-{
-	return esp_sd_unmount() ? 1 : 0;
-}
-
-static const struct sh_cmd sd_sub[] = {
-	{ "info",    sd_info,    "info - the card's name, type and size" },
-	{ "mount",   sd_mount,   "mount - use the card inserted, as /sd" },
-	{ "unmount", sd_unmount, "unmount - before removing the card (close its files first)" },
-};
-
-static int c_sd(struct sh_ctx *c, int argc, char **argv)
-{
-	if (argc == 1)
-		return sd_info(c, argc, argv);
-	return sh_subcmd(c, argc, argv, sd_sub, sizeof(sd_sub) / sizeof(sd_sub[0]));
-}
-#endif
-
 /* ---- system ---- */
 
 static int c_heap(struct sh_ctx *c, int argc, char **argv)
@@ -621,13 +531,10 @@ static int c_reboot(struct sh_ctx *c, int argc, char **argv)
 }
 
 SH_CMD_TABLE(esp_cmds,
-#if !CONFIG_ESH_QEMU_ETH
+#if CONFIG_ESH_CMD_WIFI
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
-#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-	{ "sd",     c_sd,     "sd [info|mount|unmount] - the SD card, seen as /sd" },
-#endif
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },

@@ -1,7 +1,6 @@
 /*
- * esh - ESP-IDF and ESP8266_RTOS_SDK port: time, the file system of the
- * internal flash (LittleFS on ESP32, SPIFFS on ESP8266), the SD card seen
- * as directory "sd" at its root, and lwIP sockets.
+ * esh - ESP-IDF and ESP8266_RTOS_SDK port: time, the file systems mounted
+ * by the application, seen as one tree, and lwIP sockets.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -12,34 +11,12 @@
 #include <sys/stat.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_timer.h"
-#include "esp_log.h"
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
-#if CONFIG_IDF_TARGET_ESP8266
-#include "esp_spiffs.h"
-#else
-#include "esp_littlefs.h"
-#include "esp_partition.h"
-#endif
-#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-#define HAVE_SD 1
-#include "esp_vfs_fat.h"
-#include "sdmmc_cmd.h"
-#include "driver/gpio.h"
-#if CONFIG_ESH_SD_SDMMC
-#include "driver/sdmmc_host.h"
-#else
-#include "driver/sdspi_host.h"
-#include "driver/spi_common.h"
-#endif
-#endif
-#include "sh.h"
-#include "port_esp.h"
-
-#define FS_DIR   "/f"
-#define FS_LABEL "storage"
-#define SD_DIR   "/sdcard"
+#include "esh.h"
+#include "esh_priv.h"
 
 /* ---- time ---- */
 
@@ -65,141 +42,112 @@ void port_yield(void)
 	}
 }
 
-/* ---- file system: directories on LittleFS, flat on SPIFFS ---- */
+/* ---- file systems: the mounts given by the application ---- */
 
-/* 0 if mounted, -1 without a "storage" partition, -2 if it fails */
-int esp_fs_init(void)
+#define MOUNTS   4
+#define NAME_MAX_ 16
+#define MPATH_MAX 24
+
+static struct mount {
+	char name[NAME_MAX_];   /* "" for the root */
+	char path[MPATH_MAX];   /* VFS mount point */
+	int flags;
+	int (*info)(const char *path, long *total_kb, long *used_kb);
+} mounts[MOUNTS];
+static int nmounts;
+static SemaphoreHandle_t mlock;
+
+void esh_fs_init(void)
 {
-#if CONFIG_IDF_TARGET_ESP8266
-	esp_vfs_spiffs_conf_t conf = {
-		.base_path = FS_DIR,
-		.partition_label = FS_LABEL,
-		.max_files = 8,
-		.format_if_mount_failed = true,
-	};
+	if (!mlock)
+		mlock = xSemaphoreCreateMutex();
+}
 
-	esp_err_t e = esp_vfs_spiffs_register(&conf);
+int esh_mount(const char *name, const char *path, int flags,
+              int (*info)(const char *path, long *total_kb, long *used_kb))
+{
+	int i, r = -1;
 
-	return e == ESP_OK ? 0 : e == ESP_ERR_NOT_FOUND ? -1 : -2;
-#else
-	esp_vfs_littlefs_conf_t conf = {
-		.base_path = FS_DIR,
-		.partition_label = FS_LABEL,
-		.format_if_mount_failed = true,
-	};
-
-	if (!esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, FS_LABEL))
+	if (strchr(name, '/') || strlen(name) >= NAME_MAX_ || strlen(path) >= MPATH_MAX)
 		return -1;
-	/* a blank flash is reported as corrupted before being formatted */
-	esp_log_level_set("esp_littlefs", ESP_LOG_NONE);
-	return esp_vfs_littlefs_register(&conf) == ESP_OK ? 0 : -2;
-#endif
-}
-
-/* ---- SD card, mounted at SD_DIR and seen as "sd" ---- */
-
-#if HAVE_SD
-static sdmmc_card_t *sd_card;
-
-void *esp_sd_card(void)
-{
-	return sd_card;
-}
-
-int esp_sd_mount(void)
-{
-	esp_vfs_fat_sdmmc_mount_config_t mc = {
-		.format_if_mount_failed = false,
-		.max_files = 5,
-		.allocation_unit_size = 16 * 1024,
-	};
-	esp_err_t e;
-
-	if (sd_card)
-		return 0;
-	/* a missing card is not an error worth the driver's messages */
-	esp_log_level_set("*", ESP_LOG_NONE);
-#if CONFIG_ESH_SD_SDMMC
-	sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-	sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-
-	slot.width = CONFIG_ESH_SD_WIDTH;
-	slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-	e = esp_vfs_fat_sdmmc_mount(SD_DIR, &host, &slot, &mc, &sd_card);
-#else
-	static int bus;
-	sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-	sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-
-	if (CONFIG_ESH_SD_OTHER_CS >= 0) {
-		/* the other device must not answer on the bus */
-		gpio_reset_pin(CONFIG_ESH_SD_OTHER_CS);
-		gpio_set_direction(CONFIG_ESH_SD_OTHER_CS, GPIO_MODE_OUTPUT);
-		gpio_set_level(CONFIG_ESH_SD_OTHER_CS, 1);
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	for (i = 0; i < nmounts && strcmp(mounts[i].name, name); i++)
+		;
+	if (i < MOUNTS) {
+		strcpy(mounts[i].name, name);
+		strcpy(mounts[i].path, path);
+		mounts[i].flags = flags;
+		mounts[i].info = info;
+		if (i == nmounts)
+			nmounts++;
+		r = 0;
 	}
-	if (!bus) {
-		spi_bus_config_t bc = {
-			.mosi_io_num = CONFIG_ESH_SD_MOSI,
-			.miso_io_num = CONFIG_ESH_SD_MISO,
-			.sclk_io_num = CONFIG_ESH_SD_SCK,
-			.quadwp_io_num = -1,
-			.quadhd_io_num = -1,
-			.max_transfer_sz = 4096,
-		};
+	xSemaphoreGive(mlock);
+	return r;
+}
 
-		if (spi_bus_initialize(host.slot, &bc, SDSPI_DEFAULT_DMA) != ESP_OK) {
-			esp_log_level_set("*", ESP_LOG_ERROR);
-			return -1;
+int esh_unmount(const char *name)
+{
+	int i, r = -1;
+
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	for (i = 0; i < nmounts; i++) {
+		if (!strcmp(mounts[i].name, name)) {
+			mounts[i] = mounts[--nmounts];
+			r = 0;
+			break;
 		}
-		bus = 1;
 	}
-	slot.gpio_cs = CONFIG_ESH_SD_CS;
-	slot.host_id = host.slot;
-	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
-#endif
-	esp_log_level_set("*", ESP_LOG_ERROR);
-	if (e != ESP_OK) {
-		sd_card = NULL;
-		return -1;
-	}
-	return 0;
+	xSemaphoreGive(mlock);
+	return r;
 }
 
-int esp_sd_unmount(void)
-{
-	if (!sd_card)
-		return -1;
-	esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
-	sd_card = NULL;
-	return 0;
-}
-
-/* "sd" or "sd/..." while a card is mounted */
-static int on_sd(const char *name)
-{
-	return sd_card && name[0] == 's' && name[1] == 'd' && (!name[2] || name[2] == '/');
-}
-#else
-#define on_sd(name) 0
-#endif
-
-#define PATH_SZ (SH_PATH_MAX + sizeof(FS_DIR) + 1)
-
-/* path from the core, mapped below the mount point into buf; the root ""
- * only when root_ok. SPIFFS takes '/' as part of flat names.
+/* the mount holding name (with mlock held), -1 if none; *rest is what
+ * follows the mount's name, "" at its root
  */
-static const char *fs_path(const char *name, char *buf, int size, int root_ok)
+static int find_mount(const char *name, const char **rest)
 {
-	if (!*name && !root_ok)
-		return NULL;
+	int i, l, root = -1;
+
+	for (i = 0; i < nmounts; i++) {
+		l = strlen(mounts[i].name);
+		if (!l)
+			root = i;
+		else if (!strncmp(name, mounts[i].name, l) && (!name[l] || name[l] == '/')) {
+			*rest = name[l] ? name + l + 1 : "";
+			return i;
+		}
+	}
+	*rest = name;
+	return root;
+}
+
+#define PATH_SZ (SH_PATH_MAX + MPATH_MAX + 1)
+
+/* where the path from the core is in the VFS, into buf; a mount's root only
+ * when root_ok. *flags: the mount's flags, *top: 1 at a mount's root.
+ */
+static const char *fs_path(const char *name, char *buf, int size, int root_ok, int *flags, int *top)
+{
+	const char *rest;
+	int m, r = -1;
+
 	if (name[0] == '/' || strstr(name, "//") || (*name && name[strlen(name) - 1] == '/'))
 		return NULL;
-	if (on_sd(name)) {
-		if (sh_snprintf(buf, size, SD_DIR "%s", name + 2) >= size)
-			return NULL;
-	} else if (sh_snprintf(buf, size, FS_DIR "%s%s", *name ? "/" : "", name) >= size)
-		return NULL;
-	return buf;
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	m = find_mount(name, &rest);
+	if (m >= 0 && (*rest || root_ok)) {
+		r = sh_snprintf(buf, size, "%s%s%s", mounts[m].path, *rest ? "/" : "", rest);
+		if (flags)
+			*flags = mounts[m].flags;
+		if (top)
+			*top = !*rest;
+	}
+	xSemaphoreGive(mlock);
+	return r < 0 || r >= size ? NULL : buf;
 }
 
 /* handles are fd + 1, plus RO for files opened read-only: LittleFS
@@ -214,7 +162,7 @@ void *port_fs_open(const char *name, const char *mode)
 	char path[PATH_SZ];
 	int flags, fd;
 
-	if (!fs_path(name, path, sizeof(path), 0))
+	if (!fs_path(name, path, sizeof(path), 0, NULL, NULL))
 		return NULL;
 	switch (mode[0]) {
 	case 'r': flags = O_RDONLY; break;
@@ -256,49 +204,53 @@ int port_fs_remove(const char *name)
 {
 	char path[PATH_SZ];
 
-	return fs_path(name, path, sizeof(path), 0) ? unlink(path) : -1;
+	return fs_path(name, path, sizeof(path), 0, NULL, NULL) ? unlink(path) : -1;
 }
 
 int port_fs_rename(const char *from, const char *to)
 {
 	char a[PATH_SZ], b[PATH_SZ];
 
-	if (!fs_path(from, a, sizeof(a), 0) || !fs_path(to, b, sizeof(b), 0))
+	if (!fs_path(from, a, sizeof(a), 0, NULL, NULL) || !fs_path(to, b, sizeof(b), 0, NULL, NULL))
 		return -1;
 	return rename(a, b);
 }
 
 int port_fs_mkdir(const char *name)
 {
-#if CONFIG_IDF_TARGET_ESP8266
-	return -1;
-#else
 	char path[PATH_SZ];
+	int flags;
 
-	return fs_path(name, path, sizeof(path), 0) ? mkdir(path, 0777) : -1;
-#endif
+	if (!fs_path(name, path, sizeof(path), 0, &flags, NULL) || (flags & ESH_FLAT))
+		return -1;
+	return mkdir(path, 0777);
 }
 
 int port_fs_rmdir(const char *name)
 {
-#if CONFIG_IDF_TARGET_ESP8266
-	return -1;
-#else
 	char path[PATH_SZ];
+	int flags;
 
-	return fs_path(name, path, sizeof(path), 0) ? rmdir(path) : -1;
-#endif
+	if (!fs_path(name, path, sizeof(path), 0, &flags, NULL) || (flags & ESH_FLAT))
+		return -1;
+	return rmdir(path);
 }
 
 int port_fs_stat(const char *name, long *size)
 {
 	char path[PATH_SZ];
 	struct stat st;
+	int top;
 
-	/* mount points cannot be stat()ed on SPIFFS nor FAT */
-	if (!*name || (on_sd(name) && !name[2]))
+	/* the root lists the mounts even without a root file system */
+	if (!*name)
 		return 1;
-	if (!fs_path(name, path, sizeof(path), 0) || stat(path, &st))
+	if (!fs_path(name, path, sizeof(path), 1, NULL, &top))
+		return -1;
+	/* mount points cannot be stat()ed on SPIFFS nor FAT */
+	if (top)
+		return 1;
+	if (stat(path, &st))
 		return -1;
 	if (S_ISDIR(st.st_mode))
 		return 1;
@@ -311,47 +263,59 @@ static int name_cmp(const void *a, const void *b)
 	return strcmp(*(char * const *)a, *(char * const *)b);
 }
 
+/* adds a copy of s to the list, 0 if OK */
+static int add_name(char ***names, int *n, const char *s)
+{
+	char **nn = realloc(*names, (*n + 1) * sizeof(**names));
+
+	if (!nn)
+		return -1;
+	*names = nn;
+	nn[*n] = strdup(s);
+	if (!nn[*n])
+		return -1;
+	(*n)++;
+	return 0;
+}
+
 int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
 {
-	char path[PATH_SZ], **names = NULL, **nn;
+	char path[PATH_SZ], **names = NULL;
 	struct dirent *de;
 	long size;
-	int n = 0, i, r;
+	int n = 0, i, j, r, flags, top;
 	DIR *d;
 
-#if CONFIG_IDF_TARGET_ESP8266
-	if (*dir)
+	if (port_fs_stat(dir, &size) != 1)
 		return -1;
-#endif
-	if (!fs_path(dir, path, sizeof(path), 1) || port_fs_stat(dir, &size) != 1 || !(d = opendir(path)))
+	if (fs_path(dir, path, sizeof(path), 1, &flags, &top)) {
+		if ((flags & ESH_FLAT) && !top)
+			return -1;
+		d = opendir(path);
+		if (!d && *dir)
+			return -1;
+		while (d && (de = readdir(d)))
+			if (de->d_name[0] != '.' && add_name(&names, &n, de->d_name))
+				break;
+		if (d)
+			closedir(d);
+	} else if (*dir)
 		return -1;
-	while ((de = readdir(d))) {
-		if (de->d_name[0] == '.')
-			continue;
-		nn = realloc(names, (n + 1) * sizeof(*names));
-		if (!nn)
-			break;
-		names = nn;
-		names[n] = strdup(de->d_name);
-		if (!names[n])
-			break;
-		n++;
-	}
-	closedir(d);
-#if HAVE_SD
-	/* the card appears as directory "sd" at the root, above a directory of
-	 * the flash of the same name
+	/* the mounts appear as directories at the root, above directories of
+	 * the root file system of the same name
 	 */
-	if (!*dir && sd_card) {
-		for (i = 0; i < n && strcmp(names[i], "sd"); i++)
-			;
-		if (i == n && (nn = realloc(names, (n + 1) * sizeof(*names)))) {
-			names = nn;
-			if ((names[n] = strdup("sd")))
-				n++;
+	if (!*dir) {
+		xSemaphoreTake(mlock, portMAX_DELAY);
+		for (j = 0; j < nmounts; j++) {
+			if (!mounts[j].name[0])
+				continue;
+			for (i = 0; i < n && strcmp(names[i], mounts[j].name); i++)
+				;
+			if (i == n && add_name(&names, &n, mounts[j].name))
+				break;
 		}
+		xSemaphoreGive(mlock);
 	}
-#endif
 	if (n)
 		qsort(names, n, sizeof(*names), name_cmp);
 	for (i = 0; i < n; i++) {
@@ -370,28 +334,20 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 /* in kB, as SD cards are larger than a long */
 int port_fs_info(const char *dir, long *total, long *used)
 {
-	size_t t, u;
+	int (*info)(const char *path, long *total_kb, long *used_kb) = NULL;
+	char path[MPATH_MAX];
+	const char *rest;
+	int m;
 
-#if HAVE_SD
-	if (on_sd(dir)) {
-		uint64_t tb, fb;
-
-		if (esp_vfs_fat_info(SD_DIR, &tb, &fb) != ESP_OK)
-			return -1;
-		*total = tb >> 10;
-		*used = (tb - fb) >> 10;
-		return 0;
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	m = find_mount(dir, &rest);
+	if (m >= 0) {
+		info = mounts[m].info;
+		strcpy(path, mounts[m].path);
 	}
-#endif
-#if CONFIG_IDF_TARGET_ESP8266
-	if (esp_spiffs_info(FS_LABEL, &t, &u) != ESP_OK)
-#else
-	if (esp_littlefs_info(FS_LABEL, &t, &u) != ESP_OK)
-#endif
-		return -1;
-	*total = t >> 10;
-	*used = u >> 10;
-	return 0;
+	xSemaphoreGive(mlock);
+	return info ? info(path, total, used) : -1;
 }
 
 /* ---- lwIP sockets (IPv4) ---- */

@@ -1,287 +1,328 @@
 /*
- * esh - ESP-IDF and ESP8266_RTOS_SDK entry point: a shell on the console
- * (UART0 or the USB Serial/JTAG port) and one per telnet client. A
- * script named "autorun" in the flash runs on the console at startup.
+ * esh firmware for ESP-IDF and ESP8266_RTOS_SDK: an application whose only
+ * job is the shell. It sets up what an application would (NVS, network,
+ * file system of the flash, SD card), shows it to the shell and starts it
+ * (see components/esh/include/esh.h).
+ *
+ *   - Wi-Fi joins the network saved by "wifi connect" or, the first time,
+ *     the one of the configuration, and joins it again after losing it.
+ *     With CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
+ *   - LittleFS (ESP32) or SPIFFS (ESP8266) on the "storage" partition is
+ *     the root of the shell's files, and the SD card its directory "sd".
  */
-#include <stdint.h>
-#include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/semphr.h"
 #include "sdkconfig.h"
-#include "sh.h"
-#include "port_esp.h"
-
-/* stack left to libc, lwIP and the file system below the deepest nesting
- * accepted by the shell
- */
-#define STACK_RESERVE 4096
-
-/* ---- console ---- */
-
-#if CONFIG_ESH_CONSOLE_USB
-#include "driver/usb_serial_jtag.h"
-
-static int con_getch(struct sh_stream *s, int to)
-{
-	uint8_t ch;
-
-	return usb_serial_jtag_read_bytes(&ch, 1, to < 0 ? portMAX_DELAY : pdMS_TO_TICKS(to)) == 1 ? ch : SH_TIMEOUT;
-}
-
-/* without a host reading, the output is dropped after a short wait */
-static int con_write(struct sh_stream *s, const void *buf, int len)
-{
-	return usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(100));
-}
-
-static void con_init(void)
-{
-	usb_serial_jtag_driver_config_t cfg = {
-		.rx_buffer_size = 1024,
-		.tx_buffer_size = 1024,
-	};
-
-	usb_serial_jtag_driver_install(&cfg);
-}
-
-#define con_ctl NULL
-
+#include "esp_err.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_wifi.h"
+#include "nvs_flash.h"
+#if CONFIG_IDF_TARGET_ESP8266
+#include "tcpip_adapter.h"
+#include "esp_spiffs.h"
 #else
-#include "driver/uart.h"
-
-#define CON_UART UART_NUM_0
-
-static int con_getch(struct sh_stream *s, int to)
-{
-	uint8_t ch;
-
-	return uart_read_bytes(CON_UART, &ch, 1, to < 0 ? portMAX_DELAY : pdMS_TO_TICKS(to)) == 1 ? ch : SH_TIMEOUT;
-}
-
-static int con_write(struct sh_stream *s, const void *buf, int len)
-{
-	return uart_write_bytes(CON_UART, buf, len);
-}
-
-/* stty speed */
-static int con_ctl(struct sh_stream *s, int op, long *val)
-{
-	uint32_t baud;
-
-	if (op == SH_CTL_GET_SPEED) {
-		if (uart_get_baudrate(CON_UART, &baud) != ESP_OK)
-			return -1;
-		/* the driver reports the speed it obtained, e.g. 115201 */
-		*val = (baud + 5) / 10 * 10;
-		return 0;
-	}
-	if (op != SH_CTL_SET_SPEED || *val < 300 || *val > 5000000)
-		return -1;
-	uart_wait_tx_done(CON_UART, portMAX_DELAY);
-	return uart_set_baudrate(CON_UART, *val) == ESP_OK ? 0 : -1;
-}
-
-static void con_init(void)
-{
-	uart_config_t cfg = {
-		.baud_rate = CONFIG_ESH_UART_BAUD,
-		.data_bits = UART_DATA_8_BITS,
-		.parity = UART_PARITY_DISABLE,
-		.stop_bits = UART_STOP_BITS_1,
-		.flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-#if !CONFIG_IDF_TARGET_ESP8266
-		.source_clk = UART_SCLK_DEFAULT,
+#include "esp_netif.h"
+#include "esp_littlefs.h"
+#include "esp_partition.h"
+#if CONFIG_ESH_QEMU_ETH
+#include "esp_eth.h"
 #endif
+#endif
+#include "esh.h"
+
+#define FS_DIR   "/f"
+#define FS_LABEL "storage"
+#define SD_DIR   "/sdcard"
+
+/* ---- network ---- */
+
+#if !CONFIG_ESH_QEMU_ETH
+/* joins the configured network at startup and after losing it; none
+ * after "wifi off"
+ */
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+	wifi_config_t wc;
+
+	if ((id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) &&
+	    esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0])
+		esp_wifi_connect();
+}
+#endif
+
+/* NULL if the network is set up, otherwise what failed */
+static const char *net_init(void)
+{
+	esp_err_t e;
+
+#if CONFIG_IDF_TARGET_ESP8266
+	tcpip_adapter_init();
+#else
+	esp_netif_init();
+#endif
+	e = nvs_flash_init();
+	if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+		nvs_flash_erase();
+		e = nvs_flash_init();
+	}
+	/* Wi-Fi keeps its calibration and settings there */
+	if (e == ESP_ERR_NOT_FOUND)
+		return "no \"nvs\" partition";
+	esp_event_loop_create_default();
+#if CONFIG_ESH_QEMU_ETH
+	{
+		esp_netif_config_t ncfg = ESP_NETIF_DEFAULT_ETH();
+		eth_mac_config_t mcfg = ETH_MAC_DEFAULT_CONFIG();
+		eth_phy_config_t pcfg = ETH_PHY_DEFAULT_CONFIG();
+		esp_eth_handle_t eth;
+		esp_netif_t *nif;
+		esp_eth_config_t ecfg;
+
+		nif = esp_netif_new(&ncfg);
+		pcfg.autonego_timeout_ms = 100;
+		ecfg = (esp_eth_config_t)ETH_DEFAULT_CONFIG(esp_eth_mac_new_openeth(&mcfg), esp_eth_phy_new_dp83848(&pcfg));
+		if (esp_eth_driver_install(&ecfg, &eth) != ESP_OK)
+			return "no Ethernet";
+		esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
+		esp_eth_start(eth);
+	}
+#else
+	{
+		wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+		wifi_config_t wc;
+
+#if !CONFIG_IDF_TARGET_ESP8266
+		esp_netif_create_default_wifi_sta();
+#endif
+		esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL);
+		e = esp_wifi_init(&cfg);
+		if (e != ESP_OK)
+			return esp_err_to_name(e);
+		esp_wifi_set_mode(WIFI_MODE_STA);
+		/* the network saved by "wifi connect", or the configured one */
+		if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && !wc.sta.ssid[0] &&
+		    CONFIG_ESH_WIFI_SSID[0]) {
+			memset(&wc, 0, sizeof(wc));
+			strncpy((char *)wc.sta.ssid, CONFIG_ESH_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
+#ifdef CONFIG_ESH_WIFI_PASSWORD
+			strncpy((char *)wc.sta.password, CONFIG_ESH_WIFI_PASSWORD, sizeof(wc.sta.password) - 1);
+#endif
+			esp_wifi_set_config(WIFI_IF_STA, &wc);
+		}
+		e = esp_wifi_start();
+		if (e != ESP_OK)
+			return esp_err_to_name(e);
+	}
+#endif
+	return NULL;
+}
+
+/* ---- file system of the flash ---- */
+
+static int fs_info(const char *path, long *total, long *used)
+{
+	size_t t, u;
+
+#if CONFIG_IDF_TARGET_ESP8266
+	if (esp_spiffs_info(FS_LABEL, &t, &u) != ESP_OK)
+#else
+	if (esp_littlefs_info(FS_LABEL, &t, &u) != ESP_OK)
+#endif
+		return -1;
+	*total = t >> 10;
+	*used = u >> 10;
+	return 0;
+}
+
+/* 0 if mounted, -1 without a "storage" partition, -2 if it fails */
+static int fs_init(void)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	esp_vfs_spiffs_conf_t conf = {
+		.base_path = FS_DIR,
+		.partition_label = FS_LABEL,
+		.max_files = 8,
+		.format_if_mount_failed = true,
+	};
+	esp_err_t e = esp_vfs_spiffs_register(&conf);
+
+	if (e != ESP_OK)
+		return e == ESP_ERR_NOT_FOUND ? -1 : -2;
+	return esh_mount("", FS_DIR, ESH_FLAT, fs_info);
+#else
+	esp_vfs_littlefs_conf_t conf = {
+		.base_path = FS_DIR,
+		.partition_label = FS_LABEL,
+		.format_if_mount_failed = true,
 	};
 
-	/* a large input buffer for pasted scripts */
-	uart_driver_install(CON_UART, 2048, 1024, 0, NULL, 0);
-	uart_param_config(CON_UART, &cfg);
+	if (!esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, FS_LABEL))
+		return -1;
+	/* a blank flash is reported as corrupted before being formatted */
+	esp_log_level_set("esp_littlefs", ESP_LOG_NONE);
+	if (esp_vfs_littlefs_register(&conf) != ESP_OK)
+		return -2;
+	return esh_mount("", FS_DIR, 0, fs_info);
+#endif
 }
+
+/* ---- SD card, mounted at SD_DIR and seen as "sd" ---- */
+
+#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+#include "esp_vfs_fat.h"
+#include "sdmmc_cmd.h"
+#include "driver/gpio.h"
+#if CONFIG_ESH_SD_SDMMC
+#include "driver/sdmmc_host.h"
+#else
+#include "driver/sdspi_host.h"
+#include "driver/spi_common.h"
 #endif
 
-static struct sh_stream con = {
-	con_getch, con_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, con_ctl
+static sdmmc_card_t *sd_card;
+
+static int sd_fs_info(const char *path, long *total, long *used)
+{
+	uint64_t tb, fb;
+
+	if (esp_vfs_fat_info(path, &tb, &fb) != ESP_OK)
+		return -1;
+	*total = tb >> 10;
+	*used = (tb - fb) >> 10;
+	return 0;
+}
+
+static int sd_mount(void)
+{
+	esp_vfs_fat_sdmmc_mount_config_t mc = {
+		.format_if_mount_failed = false,
+		.max_files = 5,
+		.allocation_unit_size = 16 * 1024,
+	};
+	esp_err_t e;
+
+	if (sd_card)
+		return 0;
+	/* a missing card is not an error worth the driver's messages */
+	esp_log_level_set("*", ESP_LOG_NONE);
+#if CONFIG_ESH_SD_SDMMC
+	sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+	sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+
+	slot.width = CONFIG_ESH_SD_WIDTH;
+	slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+	e = esp_vfs_fat_sdmmc_mount(SD_DIR, &host, &slot, &mc, &sd_card);
+#else
+	static int bus;
+	sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+	sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+
+	if (CONFIG_ESH_SD_OTHER_CS >= 0) {
+		/* the other device must not answer on the bus */
+		gpio_reset_pin(CONFIG_ESH_SD_OTHER_CS);
+		gpio_set_direction(CONFIG_ESH_SD_OTHER_CS, GPIO_MODE_OUTPUT);
+		gpio_set_level(CONFIG_ESH_SD_OTHER_CS, 1);
+	}
+	if (!bus) {
+		spi_bus_config_t bc = {
+			.mosi_io_num = CONFIG_ESH_SD_MOSI,
+			.miso_io_num = CONFIG_ESH_SD_MISO,
+			.sclk_io_num = CONFIG_ESH_SD_SCK,
+			.quadwp_io_num = -1,
+			.quadhd_io_num = -1,
+			.max_transfer_sz = 4096,
+		};
+
+		if (spi_bus_initialize(host.slot, &bc, SDSPI_DEFAULT_DMA) != ESP_OK) {
+			esp_log_level_set("*", ESP_LOG_ERROR);
+			return -1;
+		}
+		bus = 1;
+	}
+	slot.gpio_cs = CONFIG_ESH_SD_CS;
+	slot.host_id = host.slot;
+	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
+#endif
+	esp_log_level_set("*", ESP_LOG_ERROR);
+	if (e != ESP_OK) {
+		sd_card = NULL;
+		return -1;
+	}
+	return esh_mount("sd", SD_DIR, 0, sd_fs_info);
+}
+
+static int sd_info(struct sh_ctx *c, int argc, char **argv)
+{
+	if (!sd_card) {
+		sh_puts(c, "no card\n");
+		return 1;
+	}
+	sh_printf(c, "%s, %s, %lu MB\n", sd_card->cid.name,
+	          sd_card->is_mmc ? "MMC" : (sd_card->ocr & (1 << 30)) ? "SDHC/SDXC" : "SDSC",
+	          (unsigned long)((uint64_t)sd_card->csd.capacity * sd_card->csd.sector_size >> 20));
+	return 0;
+}
+
+static int sd_cmd_mount(struct sh_ctx *c, int argc, char **argv)
+{
+	if (sd_mount()) {
+		sh_eprintf(c, "sd: no card, or not FAT formatted\n");
+		return 1;
+	}
+	return 0;
+}
+
+static int sd_cmd_unmount(struct sh_ctx *c, int argc, char **argv)
+{
+	if (!sd_card)
+		return 1;
+	esh_unmount("sd");
+	esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
+	sd_card = NULL;
+	return 0;
+}
+
+static const struct sh_cmd sd_sub[] = {
+	{ "info",    sd_info,        "info - the card's name, type and size" },
+	{ "mount",   sd_cmd_mount,   "mount - use the card inserted, as /sd" },
+	{ "unmount", sd_cmd_unmount, "unmount - before removing the card (close its files first)" },
 };
 
-/* messages at startup, before the shell */
-static void msg(const char *s)
+static int c_sd(struct sh_ctx *c, int argc, char **argv)
 {
-	con_write(&con, s, strlen(s));
+	if (argc == 1)
+		return sd_info(c, argc, argv);
+	return sh_subcmd(c, argc, argv, sd_sub, sizeof(sd_sub) / sizeof(sd_sub[0]));
 }
 
-static void console_task(void *arg)
-{
-	struct sh_ctx *c = sh_new(&con);
-	void *f;
-
-	if (!c) {
-		msg("esh: out of memory\r\n");
-		vTaskDelete(NULL);
-	}
-	sh_set_stack(c, CONFIG_ESH_STACK - STACK_RESERVE);
-	f = port_fs_open("autorun", "r");
-	if (f) {
-		port_fs_close(f);
-		sh_source(c, "autorun", 0, NULL);
-	}
-	sh_puts(c, "esh ready. Type 'help' for commands.\n");
-	for (;;)
-		sh_repl(c);	/* "exit" starts a new prompt */
-}
-
-/* ---- telnet sessions ---- */
-
-#if CONFIG_ESH_TELNET_PORT
-
-struct tsession {
-	struct sh_stream s;
-	int sock, tstate, len, pos;
-	unsigned char buf[128];
-};
-
-static SemaphoreHandle_t sessions;	/* free session slots */
-
-/* bytes from the client, without the telnet commands */
-static int tel_getch(struct sh_stream *s, int timeout_ms)
-{
-	struct tsession *t = s->priv;
-	unsigned char ch;
-	int n;
-
-	for (;;) {
-		while (t->pos < t->len) {
-			ch = t->buf[t->pos++];
-			switch (t->tstate) {
-			case 0:
-				if (ch != 255)
-					return ch;
-				t->tstate = 1;
-				break;
-			case 1:
-				if (ch == 255) {
-					t->tstate = 0;
-					return ch;
-				}
-				t->tstate = ch == 250 ? 3 : (ch >= 251 ? 2 : 0);
-				break;
-			case 2:
-				t->tstate = 0;
-				break;
-			case 3:
-				if (ch == 255)
-					t->tstate = 4;
-				break;
-			case 4:
-				t->tstate = ch == 240 ? 0 : 3;
-				break;
-			}
-		}
-		n = port_sock_recv(t->sock, t->buf, sizeof(t->buf), timeout_ms);
-		if (n == SH_TIMEOUT)
-			return SH_TIMEOUT;
-		if (n <= 0)
-			return SH_EOF;
-		t->len = n;
-		t->pos = 0;
-	}
-}
-
-static int tel_write(struct sh_stream *s, const void *buf, int len)
-{
-	struct tsession *t = s->priv;
-
-	return port_sock_send(t->sock, buf, len);
-}
-
-static void session_task(void *arg)
-{
-	/* IAC WILL ECHO, IAC WILL SUPPRESS-GO-AHEAD: character mode */
-	static const unsigned char nego[] = { 255, 251, 1, 255, 251, 3 };
-	struct tsession *t = arg;
-	struct sh_ctx *c;
-
-	port_sock_send(t->sock, nego, sizeof(nego));
-	c = sh_new(&t->s);
-	if (c) {
-		sh_set_stack(c, CONFIG_ESH_STACK - STACK_RESERVE);
-		sh_puts(c, "esh ready. Type 'help' for commands.\n");
-		sh_repl(c);
-		sh_destroy(c);
-	}
-	port_sock_close(t->sock);
-	free(t);
-	xSemaphoreGive(sessions);
-	vTaskDelete(NULL);
-}
-
-static void telnet_task(void *arg)
-{
-	struct tsession *t;
-	char peer[24];
-	int l, sock;
-
-	sessions = xSemaphoreCreateCounting(CONFIG_ESH_SESSIONS, CONFIG_ESH_SESSIONS);
-	while ((l = port_tcp_listen(CONFIG_ESH_TELNET_PORT)) < 0)
-		vTaskDelay(pdMS_TO_TICKS(1000));
-	for (;;) {
-		sock = port_tcp_accept(l, -1, peer, sizeof(peer));
-		if (sock < 0)
-			continue;
-		t = NULL;
-		if (xSemaphoreTake(sessions, 0) == pdTRUE) {
-			t = calloc(1, sizeof(*t));
-			if (!t)
-				xSemaphoreGive(sessions);
-		}
-		if (!t) {
-			port_sock_send(sock, "esh: too many sessions\r\n", 24);
-			port_sock_close(sock);
-			continue;
-		}
-		t->sock = sock;
-		t->s.getch = tel_getch;
-		t->s.write = tel_write;
-		t->s.flags = SH_STREAM_TTY | SH_STREAM_CRLF;
-		t->s.priv = t;
-		if (xTaskCreate(session_task, "esh-telnet", CONFIG_ESH_STACK, t, 1, NULL) != pdPASS) {
-			xSemaphoreGive(sessions);
-			port_sock_close(sock);
-			free(t);
-		}
-	}
-}
+SH_CMD_TABLE(sd_cmds,
+	{ "sd", c_sd, "sd [info|mount|unmount] - the SD card, seen as /sd" },
+);
 #endif
 
 void app_main(void)
 {
 	const char *err;
 
-	con_init();
-	switch (esp_fs_init()) {
+	switch (fs_init()) {
 	case -1:
-		msg("esh: no \"storage\" partition, so no files: flash the whole firmware\r\n"
-		    "     with \"idf.py flash\" (not \"app-flash\") to get the partition table\r\n");
+		printf("esh: no \"storage\" partition, so no files: flash the whole firmware\n"
+		       "     with \"idf.py flash\" (not \"app-flash\") to get the partition table\n");
 		break;
 	case -2:
-		msg("esh: the file system cannot be mounted\r\n");
+		printf("esh: the file system cannot be mounted\n");
 		break;
 	}
 #if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-	if (esp_sd_mount())
-		msg("esh: no SD card (\"sd mount\" after inserting one)\r\n");
+	sh_register(&sd_cmds);
+	if (sd_mount())
+		printf("esh: no SD card (\"sd mount\" after inserting one)\n");
 #endif
-	esp_cmds_register();
-	err = esp_net_init();
-	if (err) {
-		msg("esh: no network: ");
-		msg(err);
-		msg("\r\n");
-	}
-#if CONFIG_ESH_TELNET_PORT
-	xTaskCreate(telnet_task, "esh-telnetd", 3072, NULL, 1, NULL);
-#endif
-	xTaskCreate(console_task, "esh", CONFIG_ESH_STACK, NULL, 1, NULL);
+	err = net_init();
+	if (err)
+		printf("esh: no network: %s\n", err);
+	esh_start(NULL);
 }

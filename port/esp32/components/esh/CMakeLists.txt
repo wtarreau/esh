@@ -1,0 +1,23 @@
+# esh as a component: the shell for an ESP-IDF (or ESP8266_RTOS_SDK)
+# application, see include/esh.h. The core is in ../../../../src.
+set(S ../../../../src)
+set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c"
+	"${S}/util.c" "${S}/format.c" "${S}/io.c" "${S}/vars.c" "${S}/expr.c"
+	"${S}/lex.c" "${S}/expand.c" "${S}/exec.c" "${S}/shell.c"
+	"${S}/lineedit.c" "${S}/cmd_core.c" "${S}/cmd_file.c"
+	"${S}/cmd_edit.c" "${S}/cmd_net.c")
+
+if(IDF_TARGET STREQUAL "esp8266")
+	idf_component_register(SRCS ${srcs}
+		INCLUDE_DIRS "include" "../../../../include"
+		REQUIRES esp8266 nvs_flash lwip tcpip_adapter pthread)
+	# the sizes suggested for the ESP8266 in PORTING.txt
+	target_compile_definitions(${COMPONENT_LIB} PUBLIC
+		SH_LINE_MAX=128 SH_HIST_SIZE=512 SH_MAX_DEPTH=6 SH_MAX_NEST=16
+		SH_CAPTURE_MAX=2048 SH_SCRIPT_MAX=4096 SH_MAX_FD=6)
+else()
+	idf_component_register(SRCS ${srcs}
+		INCLUDE_DIRS "include" "../../../../include"
+		REQUIRES esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag
+		         esp_timer esp_event esp_wifi esp_netif nvs_flash lwip)
+endif()
