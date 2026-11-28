@@ -11,3 +11,4 @@
 /port/esp32/dependencies.lock
 /port/esp32/build-qemu/
 __pycache__/
+/port/esp32/*.local

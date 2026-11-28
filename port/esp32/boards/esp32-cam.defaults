@@ -1,0 +1,6 @@
+# AI-Thinker ESP32-CAM: 4 MB of flash, 4 MB of PSRAM, SD/MMC card slot,
+# used with a 1-bit bus to leave GPIO4 (the flash LED) alone
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_ESH_SD_SDMMC=y
+CONFIG_ESH_SD_WIDTH=1

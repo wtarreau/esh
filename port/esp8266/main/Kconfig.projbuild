@@ -12,6 +12,18 @@ config ESH_UART_BAUD
 	int "UART0 speed at startup"
 	default 115200
 
+config ESH_WIFI_SSID
+	string "Wi-Fi network joined at startup"
+	default ""
+	help
+	  Used until "wifi connect" saves another network, or after "wifi
+	  off". Leave empty to only use "wifi connect".
+
+config ESH_WIFI_PASSWORD
+	string "Wi-Fi password"
+	depends on ESH_WIFI_SSID != ""
+	default ""
+
 config ESH_TELNET_PORT
 	int "Telnet port (0: no telnet server)"
 	default 23

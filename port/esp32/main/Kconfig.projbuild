@@ -38,6 +38,19 @@ config ESH_SESSIONS
 	range 1 8
 	default 2
 
+config ESH_WIFI_SSID
+	string "Wi-Fi network joined at startup"
+	depends on !ESH_QEMU_ETH
+	default ""
+	help
+	  Used until "wifi connect" saves another network, or after "wifi
+	  off". Leave empty to only use "wifi connect".
+
+config ESH_WIFI_PASSWORD
+	string "Wi-Fi password"
+	depends on !ESH_QEMU_ETH && ESH_WIFI_SSID != ""
+	default ""
+
 choice ESH_SD
 	prompt "SD card, seen as /sd"
 	default ESH_SD_NONE

@@ -130,8 +130,20 @@ const char *esp_net_init(void)
 		if (e != ESP_OK)
 			return net_err = esp_err_to_name(e);
 		esp_wifi_set_mode(WIFI_MODE_STA);
-		/* a network saved by "wifi connect" is joined again */
+		/* a network saved by "wifi connect" is joined again, otherwise
+		 * the one set in the configuration, if any
+		 */
 		auto_join = esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0];
+#ifdef CONFIG_ESH_WIFI_SSID
+		if (!auto_join && CONFIG_ESH_WIFI_SSID[0]) {
+			memset(&wc, 0, sizeof(wc));
+			strncpy((char *)wc.sta.ssid, CONFIG_ESH_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
+#ifdef CONFIG_ESH_WIFI_PASSWORD
+			strncpy((char *)wc.sta.password, CONFIG_ESH_WIFI_PASSWORD, sizeof(wc.sta.password) - 1);
+#endif
+			auto_join = esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK;
+		}
+#endif
 		e = esp_wifi_start();
 		if (e != ESP_OK)
 			return net_err = esp_err_to_name(e);
