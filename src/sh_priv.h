@@ -213,5 +213,8 @@ extern struct sh_cmd_table sh_http_cmds;
 #if SH_CLOCK
 extern struct sh_cmd_table sh_time_cmds;
 #endif
+#if SH_XMODEM
+extern struct sh_cmd_table sh_xmodem_cmds;
+#endif
 
 #endif

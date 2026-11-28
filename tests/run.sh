@@ -37,6 +37,14 @@ if command -v python3 >/dev/null 2>&1; then
 		fail=$((fail + 1))
 		echo "FAIL: pty_edit"
 	fi
+	if python3 "$top/tests/xmodem.py" "$esh" >/tmp/esh-xmodem-$$.out 2>&1; then
+		pass=$((pass + 1))
+	else
+		fail=$((fail + 1))
+		echo "FAIL: xmodem"
+		cat /tmp/esh-xmodem-$$.out
+	fi
+	rm -f /tmp/esh-xmodem-$$.out
 fi
 
 echo "$pass passed, $fail failed"
