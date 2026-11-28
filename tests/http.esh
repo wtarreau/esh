@@ -14,6 +14,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.reply(200, b"hello world\n")
         elif self.path == "/big":
             self.reply(200, b"".join(b"line %04d\n" % i for i in range(500)))
+        elif self.path == "/huge":
+            self.reply(200, b"x" * 100000)
         elif self.path.startswith("/q?"):
             self.reply(200, self.path.encode() + b"\n")
         elif self.path == "/hdr":
@@ -57,6 +59,7 @@ http get $U/noclen
 http post $U/form "t=$(urlencode 21.5 C)"; echo "status $?"
 printf 'piped body' | http post -t text/plain $U/form
 http recv $U/big; size big
+http recv -v $U/huge; size huge
 mkdir d; http recv $U/hello.txt d/; cat d/hello.txt
 echo keep > kept; http recv $U/missing kept; cat kept
 http put $U/one "some data"; echo "HTTPSTS=$HTTPSTS"

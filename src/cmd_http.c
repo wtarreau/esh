@@ -3,7 +3,7 @@
  *
  *   http get url                     the body on the output
  *   http post|put url [data]         data, or the input, as the body
- *   http recv url [file | dir/]      GET into a file, named after the URL
+ *   http recv [-v] url [file | dir/] GET into a file, named after the URL
  *   http send url file               PUT of a file
  *   urlencode string..., urldecode string...
  *
@@ -28,6 +28,9 @@ struct http {
 	int rpos, rlen;
 	unsigned char rb[256];
 	char reason[40];
+	int verbose;                    /* recv -v: progress dots */
+	int dots;
+	unsigned long t0;
 };
 
 static int lower(int c)
@@ -228,6 +231,19 @@ lost:
  */
 #define XFER_BUF 4096
 
+/* recv -v, after n bytes: 32 dots for the whole body from 64 kB, or one
+ * per 32 kB when its length is unknown (as ebasic)
+ */
+static void h_dots(struct http *h, long n)
+{
+	while (h->clen < 0 ? n >= (h->dots + 1) * 32768L :
+	       h->clen >= 65536 && h->dots < 32 &&
+	       n >= (long)((long long)h->clen * (h->dots + 1) / 32)) {
+		sh_write(h->c, 1, ".", 1);
+		h->dots++;
+	}
+}
+
 static int h_body(struct http *h, int fd, struct sh_io *f)
 {
 	char small[256], *buf = sh_malloc(XFER_BUF);
@@ -255,6 +271,8 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 			}
 			n += len;
 			len = 0;
+			if (h->verbose)
+				h_dots(h, n);
 		}
 		if (r <= 0 || (h->clen >= 0 && n >= h->clen))
 			break;
@@ -263,10 +281,15 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 		sh_free(buf);
 	if (r < 0)
 		return r == -130 ? 130 : 1;
+	if (h->verbose && h->dots)
+		sh_write(h->c, 1, "\n", 1);
 	if (h->clen >= 0 && n < h->clen) {
 		sh_eprintf(h->c, "http: the answer is truncated\n");
 		return 1;
 	}
+	if (h->verbose)
+		sh_printf(h->c, "%ld bytes received in %lu s\n", n,
+		          (port_ms() - h->t0 + 500) / 1000);
 	return 0;
 }
 
@@ -378,9 +401,9 @@ out:
 	return r;
 }
 
-/* http recv url [file | dir/]: without a name or with a directory, the
- * last part of the URL's path. The file is only written once the server
- * said yes.
+/* http recv [-v] url [file | dir/]: without a name or with a directory,
+ * the last part of the URL's path. The file is only written once the
+ * server said yes. -v shows the progress, then the size and the time.
  */
 static int h_recv(struct sh_ctx *c, int argc, char **argv)
 {
@@ -390,6 +413,10 @@ static int h_recv(struct sh_ctx *c, int argc, char **argv)
 	struct sh_io *f;
 	int nl = 0, r = 1;
 
+	if (argc > 1 && !strcmp(argv[1], "-v")) {
+		h.verbose = 1;
+		argc--, argv++;
+	}
 	if (argc != 2 && argc != 3)
 		return sh_usage(c, "http");
 	url = argv[1];
@@ -408,6 +435,7 @@ static int h_recv(struct sh_ctx *c, int argc, char **argv)
 		memcpy(name + nl, b, e - b);
 		name[nl + (e - b)] = 0;
 	}
+	h.t0 = port_ms();
 	if (h_request(&h, "GET", url, NULL, -1, NULL, 0) || (r = h_reply(&h))) {
 		h_close(&h);
 		return r == -130 ? 130 : 1;
@@ -467,7 +495,7 @@ static const struct sh_cmd http_sub[] = {
 	{ "get",  h_get,   "get [-H header] url - prints the body" },
 	{ "post", h_post,  "post [-t type] [-H header] url [data] - data or the input as a form" },
 	{ "put",  h_post,  "put [-t type] [-H header] url [data] - data or the input" },
-	{ "recv", h_recv,  "recv url [file|dir/] - GET into a file, named after the URL by default" },
+	{ "recv", h_recv,  "recv [-v] url [file|dir/] - GET into a file, named after the URL by default" },
 	{ "send", h_sendf, "send url file - PUT of a file" },
 };
 
