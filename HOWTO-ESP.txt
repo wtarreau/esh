@@ -122,7 +122,8 @@ Ethernet" option of the "esh" menu (ESP32 only), then:
         --qemu-extra-args="-nic user,model=open_eth,hostfwd=tcp::2323-:23" \
         monitor
 
-and "telnet localhost 2323" from another terminal opens a session. The
+and "telnet localhost 2323" from another terminal opens a session, with
+the password printed at startup ("esh: telnet password: ..."). The
 PC is 10.0.2.2 for the board. Writing to the emulated flash is much
 slower than on a real board.
 
@@ -245,7 +246,8 @@ mode by itself. At each reset the boot ROM prints a line of garbage at
     wifi scan                       the networks around
     wifi connect MyNet secret       joins one, remembered across reboots
     ip                              the address
-    telnet <address>                (from the PC) a second shell
+    telnet <address>                (from the PC) a second shell, with
+                                    the password printed at startup
     echo 'echo hello' > autorun     a script run at startup
     gpio mode 2 out; gpio write 2 0 the blue LED of the D1 mini and of
                                     many ESP32 boards

@@ -80,9 +80,15 @@ C3/S3/C6), and a script named "autorun" runs there at startup.
 
 Each telnet client gets its own shell (2 at once by default), with its
 own variables and current directory, as soon as the board has an address:
-"telnet <address>". A client beyond the limit
-is told "too many sessions". "exit" ends a telnet session, and starts a
-new prompt on the console.
+"telnet <address>". A client beyond the limit is told "too many
+sessions". "exit" ends a telnet session, and starts a new prompt on the
+console.
+
+Telnet clients must give a password. It is drawn at random the first
+time, kept in NVS (namespace "esh"), and printed on the console at every
+start: "esh: telnet password: k7mxq2ad". "passwd" shows it, "passwd new"
+or "passwd -r" (random) changes it. After a wrong password the session
+waits 2 seconds, and is closed after the third.
 
 Network
 -------
@@ -129,6 +135,7 @@ Commands of this port
     mem write addr value [width]
     mem dump addr [len]
     peek addr, poke addr value  a byte
+    passwd [-r|password]        shows or sets the telnet password
     sd [info|mount|unmount]     the SD card, when configured
     heap                        free memory, lowest since boot, largest
                                 block
@@ -140,17 +147,27 @@ accesses only (other accesses would crash the chip), e.g. "mem read
 0x3ff44004" for the input levels of GPIO0-31 on the ESP32. Other
 addresses are refused. "stty speed 230400" changes the speed of UART0.
 
-Configuration ("idf.py menuconfig", menu "esh")
------------------------------------------------
+Configuration ("idf.py menuconfig")
+-----------------------------------
+
+Menu "esh", the shell itself:
 
   option              default  meaning
   ------------------  -------  -------------------------------------------
   task stack          20480    per shell: 14 levels of function calls,
                                8 if each also uses "$(..)"
-  console             UART0    or the USB Serial/JTAG port
+  console             UART0    or the USB Serial/JTAG port, or none
+                               (telnet only)
   UART0 speed         115200
   telnet port         23       0: no telnet server
   telnet sessions     2        at once
+  telnet password     yes      required from telnet clients
+  wifi command        yes      (not with the QEMU Ethernet)
+
+Menu "esh firmware", what the firmware sets up for it:
+
+  option              default  meaning
+  ------------------  -------  -------------------------------------------
   Wi-Fi network       (none)   joined at startup until "wifi connect"
   Wi-Fi password               saves another one
   SD card             none     SD/MMC slot (1 or 4 bits), or SPI bus with
@@ -185,15 +202,75 @@ and compares the results with those of the Unix port, then checks a
 telnet session and a connection to the PC. See "Testing in QEMU" in
 ../../HOWTO-ESP.txt.
 
+Embedding esh in an application
+-------------------------------
+
+The shell is a component, components/esh, which any ESP-IDF application
+can include to be inspected and set from the console or over telnet: its
+files, its settings, its pins. The application sets up what it needs
+(NVS, network, Wi-Fi, file systems) and starts the shell, which then runs
+in its own tasks while the application goes on:
+
+    #include "esh.h"
+
+    void app_main(void)
+    {
+        struct esh_config cfg = ESH_CONFIG_DEFAULT();
+
+        ... NVS, network, file systems, as usual ...
+        esh_mount("", "/littlefs", 0, NULL);  /* the files, if any */
+        sh_register(&my_cmds);                /* its own commands */
+        esh_start(&cfg);
+        ... the application goes on ...
+    }
+
+  - The project adds the component with
+    "set(EXTRA_COMPONENT_DIRS path/to/esp32shell/port/esp32/components)"
+    and "REQUIRES esh" in its main component.
+  - esh initializes nothing but the IP stack (which its sockets need, and
+    which can be started more than once) and the console driver, unless
+    the application installed it. Without NVS, the telnet password is
+    drawn again at each start.
+  - Its commands act on what the application set up: "wifi connect"
+    replaces the network it joined, like an administrator would, and
+    "wifi" refuses to work if the application did not start Wi-Fi.
+    Joining again after a disconnection is up to the application.
+  - esh_mount() shows file systems mounted by the application: "" is the
+    root, another name a directory at the root (the firmware shows its SD
+    card as "sd"). ESH_FLAT is for SPIFFS. The info function, if given,
+    tells "df" the size and use in kB. esh_unmount() removes one, for
+    instance when a card is removed.
+  - The application's commands are tables of "struct sh_cmd" (see
+    ../../include/sh.h), registered with sh_register(). They run in the
+    shell's tasks, concurrently with the application: data shared with it
+    needs a lock.
+  - The console can be left to the application (ESH_CONSOLE_NONE, telnet
+    only). Otherwise esh reads it, and the application's own output goes
+    out on the same port.
+
+examples/thermostat is such an application: a simulated thermostat with
+its control loop, its setpoint in NVS, and two commands, "temp" and
+"setpoint". It runs in QEMU as well (without network):
+
+    cd examples/thermostat
+    idf.py set-target esp32
+    idf.py build flash monitor
+
 Files of the port
 -----------------
 
-    main/main.c          console streams, telnet server and sessions,
-                         stack limit of each shell
-    main/port_esp.c      time, file system, lwIP sockets
-    main/cmds_esp.c      wifi, ip, gpio, mem, peek, poke, heap, reboot,
-                         and the network setup
-    main/Kconfig.projbuild  the "esh" configuration menu
+    components/esh/      the shell as a component:
+      include/esh.h        its interface: esh_start(), esh_mount()
+      esh_main.c           console, telnet server and sessions, password
+      port_esp.c           time, the mounts seen as one tree, lwIP sockets
+      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, heap,
+                           reboot
+      Kconfig              the "esh" menu
+    main/                the esh firmware, an application of the
+                         component: network setup, file system of the
+                         flash, SD card and the "sd" command, the "esh
+                         firmware" menu
+    examples/thermostat/ an application embedding esh
 
-The ESP8266 project in ../esp8266 builds these same sources (the
-differences are under CONFIG_IDF_TARGET_ESP8266).
+The ESP8266 project in ../esp8266 builds the same component and main
+(the differences are under CONFIG_IDF_TARGET_ESP8266).

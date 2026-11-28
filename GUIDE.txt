@@ -35,9 +35,17 @@ do): PuTTY, Tera Term, minicom, picocom, screen, or the monitor of the
 development tools.
 
 Boards with a network also accept telnet connections, each one getting
-its own shell, independent from the console and from the others:
+its own shell, independent from the console and from the others, once
+the telnet password is given:
 
     telnet 192.168.1.42
+    password:
+
+The password is printed on the console at every start, for instance
+"esh: telnet password: k7mxq2ad": whoever has the board at hand can read
+it. It is drawn at random the first time, kept across restarts, and
+"passwd" shows or changes it. After a wrong password the board waits two
+seconds, and closes the connection after three.
 
 The shell shows a prompt, "$ ", and waits for a command:
 
@@ -60,10 +68,11 @@ followed by the reason.
 On telnet, "exit" ends the session. On the console, "exit" just starts a
 new prompt, since the console cannot be closed.
 
-There is no login nor password: anybody who can reach the board on the
-network can open a shell on it, read its files and run its commands.
-Only connect such boards to networks you trust, or set the telnet port
-to 0 in the build configuration to disable telnet.
+The password travels in clear text, like everything on telnet: anybody
+who can watch the network can read it, then open a shell on the board,
+read its files and run its commands. Only connect such boards to
+networks you trust, or set the telnet port to 0 in the build
+configuration to disable telnet.
 
 
 2. Typing commands: the line editor
@@ -151,7 +160,8 @@ What survives a restart:
   - the files, in the flash memory of the board;
   - on boards with Wi-Fi, the network given to "wifi connect", which the
     board joins again by itself at each startup (a network may also be
-    set in the firmware when it is built).
+    set in the firmware when it is built);
+  - the telnet password.
 
 Anything else that must survive goes into a file, for instance settings
 written by a script and read back by "autorun":
@@ -787,6 +797,13 @@ mv from to|dir
     one. Files are also moved between the flash and the SD card.
         mv log log.old
         mv test.esh lib
+
+passwd [-r | password]   (board)
+    Shows the telnet password, sets a new one (1 to 31 characters, no
+    spaces), or draws a new one at random with -r. Kept across restarts.
+    Sessions already open stay open.
+        passwd
+        passwd -r
 
 peek addr   (board)
     Prints the byte at an address, in decimal.

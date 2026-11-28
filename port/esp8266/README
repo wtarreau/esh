@@ -17,7 +17,8 @@ Everything described in ../esp32/README applies, except:
     name is accepted as a plain character ("echo x > lib/a" creates a
     file named "lib/a" at the root)
   - one telnet session at once by default (2 at most), each shell task
-    having 10 kB of stack, 6 kB of which for nesting
+    having 10 kB of stack, 6 kB of which for nesting; the password is
+    printed at startup like on ESP32
   - the shell has the smaller limits suggested in PORTING.txt: lines of
     128 characters, 6 nested calls or "$(..)", 2 kB captured by "$(..)"
     and pipes, 4 kB scripts, descriptors 0 to 5
@@ -44,3 +45,4 @@ Configuration ("idf.py menuconfig", menu "esh"):
   UART0 speed         115200
   telnet port         23       0: no telnet server
   telnet sessions     1        at once (2 at most)
+  telnet password     yes      required from telnet clients

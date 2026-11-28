@@ -82,12 +82,14 @@ A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
     }
 
 The complete port in "port/esp32/" (ESP-IDF) adds the USB console, the
-telnet server, the file system, Wi-Fi and board commands to this;
-"port/esp8266/" builds the same files with ESP8266_RTOS_SDK. The
-ESP8266 NONOS SDK is not suitable because the shell blocks while it
-waits for input. Use the RTOS SDK. A telnet console is simply another stream
-on a socket. See "ustream_init_telnet()" in "port/unix/port_unix.c", which
-handles the telnet negotiation and runs a separate "sh_ctx" per connection.
+telnet server, the file system, Wi-Fi and board commands to this, as a
+component which any ESP-IDF application can include to get the shell
+(port/esp32/components/esh/include/esh.h); "port/esp8266/" builds the same
+files with ESP8266_RTOS_SDK. The ESP8266 NONOS SDK is not suitable because
+the shell blocks while it waits for input. Use the RTOS SDK. A telnet
+console is simply another stream on a socket. See "ustream_init_telnet()" in
+"port/unix/port_unix.c", which handles the telnet negotiation and runs a
+separate "sh_ctx" per connection.
 
 The Unix port ("port/unix/") builds with glibc or with nolibc. Its
 "compat.h" shows which system calls stand in for the libc functions nolibc
