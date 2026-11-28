@@ -242,7 +242,8 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	return 0;
 }
 
-int port_fs_info(long *total, long *used)
+/* in kB, like the other ports */
+int port_fs_info(const char *dir, long *total, long *used)
 {
 	size_t t, u;
 
@@ -252,8 +253,8 @@ int port_fs_info(long *total, long *used)
 	if (esp_littlefs_info(FS_LABEL, &t, &u) != ESP_OK)
 #endif
 		return -1;
-	*total = t;
-	*used = u;
+	*total = t >> 10;
+	*used = u >> 10;
 	return 0;
 }
 

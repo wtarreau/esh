@@ -195,9 +195,11 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	return 0;
 }
 
-int port_fs_info(long *total, long *used)
+int port_fs_info(const char *dir, long *total, long *used)
 {
-	return fs_usage(".", total, used);
+	const char *p = sys_path(dir, 1);
+
+	return p ? fs_usage(p, total, used) : -1;
 }
 
 /* ---- sockets (IPv4) ---- */

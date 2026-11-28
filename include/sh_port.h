@@ -74,7 +74,8 @@ int   port_fs_stat(const char *name, long *size);
  * a directory.
  */
 int   port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg);
-int   port_fs_info(long *total, long *used);             /* <0 if unsupported */
+/* size and use, in kB, of the file system holding dir; <0 if unsupported */
+int   port_fs_info(const char *dir, long *total, long *used);
 
 #if SH_NET
 /* sockets are small non-negative integers chosen by the port */

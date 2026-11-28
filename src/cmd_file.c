@@ -452,16 +452,21 @@ static int c_size(struct sh_ctx *c, int argc, char **argv)
 	return r;
 }
 
+/* df [dir]: the file system holding dir, the current directory by default */
 static int c_df(struct sh_ctx *c, int argc, char **argv)
 {
+	char path[SH_PATH_MAX];
 	long total, used;
 
-	(void)argc; (void)argv;
-	if (port_fs_info(&total, &used) < 0) {
+	if (argc > 2)
+		return sh_usage(c, argv[0]);
+	if (argc == 2 && !sh_path(c, argv[1], path, sizeof(path)))
+		return 1;
+	if (port_fs_info(argc == 2 ? path : c->cwd, &total, &used) < 0) {
 		sh_eprintf(c, "df: not supported\n");
 		return 1;
 	}
-	sh_printf(c, "total %ld, used %ld, free %ld\n", total, used, total - used);
+	sh_printf(c, "total %ld kB, used %ld kB, free %ld kB\n", total, used, total - used);
 	return 0;
 }
 
@@ -523,7 +528,7 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "pwd",      c_pwd,      "pwd - print the current directory" },
 	{ "mkdir",    c_mkdir,    "mkdir dir... - create directories" },
 	{ "rmdir",    c_mkdir,    "rmdir dir... - remove empty directories" },
-	{ "df",       c_df,       "df - file system usage" },
+	{ "df",       c_df,       "df [dir] - size and use of the file system (in kB)" },
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
 	{ "hexdump",  c_hexdump,  "hexdump [file|-] [offset [len]] - hex dump (default: stdin)" },
