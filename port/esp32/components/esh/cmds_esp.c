@@ -4,6 +4,7 @@
  *
  *   wifi connect ssid [password] | status | scan | off
  *   ip
+ *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
@@ -244,6 +245,33 @@ static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
 }
 #endif
+
+/* ---- telnet password ---- */
+
+static int c_passwd(struct sh_ctx *c, int argc, char **argv)
+{
+	const char *pw = esh_password();
+	int r;
+
+	if (!pw) {
+		sh_eprintf(c, "passwd: no telnet password\n");
+		return 1;
+	}
+	if (argc == 1) {
+		sh_printf(c, "telnet password: %s\n", pw);
+		return 0;
+	}
+	if (argc != 2)
+		return sh_usage(c, argv[0]);
+	pw = strcmp(argv[1], "-r") ? argv[1] : esh_random_password();
+	r = esh_set_password(pw);
+	if (r < 0) {
+		sh_eprintf(c, "passwd: 1 to 31 characters, without spaces\n");
+		return 1;
+	}
+	sh_printf(c, "telnet password: %s%s\n", pw, r ? " (until the restart: no NVS)" : "");
+	return 0;
+}
 
 /* ---- GPIO ---- */
 
@@ -535,6 +563,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
+	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },

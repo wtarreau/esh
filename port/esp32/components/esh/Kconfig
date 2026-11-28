@@ -47,6 +47,15 @@ config ESH_SESSIONS
 	default 1 if IDF_TARGET_ESP8266
 	default 2
 
+config ESH_TELNET_PASSWORD
+	bool "Telnet password"
+	depends on ESH_TELNET_PORT != 0
+	default y
+	help
+	  Telnet clients must give a password, drawn at random the first
+	  time and kept in NVS (if the application initialized it), and
+	  printed on the console at every start. "passwd" changes it.
+
 config ESH_CMD_WIFI
 	bool "wifi command"
 	depends on !ESH_QEMU_ETH

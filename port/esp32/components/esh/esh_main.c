@@ -1,7 +1,12 @@
 /*
  * esh - ESP-IDF and ESP8266_RTOS_SDK component: a shell on the console
- * (UART0 or the USB Serial/JTAG port) and one per telnet client. A script
- * named "autorun" runs on the console first.
+ * (UART0 or the USB Serial/JTAG port) and one per telnet client, after a
+ * password. A script named "autorun" runs on the console first.
+ *
+ * The telnet password is kept in NVS (namespace "esh") when the
+ * application initialized it, otherwise it is drawn at each start. It is
+ * printed on the console at every start: whoever has access to the board
+ * can read it, and "passwd" changes it.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -12,10 +17,12 @@
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 #include "esp_system.h"
+#include "nvs.h"
 #if CONFIG_IDF_TARGET_ESP8266
 #include "tcpip_adapter.h"
 #else
 #include "esp_netif.h"
+#include "esp_random.h"
 #endif
 #include "esh.h"
 #include "esh_priv.h"
@@ -156,6 +163,63 @@ static void console_task(void *arg)
 		sh_repl(c);	/* "exit" starts a new prompt */
 }
 
+/* ---- telnet password ---- */
+
+#define PW_MAX 32
+
+static char password[PW_MAX];	/* "" without password */
+static int pw_saved;		/* in NVS */
+
+const char *esh_password(void)
+{
+	return password[0] ? password : NULL;
+}
+
+/* letters and digits that cannot be mistaken for one another */
+const char *esh_random_password(void)
+{
+	static const char set[] = "abcdefghijkmnpqrstuvwxyz23456789";
+	static char pw[9];
+	int i;
+
+	for (i = 0; i < 8; i++)
+		pw[i] = set[esp_random() % (sizeof(set) - 1)];
+	pw[i] = 0;
+	return pw;
+}
+
+int esh_set_password(const char *pw)
+{
+	nvs_handle_t h;
+	int saved = 0;
+
+	if (!*pw || strlen(pw) >= PW_MAX || strpbrk(pw, " \t"))
+		return -1;
+	if (nvs_open("esh", NVS_READWRITE, &h) == ESP_OK) {
+		saved = nvs_set_str(h, "telnet_pw", pw) == ESP_OK && nvs_commit(h) == ESP_OK;
+		nvs_close(h);
+	}
+	strcpy(password, pw);
+	pw_saved = saved;
+	return saved ? 0 : 1;
+}
+
+/* the saved password, or a new one, saved if possible */
+static void pw_init(void)
+{
+	size_t len = sizeof(password);
+	nvs_handle_t h;
+
+	if (nvs_open("esh", NVS_READONLY, &h) == ESP_OK) {
+		if (nvs_get_str(h, "telnet_pw", password, &len) != ESP_OK)
+			password[0] = 0;
+		nvs_close(h);
+	}
+	pw_saved = password[0] != 0;
+	if (!pw_saved)
+		esh_set_password(esh_random_password());
+}
+
 /* ---- telnet sessions ---- */
 
 struct tsession {
@@ -166,7 +230,9 @@ struct tsession {
 
 static SemaphoreHandle_t sessions;	/* free session slots */
 
-/* bytes from the client, without the telnet commands */
+/* bytes from the client, without the telnet commands; the LF or NUL that
+ * clients send after CR is dropped
+ */
 static int tel_getch(struct sh_stream *s, int timeout_ms)
 {
 	struct tsession *t = s->priv;
@@ -178,8 +244,15 @@ static int tel_getch(struct sh_stream *s, int timeout_ms)
 			ch = t->buf[t->pos++];
 			switch (t->tstate) {
 			case 0:
-				if (ch != 255)
+			case 5:
+				if (t->tstate == 5 && (ch == '\n' || ch == 0)) {
+					t->tstate = 0;
+					break;
+				}
+				if (ch != 255) {
+					t->tstate = ch == '\r' ? 5 : 0;
 					return ch;
+				}
 				t->tstate = 1;
 				break;
 			case 1:
@@ -218,6 +291,49 @@ static int tel_write(struct sh_stream *s, const void *buf, int len)
 	return port_sock_send(t->sock, buf, len);
 }
 
+/* compares in a time independent of where they differ */
+static int pw_equal(const char *a, const char *b)
+{
+	int i, d = strlen(a) ^ strlen(b);
+
+	for (i = 0; i < PW_MAX && (a[i] || b[i]); i++)
+		d |= a[i] ^ b[i];
+	return !d;
+}
+
+/* 0 once the client gave the password, three attempts */
+static int tel_login(struct tsession *t)
+{
+	char line[PW_MAX], pw[PW_MAX];
+	int tries, n, ch;
+
+	if (!password[0])
+		return 0;
+	for (tries = 0; tries < 3; tries++) {
+		tel_write(&t->s, "password: ", 10);
+		n = 0;
+		for (;;) {
+			ch = tel_getch(&t->s, 60000);
+			if (ch < 0)
+				return -1;
+			if (ch == '\r' || ch == '\n')
+				break;
+			if ((ch == 8 || ch == 127) && n)
+				n--;
+			else if (ch >= ' ' && n < PW_MAX - 1)
+				line[n++] = ch;
+		}
+		line[n] = 0;
+		tel_write(&t->s, "\r\n", 2);
+		strcpy(pw, password);	/* "passwd" may change it meanwhile */
+		if (pw_equal(line, pw))
+			return 0;
+		vTaskDelay(pdMS_TO_TICKS(2000));
+		tel_write(&t->s, "wrong password\r\n", 16);
+	}
+	return -1;
+}
+
 static void session_task(void *arg)
 {
 	/* IAC WILL ECHO, IAC WILL SUPPRESS-GO-AHEAD: character mode */
@@ -226,8 +342,7 @@ static void session_task(void *arg)
 	struct sh_ctx *c;
 
 	port_sock_send(t->sock, nego, sizeof(nego));
-	c = sh_new(&t->s);
-	if (c) {
+	if (!tel_login(t) && (c = sh_new(&t->s))) {
 		sh_set_stack(c, cfg.stack - STACK_RESERVE);
 		sh_puts(c, "esh ready. Type 'help' for commands.\n");
 		sh_repl(c);
@@ -308,6 +423,16 @@ int esh_start(const struct esh_config *conf)
 		esp_netif_init();
 #endif
 		sessions = xSemaphoreCreateCounting(cfg.sessions, cfg.sessions);
+#if CONFIG_ESH_TELNET_PASSWORD
+		{
+			char buf[64];
+
+			pw_init();
+			sh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
+			            pw_saved ? "" : " (not saved: no NVS)");
+			msg(buf);
+		}
+#endif
 		if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", 3072, NULL, 1, NULL) != pdPASS)
 			msg("esh: no telnet server\n");
 	}

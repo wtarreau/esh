@@ -15,8 +15,9 @@ network is then reachable with telnet on localhost:2323.
 net.esh is skipped since it needs servers on the same machine, and
 deep.esh since it nests deeper than the stack of a shell task allows. The
 results that differ only because "long" has 32 bits are accepted. The
-pseudo-test "telnet" checks a telnet session, its own current directory,
-and an HTTP request from the board to a server on the PC.
+pseudo-test "telnet" checks the telnet password (printed at startup), a
+telnet session, its own current directory, and an HTTP request from the
+board to a server on the PC.
 """
 import os, re, select, shutil, subprocess, sys, tempfile, time
 
@@ -150,6 +151,10 @@ def run_net(flash, efuse):
     try:
         if not b.wait_prompt():
             return "no prompt"
+        m = re.search(rb"telnet password: (\S+)", b.out)
+        if not m:
+            return "no telnet password at startup: " + clean(b.out)
+        pw = m.group(1)
         b.send("mkdir con; cd con\r")
         b.wait_prompt()
         for i in range(20):  # DHCP takes a moment after the boot
@@ -165,18 +170,22 @@ def run_net(flash, efuse):
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "
                "printf 'GET /hi.txt HTTP/1.0\\r\\n\\r\\n' >&$h; cat <&$h; exec {h}<&-\r" % httpd.server_port)
-        got, end, sent = b"", time.time() + 30, False
+        # a wrong password first, then the right one
+        got, end, sent, tries = b"", time.time() + 30, False, 0
         while time.time() < end and b"hello from the PC" not in got:
             try:
                 got += t.recv(4096)
             except socket.timeout:
                 pass
+            if got.count(b"password: ") > tries:
+                t.sendall(b"nope\r\n" if not tries else pw + b"\r\n")
+                tries += 1
             if not sent and b"$ " in got:
                 t.sendall(cmd.encode())
                 sent = True
         t.close()
         got = clean(re.sub(rb"\xff[\xfb-\xfe].", b"", got))
-        if "/tel\n" not in got or "hello from the PC" not in got:
+        if "wrong password" not in got or "/tel\n" not in got or "hello from the PC" not in got:
             return "telnet session:\n" + got
         b.out = b""
         b.send("pwd\r")
