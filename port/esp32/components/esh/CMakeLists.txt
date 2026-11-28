@@ -1,7 +1,7 @@
 # esh as a component: the shell for an ESP-IDF (or ESP8266_RTOS_SDK)
 # application, see include/esh.h. The core is in ../../../../src.
 set(S ../../../../src)
-set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c"
+set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c" "cmds_hw.c"
 	"${S}/util.c" "${S}/format.c" "${S}/io.c" "${S}/vars.c" "${S}/expr.c"
 	"${S}/lex.c" "${S}/expand.c" "${S}/exec.c" "${S}/shell.c"
 	"${S}/lineedit.c" "${S}/cmd_core.c" "${S}/cmd_file.c"
@@ -19,5 +19,6 @@ else()
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "include" "../../../../include"
 		REQUIRES esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag
+		         esp_driver_i2c esp_driver_spi esp_driver_ledc esp_adc
 		         esp_timer esp_event esp_wifi esp_netif nvs_flash lwip)
 endif()

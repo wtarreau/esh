@@ -5,6 +5,7 @@
 void esp_cmds_register(void);
 void esh_fs_init(void);
 void esh_fs_register(void);
+void esh_hw_register(void);
 
 /* telnet password: NULL without telnet or password */
 const char *esh_password(void);
