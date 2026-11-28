@@ -12,3 +12,6 @@ CONFIG_FATFS_LFN_HEAP=y
 # the clock is asked for as soon as the board has an address, not up to
 # 5 seconds later
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+# a TCP receive window of 8 segments instead of 4, as in ebasic: downloads
+# no longer wait for the window to reopen after each burst
+CONFIG_LWIP_TCP_WND_DEFAULT=11520
