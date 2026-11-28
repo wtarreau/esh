@@ -81,6 +81,15 @@ static int con_write(struct sh_stream *s, const void *buf, int len)
 }
 
 /* stty speed */
+/* "esh ready", with the firmware's version when it gives one */
+static void banner(struct sh_ctx *c)
+{
+	if (cfg.version)
+		sh_printf(c, "esh %s ready. Type 'help' for commands.\n", cfg.version);
+	else
+		sh_puts(c, "esh ready. Type 'help' for commands.\n");
+}
+
 static int con_ctl(struct sh_stream *s, int op, long *val)
 {
 	uint32_t baud;
@@ -183,7 +192,7 @@ static void console_task(void *arg)
 		port_fs_close(f);
 		sh_source(c, cfg.autorun, 0, NULL);
 	}
-	sh_puts(c, "esh ready. Type 'help' for commands.\n");
+	banner(c);
 	for (;;)
 		sh_repl(c);	/* "exit" starts a new prompt */
 }
@@ -402,7 +411,7 @@ static void session_task(void *arg)
 
 	port_sock_send(t->sock, nego, sizeof(nego));
 	if (!tel_login(t) && (c = esh_new_shell(&t->s))) {
-		sh_puts(c, "esh ready. Type 'help' for commands.\n");
+		banner(c);
 		sh_repl(c);
 		sh_destroy(c);
 	}

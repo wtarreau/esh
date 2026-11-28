@@ -34,6 +34,10 @@ command -v "$MKFW" >/dev/null || { echo "$MKFW: not found" >&2; exit 1; }
 MKFW=$(command -v "$MKFW")
 case "$MKFW" in /*) ;; *) MKFW=$PWD/$MKFW ;; esac
 
+# the launcher shows the description: the version of this build
+VERSION=$(sed -n 's/^#define ESH_VERSION "\(.*\)"$/\1/p' build/esp-idf/main/esh_version.h 2>/dev/null)
+DESC="esh ${VERSION:-unknown}"
+
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp "$BIN" "$OUT/esh.bin"
@@ -71,8 +75,8 @@ PY
 
 # type 0 (app) subtype 16 (ota_0), type 1 (data) subtype 131 (littlefs)
 cd "$OUT"
-"$MKFW" "esh" tile.raw \
+"$MKFW" "$DESC" tile.raw \
 	0 16 $((APP_KB * 1024)) esh esh.bin \
 	1 131 $((FILES_KB * 1024)) storage blank >/dev/null
 mv firmware.fw ../esh.fw
-echo "build/esh.fw: copy it to the SD card, in odroid/firmware/"
+echo "build/esh.fw ($DESC): copy it to the SD card, in odroid/firmware/"

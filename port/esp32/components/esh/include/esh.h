@@ -39,6 +39,7 @@ struct esh_config {
 	int stack;              /* of each shell task, in bytes */
 	const char *autorun;    /* script run on the console first, or NULL */
 	const char *tz;         /* initial $TZ of the shells, NULL or "": UTC */
+	const char *version;    /* the firmware's, shown in the banner, or NULL */
 };
 
 #if CONFIG_ESH_CONSOLE_USB

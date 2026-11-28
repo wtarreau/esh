@@ -36,6 +36,7 @@
 #endif
 #include "esh.h"
 #include "board.h"
+#include "esh_version.h"
 
 #define FS_DIR   "/f"
 #define FS_LABEL "storage"
@@ -458,5 +459,8 @@ void app_main(void)
 	err = net_init();
 	if (err)
 		printf("esh: no network: %s\n", err);
-	esh_start(NULL);
+	struct esh_config cfg = ESH_CONFIG_DEFAULT();
+
+	cfg.version = ESH_VERSION;
+	esh_start(&cfg);
 }
