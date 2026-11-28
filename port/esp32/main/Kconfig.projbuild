@@ -1,5 +1,12 @@
 menu "esh firmware"
 
+config ESH_NTP_SERVER
+	string "Time server (NTP) used at startup"
+	default "pool.ntp.org"
+	help
+	  The clock is set from it once the network is up. Leave empty to
+	  only use the "ntp" command.
+
 config ESH_WIFI_SSID
 	string "Wi-Fi network joined at startup"
 	depends on !ESH_QEMU_ETH

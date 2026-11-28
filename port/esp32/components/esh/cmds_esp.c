@@ -3,7 +3,7 @@
  * application set up:
  *
  *   wifi connect ssid [password] | status | scan | off
- *   ip
+ *   ip, ntp [server | off]
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n rise|fall|any|0|1 [ms]
@@ -30,6 +30,11 @@
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
 #include "esp_sleep.h"
+#if CONFIG_IDF_TARGET_ESP8266
+#include "lwip/apps/sntp.h"
+#else
+#include "esp_sntp.h"
+#endif
 #if CONFIG_ESH_CMD_WIFI
 #include "esp_wifi.h"
 #endif
@@ -251,6 +256,80 @@ static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
 }
 #endif
+
+/* ---- NTP ---- */
+
+#define CLOCK_SET 1704067200LL          /* 2024-01-01: the clock was set */
+
+static char ntp_name[64];               /* lwIP keeps the pointer */
+
+static int ntp_on(void)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	return sntp_enabled();
+#else
+	return esp_sntp_enabled();
+#endif
+}
+
+static void ntp_start(const char *server)
+{
+	strncpy(ntp_name, server, sizeof(ntp_name) - 1);
+#if CONFIG_IDF_TARGET_ESP8266
+	if (sntp_enabled())
+		sntp_stop();
+	sntp_setoperatingmode(SNTP_OPMODE_POLL);
+	sntp_setservername(0, ntp_name);
+	sntp_init();
+#else
+	if (esp_sntp_enabled())
+		esp_sntp_stop();
+	esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+	esp_sntp_setservername(0, ntp_name);
+	esp_sntp_init();
+#endif
+}
+
+/* ntp [server | off]: starting waits up to 15 s for the clock to be set */
+static int c_ntp(struct sh_ctx *c, int argc, char **argv)
+{
+	const char *name;
+	unsigned long start;
+
+	if (argc > 2)
+		return sh_usage(c, argv[0]);
+	if (argc == 2 && !strcmp(argv[1], "off")) {
+#if CONFIG_IDF_TARGET_ESP8266
+		sntp_stop();
+#else
+		esp_sntp_stop();
+#endif
+		return 0;
+	}
+	if (argc == 2) {
+		ntp_start(argv[1]);
+		start = port_ms();
+		while (port_time() < CLOCK_SET && port_ms() - start < 15000 && !sh_break(c))
+			port_sleep_ms(100);
+		if (port_time() < CLOCK_SET) {
+			sh_eprintf(c, "ntp: no answer yet, still trying\n");
+			return 1;
+		}
+		return 0;
+	}
+	if (!ntp_on()) {
+		sh_puts(c, "ntp: off\n");
+		return 1;
+	}
+#if CONFIG_IDF_TARGET_ESP8266
+	name = sntp_getservername(0);
+#else
+	name = esp_sntp_getservername(0);
+#endif
+	sh_printf(c, "ntp: %s, %s\n", name ? name : "?",
+		  port_time() >= CLOCK_SET ? "the clock is set" : "the clock is not set yet");
+	return port_time() < CLOCK_SET;
+}
 
 /* ---- telnet password ---- */
 
@@ -730,6 +809,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
+	{ "ntp",    c_ntp,    "ntp [server | off] - sets the clock from a time server, shows its state" },
 	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },

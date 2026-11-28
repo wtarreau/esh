@@ -38,6 +38,7 @@ struct esh_config {
 	int sessions;           /* telnet sessions at once */
 	int stack;              /* of each shell task, in bytes */
 	const char *autorun;    /* script run on the console first, or NULL */
+	const char *tz;         /* initial $TZ of the shells, NULL or "": UTC */
 };
 
 #if CONFIG_ESH_CONSOLE_USB
@@ -49,6 +50,9 @@ struct esh_config {
 #endif
 #ifndef CONFIG_ESH_UART_BAUD
 #define CONFIG_ESH_UART_BAUD 115200
+#endif
+#ifndef CONFIG_ESH_TZ
+#define CONFIG_ESH_TZ ""
 #endif
 #ifndef CONFIG_ESH_SESSIONS
 #define CONFIG_ESH_SESSIONS 1
@@ -62,6 +66,7 @@ struct esh_config {
 	.sessions = CONFIG_ESH_SESSIONS,                \
 	.stack = CONFIG_ESH_STACK,                      \
 	.autorun = "autorun",                           \
+	.tz = CONFIG_ESH_TZ,                            \
 }
 
 /* starts the shells; once only. cfg NULL: ESH_CONFIG_DEFAULT(). 0 if OK */

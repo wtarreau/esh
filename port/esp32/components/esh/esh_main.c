@@ -144,16 +144,28 @@ static void msg(const char *s)
 		con.write(&con, s, strlen(s));
 }
 
+/* a shell on stream s, with the configured settings */
+static struct sh_ctx *new_shell(struct sh_stream *s)
+{
+	struct sh_ctx *c = sh_new(s);
+
+	if (c) {
+		sh_set_stack(c, cfg.stack - STACK_RESERVE);
+		if (cfg.tz && *cfg.tz)
+			sh_setvar(c, "TZ", cfg.tz);
+	}
+	return c;
+}
+
 static void console_task(void *arg)
 {
-	struct sh_ctx *c = sh_new(&con);
+	struct sh_ctx *c = new_shell(&con);
 	void *f;
 
 	if (!c) {
 		msg("esh: out of memory\n");
 		vTaskDelete(NULL);
 	}
-	sh_set_stack(c, cfg.stack - STACK_RESERVE);
 	if (cfg.autorun && (f = port_fs_open(cfg.autorun, "r"))) {
 		port_fs_close(f);
 		sh_source(c, cfg.autorun, 0, NULL);
@@ -342,8 +354,7 @@ static void session_task(void *arg)
 	struct sh_ctx *c;
 
 	port_sock_send(t->sock, nego, sizeof(nego));
-	if (!tel_login(t) && (c = sh_new(&t->s))) {
-		sh_set_stack(c, cfg.stack - STACK_RESERVE);
+	if (!tel_login(t) && (c = new_shell(&t->s))) {
 		sh_puts(c, "esh ready. Type 'help' for commands.\n");
 		sh_repl(c);
 		sh_destroy(c);

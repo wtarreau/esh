@@ -24,8 +24,10 @@
 #if CONFIG_IDF_TARGET_ESP8266
 #include "tcpip_adapter.h"
 #include "esp_spiffs.h"
+#include "lwip/apps/sntp.h"
 #else
 #include "esp_netif.h"
+#include "esp_sntp.h"
 #include "esp_littlefs.h"
 #include "esp_partition.h"
 #if CONFIG_ESH_QEMU_ETH
@@ -118,6 +120,18 @@ static const char *net_init(void)
 			return esp_err_to_name(e);
 	}
 #endif
+	/* the clock, once the network is up (SNTP retries meanwhile) */
+	if (*CONFIG_ESH_NTP_SERVER) {
+#if CONFIG_IDF_TARGET_ESP8266
+		sntp_setoperatingmode(SNTP_OPMODE_POLL);
+		sntp_setservername(0, CONFIG_ESH_NTP_SERVER);
+		sntp_init();
+#else
+		esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+		esp_sntp_setservername(0, CONFIG_ESH_NTP_SERVER);
+		esp_sntp_init();
+#endif
+	}
 	return NULL;
 }
 

@@ -56,6 +56,14 @@ config ESH_TELNET_PASSWORD
 	  time and kept in NVS (if the application initialized it), and
 	  printed on the console at every start. "passwd" changes it.
 
+config ESH_TZ
+	string "Time zone of the shells ($TZ)"
+	default ""
+	help
+	  The initial $TZ of each shell, as a POSIX TZ string, e.g.
+	  "CET-1CEST,M3.5.0,M10.5.0/3" for central Europe or
+	  "EST5EDT,M3.2.0,M11.1.0" for the US east coast. Empty: UTC.
+
 config ESH_I2C_SDA
 	int "Default I2C SDA pin (-1: none)"
 	depends on !IDF_TARGET_ESP8266
