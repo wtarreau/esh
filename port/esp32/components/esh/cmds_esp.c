@@ -6,7 +6,7 @@
  *   ip, ntp [server | off]
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
- *   gpio wait n rise|fall|any|0|1 [ms]
+ *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
  *   deepsleep seconds [pin level], bootreason
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
@@ -455,17 +455,33 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 
 static int isr_ready;	/* the GPIO interrupt service is installed */
 
+#define WAIT_PINS 8
+
+/* what the interrupts of "gpio wait" share */
+struct gwait {
+	SemaphoreHandle_t sem;
+	volatile int pin;               /* the first which fired, -1 before */
+	struct gwpin {
+		struct gwait *w;
+		int pin;
+	} p[WAIT_PINS];
+};
+
 static void IRAM_ATTR gpio_isr(void *arg)
 {
+	struct gwpin *p = arg;
 	BaseType_t woken = pdFALSE;
 
-	xSemaphoreGiveFromISR((SemaphoreHandle_t)arg, &woken);
+	if (p->w->pin < 0)
+		p->w->pin = p->pin;
+	xSemaphoreGiveFromISR(p->w->sem, &woken);
 	if (woken)
 		portYIELD_FROM_ISR();
 }
 
-/* waits for an edge or a level, by interrupt so that short pulses count;
- * 0 when it comes, 1 on timeout or ^C
+/* waits for an edge or a level on one of the pins (n,n,...), by interrupt
+ * so that short pulses count; 0 when it comes, with the pin in $PIN, 1 on
+ * timeout or ^C
  */
 static int g_wait(struct sh_ctx *c, int argc, char **argv)
 {
@@ -473,25 +489,43 @@ static int g_wait(struct sh_ctx *c, int argc, char **argv)
 	static const gpio_int_type_t types[] = {
 		GPIO_INTR_POSEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_ANYEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_POSEDGE
 	};
-	SemaphoreHandle_t sem;
+	struct gwait w = { .pin = -1 };
+	char list[64], *tok, *save;
 	unsigned long start;
 	sh_int ms = -1;
 	esp_err_t e;
 	unsigned i;
-	int n, r = 1;
+	int np = 0, k, n, r = 1;
 
 	if (argc < 3 || argc > 4)
 		return sh_usage(c, "gpio");
-	n = gpio_num(c, argv[1]);
-	if (n < 0 || (argc == 4 && sh_arg_int(c, argv[3], &ms)))
+	if (argc == 4 && sh_arg_int(c, argv[3], &ms))
 		return 1;
 	for (i = 0; i < sizeof(names) / sizeof(names[0]) && strcmp(argv[2], names[i]); i++)
 		;
 	if (i == sizeof(names) / sizeof(names[0]))
 		return sh_usage(c, "gpio");
+	sh_snprintf(list, sizeof(list), "%s", argv[1]);
+	for (tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+		if (np == WAIT_PINS) {
+			sh_eprintf(c, "gpio: %d pins at most\n", WAIT_PINS);
+			return 1;
+		}
+		n = gpio_num(c, tok);
+		if (n < 0)
+			return 1;
+		w.p[np].w = &w;
+		w.p[np++].pin = n;
+	}
+	if (!np)
+		return sh_usage(c, "gpio");
 	/* a level already there */
-	if (i >= 3 && gpio_get_level(n) == (int)(i - 3))
-		return 0;
+	for (k = 0; i >= 3 && k < np; k++) {
+		if (gpio_get_level(w.p[k].pin) == (int)(i - 3)) {
+			sh_setvar_int(c, "PIN", w.p[k].pin);
+			return 0;
+		}
+	}
 	/* the interrupt service, once, unless the application installed it,
 	 * which the driver would complain about
 	 */
@@ -501,30 +535,38 @@ static int g_wait(struct sh_ctx *c, int argc, char **argv)
 		esp_log_level_set("gpio", ESP_LOG_ERROR);
 		isr_ready = e == ESP_OK || e == ESP_ERR_INVALID_STATE;
 	}
-	sem = xSemaphoreCreateBinary();
-	if (!sem)
+	w.sem = xSemaphoreCreateBinary();
+	if (!w.sem)
 		return 1;
-	if (!isr_ready || gpio_set_intr_type(n, types[i]) != ESP_OK ||
-	    gpio_isr_handler_add(n, gpio_isr, sem) != ESP_OK) {
-		sh_eprintf(c, "gpio: cannot wait on pin %d\n", n);
-		vSemaphoreDelete(sem);
-		return 1;
-	}
+	for (k = 0; k < np; k++) {
+		n = w.p[k].pin;
+		if (!isr_ready || gpio_set_intr_type(n, types[i]) != ESP_OK ||
+		    gpio_isr_handler_add(n, gpio_isr, &w.p[k]) != ESP_OK) {
+			sh_eprintf(c, "gpio: cannot wait on pin %d\n", n);
+			goto out;
+		}
 #if !CONFIG_IDF_TARGET_ESP8266
-	gpio_intr_enable(n);
+		gpio_intr_enable(n);
 #endif
+	}
 	start = port_ms();
 	while (!sh_break(c)) {
-		if (xSemaphoreTake(sem, pdMS_TO_TICKS(50)) == pdTRUE) {
+		if (xSemaphoreTake(w.sem, pdMS_TO_TICKS(50)) == pdTRUE) {
 			r = 0;
 			break;
 		}
 		if (ms >= 0 && port_ms() - start >= (unsigned long)ms)
 			break;
 	}
-	gpio_isr_handler_remove(n);
-	gpio_set_intr_type(n, GPIO_INTR_DISABLE);
-	vSemaphoreDelete(sem);
+out:
+	/* k pins have a handler */
+	while (k-- > 0) {
+		gpio_isr_handler_remove(w.p[k].pin);
+		gpio_set_intr_type(w.p[k].pin, GPIO_INTR_DISABLE);
+	}
+	vSemaphoreDelete(w.sem);
+	if (!r)
+		sh_setvar_int(c, "PIN", w.pin);
 	return r;
 }
 
@@ -532,7 +574,7 @@ static const struct sh_cmd gpio_sub[] = {
 	{ "read",  g_read,  "read n - prints the level of pin n" },
 	{ "write", g_write, "write n v - drives pin n to v (0 or 1)" },
 	{ "mode",  g_mode,  "mode n in|out|od|up|down|float - direction or pull" },
-	{ "wait",  g_wait,  "wait n rise|fall|any|0|1 [ms] - until it happens (status 0) or ms pass (1)" },
+	{ "wait",  g_wait,  "wait n[,n...] rise|fall|any|0|1 [ms] - until it happens (status 0, pin in $PIN) or ms pass (1)" },
 };
 
 static int c_gpio(struct sh_ctx *c, int argc, char **argv)

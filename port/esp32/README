@@ -136,8 +136,9 @@ Commands of this port
     gpio read n                 level of pin n
     gpio write n v              drives pin n (set "gpio mode n out" first)
     gpio mode n in|out|od|up|down|float
-    gpio wait n rise|fall|any|0|1 [ms]   until it happens (status 0) or
-                                ms pass (status 1)
+    gpio wait n[,n...] rise|fall|any|0|1 [ms]   until it happens on a
+                                pin (status 0, the pin in $PIN) or ms
+                                pass (status 1)
     i2c pins sda scl [hz]       I2C bus (GPIO21 and 22 by default on the
                                 ESP32), at 100 kHz by default
     i2c scan                    addresses that answer
@@ -179,6 +180,7 @@ GPIO32, 33, 27, 39, 13 and 0 (0 when pressed), the cross is analog on
 GPIO34 (X) and 35 (Y), and the blue LED is GPIO2:
 
     gpio mode 32 up; gpio wait 32 0; echo A pressed
+    gpio mode 33 up; gpio wait 32,33 0; echo "pin $PIN pressed"   # A or B
     adc read 34                     # about 0 at rest, higher left or right
     pwm 2 1000 10                   # the LED, dimmed
 

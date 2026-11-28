@@ -856,15 +856,17 @@ for name [in words...]; do list; done
         for pin in 2 4 5; do gpio mode $pin out; done
 
 gpio read n | write n value | mode n in|out|od|up|down|float   (board)
-gpio wait n rise|fall|any|0|1 [ms]   (board)
+gpio wait n[,n...] rise|fall|any|0|1 [ms]   (board)
     Reads or drives a pin. "mode" sets it as input, output, open drain
     output, or enables a pull-up, pull-down or no pull resistor. "wait"
-    waits until the pin rises, falls, changes, or is at 0 or 1, with
-    status 0, or until ms milliseconds pass (status 1); ^C stops it. It
-    sees pulses too short to be read in a loop.
+    waits until a pin rises, falls, changes, or is at 0 or 1, with status
+    0 and the pin in $PIN, or until ms milliseconds pass (status 1); ^C
+    stops it. It sees pulses too short to be read in a loop, and takes
+    up to 8 pins separated by commas.
         gpio mode 2 out; gpio write 2 1
         level=$(gpio read 0)
         gpio mode 0 up; gpio wait 0 fall && echo pressed
+        gpio wait 32,33 0 60000 && [ $PIN = 32 ] && echo snooze
 
 heap   (board)
     Shows the free memory, the lowest it has been since the start, and
