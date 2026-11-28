@@ -1,7 +1,7 @@
 # the esh firmware of ../esp32/main, on the esh component of ../esp32/components
 idf_component_register(
 	SRCS "../../esp32/main/main.c"
-	REQUIRES esh esp8266 nvs_flash spiffs tcpip_adapter)
+	REQUIRES esh esp8266 nvs_flash spiffs tcpip_adapter espux)
 
 # the version from git, in a header rewritten only when it changes
 set(vh ${CMAKE_CURRENT_BINARY_DIR}/esh_version.h)

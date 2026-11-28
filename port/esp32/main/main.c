@@ -34,6 +34,7 @@
 #include "esp_eth.h"
 #endif
 #endif
+#include "espux_hw.h"
 #include "esh.h"
 #include "board.h"
 #include "esh_version.h"
@@ -423,6 +424,33 @@ int spi_bus(void)
 }
 #endif
 
+#define BIT_IF(n) ((n) >= 0 && (n) < 64 ? 1ULL << (n) : 0)
+
+/* the pins of the board's devices, refused by the shell's hardware
+ * commands (espux) so that they cannot break the application's display
+ * or SD card; the backlight stays free, for "pwm" to dim it
+ */
+static void pins_reserve(void)
+{
+	uint64_t r = 0;
+
+#if CONFIG_ESH_SD_SPI || CONFIG_ESH_LCD_ILI9341
+	r |= BIT_IF(CONFIG_ESH_SD_MOSI) | BIT_IF(CONFIG_ESH_SD_MISO) | BIT_IF(CONFIG_ESH_SD_SCK);
+#endif
+#if CONFIG_ESH_SD_SPI
+	r |= BIT_IF(CONFIG_ESH_SD_CS) | BIT_IF(CONFIG_ESH_SD_OTHER_CS);
+#elif CONFIG_ESH_SD_SDMMC && CONFIG_IDF_TARGET_ESP32
+	/* the SD/MMC host's fixed pins: CLK, CMD, D0, then D1-D3 */
+	r |= BIT_IF(14) | BIT_IF(15) | BIT_IF(2);
+	if (CONFIG_ESH_SD_WIDTH == 4)
+		r |= BIT_IF(4) | BIT_IF(12) | BIT_IF(13);
+#endif
+#if CONFIG_ESH_LCD_ILI9341
+	r |= BIT_IF(CONFIG_ESH_LCD_CS) | BIT_IF(CONFIG_ESH_LCD_DC);
+#endif
+	ux_pin_reserve(r);
+}
+
 void app_main(void)
 {
 	const char *err;
@@ -462,5 +490,6 @@ void app_main(void)
 	struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
 	cfg.version = ESH_VERSION;
+	pins_reserve();
 	esh_start(&cfg);
 }

@@ -7,9 +7,9 @@
  *   pwm pin freq duty[%|us] | pwm pin off
  *
  * Bytes read are printed in hex on one line ("0x12 0x34"), which "set --
- * $(...)" splits and arithmetic reads back. Like the other commands, they
- * take the hardware over from the application, which should not use the
- * same peripherals meanwhile.
+ * $(...)" splits and arithmetic reads back. I2C, ADC and PWM go through
+ * espux's hardware layer (espux_hw.h), shared with ebasic, which refuses
+ * the pins the board uses and lets several shells use them at once.
  */
 #include "sdkconfig.h"
 
@@ -22,17 +22,14 @@
 #include "driver/spi_master.h"
 #include "driver/ledc.h"
 #include "driver/gpio.h"
-#include "esp_adc/adc_oneshot.h"
-#include "esp_adc/adc_cali.h"
-#include "esp_adc/adc_cali_scheme.h"
 #include "soc/soc_caps.h"
-#include "esp_log.h"
+#include "espux_hw.h"
 #include "esh.h"
 #include "esh_priv.h"
 
 #define MAX_BYTES 64
 
-/* the shells may use these commands at once */
+/* the shells may use the SPI commands at once (espux locks the others) */
 static SemaphoreHandle_t hw_lock;
 
 static void hw_take(void)
@@ -82,8 +79,8 @@ static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 
 	if (sh_arg_int(c, s, &v))
 		return -1;
-	if (v < 0 || v >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(v)) {
-		sh_eprintf(c, "invalid pin %s\n", s);
+	if (!ux_pin_ok(v)) {
+		sh_eprintf(c, "invalid or reserved pin %s\n", s);
 		return -1;
 	}
 	*pin = v;
@@ -92,44 +89,23 @@ static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 
 /* ---- I2C ---- */
 
-static i2c_master_bus_handle_t i2c_bus;
-static int i2c_hz = 100000;
-
-static int i2c_setup(struct sh_ctx *c, int sda, int scl)
-{
-	i2c_master_bus_config_t bc = {
-		.i2c_port = -1,
-		.sda_io_num = sda,
-		.scl_io_num = scl,
-		.clk_source = I2C_CLK_SRC_DEFAULT,
-		.glitch_ignore_cnt = 7,
-		.flags.enable_internal_pullup = true,
-	};
-
-	/* a device which does not answer is reported once, by the commands */
-	esp_log_level_set("i2c.master", ESP_LOG_NONE);
-	if (i2c_bus) {
-		i2c_del_master_bus(i2c_bus);
-		i2c_bus = NULL;
-	}
-	if (i2c_new_master_bus(&bc, &i2c_bus) != ESP_OK) {
-		i2c_bus = NULL;
-		sh_eprintf(c, "i2c: cannot use pins %d and %d\n", sda, scl);
-		return -1;
-	}
-	return 0;
-}
-
 /* the bus, set up with the default pins the first time */
 static int i2c_ready(struct sh_ctx *c)
 {
-	if (i2c_bus)
+	int sda, scl;
+	long hz;
+
+	if (ux_i2c_info(&sda, &scl, &hz))
 		return 0;
 	if (CONFIG_ESH_I2C_SDA < 0 || CONFIG_ESH_I2C_SCL < 0) {
 		sh_eprintf(c, "i2c: no pins, see \"i2c pins sda scl\"\n");
 		return -1;
 	}
-	return i2c_setup(c, CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL);
+	if (ux_i2c_open(CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL, 100000) != UX_OK) {
+		sh_eprintf(c, "i2c: cannot use pins %d and %d\n", CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL);
+		return -1;
+	}
+	return 0;
 }
 
 static int i2c_addr(struct sh_ctx *c, const char *s, int *addr)
@@ -148,7 +124,7 @@ static int i2c_addr(struct sh_ctx *c, const char *s, int *addr)
 
 static int i2c_c_pins(struct sh_ctx *c, int argc, char **argv)
 {
-	int sda, scl, r;
+	int sda, scl;
 	sh_int hz = 100000;
 
 	if (argc < 3 || argc > 4)
@@ -160,11 +136,11 @@ static int i2c_c_pins(struct sh_ctx *c, int argc, char **argv)
 		sh_eprintf(c, "i2c: speed 1000 to 1000000 Hz\n");
 		return 1;
 	}
-	hw_take();
-	i2c_hz = hz;
-	r = i2c_setup(c, sda, scl);
-	hw_give();
-	return r ? 1 : 0;
+	if (ux_i2c_open(sda, scl, hz) != UX_OK) {
+		sh_eprintf(c, "i2c: cannot use pins %d and %d\n", sda, scl);
+		return 1;
+	}
+	return 0;
 }
 
 static int i2c_c_scan(struct sh_ctx *c, int argc, char **argv)
@@ -173,18 +149,14 @@ static int i2c_c_scan(struct sh_ctx *c, int argc, char **argv)
 
 	if (argc != 1)
 		return sh_usage(c, "i2c");
-	hw_take();
-	if (i2c_ready(c)) {
-		hw_give();
+	if (i2c_ready(c))
 		return 1;
-	}
 	for (a = 0x08; a < 0x78 && !sh_break(c); a++) {
-		if (i2c_master_probe(i2c_bus, a, 50) == ESP_OK) {
+		if (ux_i2c_probe(a) == UX_OK) {
 			sh_printf(c, "%s0x%02x", found ? " " : "", a);
 			found++;
 		}
 	}
-	hw_give();
 	if (found)
 		sh_puts(c, "\n");
 	return !found;
@@ -193,26 +165,9 @@ static int i2c_c_scan(struct sh_ctx *c, int argc, char **argv)
 /* a transfer with the device at addr: writes wn bytes, then reads rn */
 static int i2c_xfer(struct sh_ctx *c, int addr, const uint8_t *w, int wn, uint8_t *r, int rn)
 {
-	i2c_device_config_t dc = {
-		.dev_addr_length = I2C_ADDR_BIT_LEN_7,
-		.device_address = addr,
-		.scl_speed_hz = i2c_hz,
-	};
-	i2c_master_dev_handle_t dev;
-	esp_err_t e;
-
 	if (i2c_ready(c))
 		return -1;
-	if (i2c_master_bus_add_device(i2c_bus, &dc, &dev) != ESP_OK)
-		return -1;
-	if (wn && rn)
-		e = i2c_master_transmit_receive(dev, w, wn, r, rn, 200);
-	else if (rn)
-		e = i2c_master_receive(dev, r, rn, 200);
-	else
-		e = i2c_master_transmit(dev, w, wn, 200);
-	i2c_master_bus_rm_device(dev);
-	if (e != ESP_OK) {
+	if (ux_i2c_xfer(addr, w, wn, r, rn) != UX_OK) {
 		sh_eprintf(c, "i2c: no answer from 0x%02x\n", addr);
 		return -1;
 	}
@@ -236,9 +191,7 @@ static int i2c_c_read(struct sh_ctx *c, int argc, char **argv)
 	wn = get_bytes(c, "i2c", argc, argv, 3, w);
 	if (wn < 0)
 		return 1;
-	hw_take();
 	e = i2c_xfer(c, addr, w, wn, r, n);
-	hw_give();
 	if (e)
 		return 1;
 	put_bytes(c, r, n);
@@ -257,9 +210,7 @@ static int i2c_c_write(struct sh_ctx *c, int argc, char **argv)
 	wn = get_bytes(c, "i2c", argc, argv, 2, w);
 	if (wn < 0)
 		return 1;
-	hw_take();
 	e = i2c_xfer(c, addr, w, wn, NULL, 0);
-	hw_give();
 	return e ? 1 : 0;
 }
 
@@ -321,7 +272,7 @@ static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, "spi");
 	if (sh_arg_int(c, argv[1], &v))
 		return 1;
-	if (v >= 0 && (v >= GPIO_NUM_MAX || !GPIO_IS_VALID_OUTPUT_GPIO(v))) {
+	if (v >= 0 && (v > 63 || !ux_pin_out_ok(v))) {
 		sh_eprintf(c, "spi: invalid chip select %s (-1: none)\n", argv[1]);
 		return 1;
 	}
@@ -373,95 +324,50 @@ static int c_spi(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- ADC (one-shot reads, 0 to about 3.1 V) ---- */
 
-static adc_oneshot_unit_handle_t adc_unit[SOC_ADC_PERIPH_NUM];
-static adc_cali_handle_t adc_cali[SOC_ADC_PERIPH_NUM];
-static int adc_cali_tried[SOC_ADC_PERIPH_NUM];
-
-/* raw value of pin, -1 on error; *unit for the calibration */
-static int adc_raw(struct sh_ctx *c, int pin, int *unitp)
+/* the reading of pin, raw or in millivolts; -1 on error, reported */
+static int adc_get(struct sh_ctx *c, const char *arg, int mv)
 {
-	adc_oneshot_chan_cfg_t cc = {
-		.atten = ADC_ATTEN_DB_12,
-		.bitwidth = ADC_BITWIDTH_DEFAULT,
-	};
-	adc_unit_t unit;
-	adc_channel_t ch;
-	esp_err_t e;
-	int raw;
+	ux_err_t e;
+	int pin, v;
 
-	if (adc_oneshot_io_to_channel(pin, &unit, &ch) != ESP_OK) {
+	if (pin_arg(c, arg, &pin))
+		return -1;
+	e = mv ? ux_adc(pin, &v) : ux_adc_raw(pin, &v);
+	if (e == UX_EINVAL) {
 		sh_eprintf(c, "adc: pin %d has no ADC\n", pin);
 		return -1;
 	}
-	if (!adc_unit[unit]) {
-		adc_oneshot_unit_init_cfg_t uc = { .unit_id = unit };
-
-		if (adc_oneshot_new_unit(&uc, &adc_unit[unit]) != ESP_OK) {
-			adc_unit[unit] = NULL;
-			sh_eprintf(c, "adc: ADC%d not available\n", unit + 1);
-			return -1;
-		}
-	}
-	adc_oneshot_config_channel(adc_unit[unit], ch, &cc);
-	e = adc_oneshot_read(adc_unit[unit], ch, &raw);
-	if (e != ESP_OK) {
+	if (e != UX_OK) {
 		/* on the ESP32, Wi-Fi uses ADC2 */
-		sh_eprintf(c, "adc: cannot read pin %d%s\n", pin, e == ESP_ERR_TIMEOUT ? " (ADC2 is busy with Wi-Fi)" : "");
+		sh_eprintf(c, "adc: cannot read pin %d (on the ESP32, ADC2 is busy with Wi-Fi)\n", pin);
 		return -1;
 	}
-	*unitp = unit;
-	return raw;
+	return v;
 }
 
 static int adc_c_read(struct sh_ctx *c, int argc, char **argv)
 {
-	int pin, unit, raw;
+	int v;
 
 	if (argc != 2)
 		return sh_usage(c, "adc");
-	if (pin_arg(c, argv[1], &pin))
+	v = adc_get(c, argv[1], 0);
+	if (v < 0)
 		return 1;
-	hw_take();
-	raw = adc_raw(c, pin, &unit);
-	hw_give();
-	if (raw < 0)
-		return 1;
-	sh_printf(c, "%d\n", raw);
+	sh_printf(c, "%d\n", v);
 	return 0;
 }
 
 static int adc_c_mv(struct sh_ctx *c, int argc, char **argv)
 {
-	int pin, unit, raw, mv = -1;
+	int v;
 
 	if (argc != 2)
 		return sh_usage(c, "adc");
-	if (pin_arg(c, argv[1], &pin))
+	v = adc_get(c, argv[1], 1);
+	if (v < 0)
 		return 1;
-	hw_take();
-	raw = adc_raw(c, pin, &unit);
-	if (raw >= 0 && !adc_cali_tried[unit]) {
-		adc_cali_tried[unit] = 1;
-#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
-		adc_cali_curve_fitting_config_t cf = {
-			.unit_id = unit, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT,
-		};
-		if (adc_cali_create_scheme_curve_fitting(&cf, &adc_cali[unit]) != ESP_OK)
-			adc_cali[unit] = NULL;
-#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
-		adc_cali_line_fitting_config_t lf = {
-			.unit_id = unit, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT,
-		};
-		if (adc_cali_create_scheme_line_fitting(&lf, &adc_cali[unit]) != ESP_OK)
-			adc_cali[unit] = NULL;
-#endif
-	}
-	if (raw >= 0 && (!adc_cali[unit] || adc_cali_raw_to_voltage(adc_cali[unit], raw, &mv) != ESP_OK))
-		mv = raw * 3100 / ((1 << SOC_ADC_RTC_MAX_BITWIDTH) - 1);	/* uncalibrated */
-	hw_give();
-	if (raw < 0)
-		return 1;
-	sh_printf(c, "%d\n", mv);
+	sh_printf(c, "%d\n", v);
 	return 0;
 }
 
@@ -477,88 +383,24 @@ static int c_adc(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- PWM (LEDC, low speed mode) ---- */
 
-#define PWM_CH  SOC_LEDC_CHANNEL_NUM
-#define PWM_TIM 4                       /* LEDC timers on all chips */
-
-static struct {
-	int pin;                        /* -1: free */
-	int timer;
-} pwm_ch[PWM_CH];
-static struct {
-	unsigned long freq;
-	int res, users;
-} pwm_tim[PWM_TIM];
-static int pwm_init;
-
-/* a timer running at freq, set up if needed; -1 if all are used */
-static int pwm_timer(unsigned long freq)
-{
-	ledc_timer_config_t tc = {
-		.speed_mode = LEDC_LOW_SPEED_MODE,
-		.clk_cfg = LEDC_AUTO_CLK,
-	};
-	int i, res;
-
-	for (i = 0; i < PWM_TIM; i++)
-		if (pwm_tim[i].users && pwm_tim[i].freq == freq)
-			return i;
-	for (i = 0; i < PWM_TIM && pwm_tim[i].users; i++)
-		;
-	if (i == PWM_TIM)
-		return -1;
-	/* the finest duty resolution the 80 MHz clock allows */
-	for (res = 1; res < 13 && (freq << (res + 1)) <= 80000000UL; res++)
-		;
-	tc.timer_num = i;
-	tc.freq_hz = freq;
-	tc.duty_resolution = res;
-	if (ledc_timer_config(&tc) != ESP_OK)
-		return -1;
-	pwm_tim[i].freq = freq;
-	pwm_tim[i].res = res;
-	return i;
-}
-
 static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 {
-	ledc_channel_config_t cc = {
-		.speed_mode = LEDC_LOW_SPEED_MODE,
-		.intr_type = LEDC_INTR_DISABLE,
-	};
 	sh_int freq, d;
-	unsigned long duty, full;
 	char *unit, *s;
-	int pin, ch, free_ch = -1, t, i, r = 1;
+	float duty;
+	ux_err_t e;
+	int pin;
 
 	if (argc != 3 && argc != 4)
 		return sh_usage(c, argv[0]);
 	if (pin_arg(c, argv[1], &pin))
 		return 1;
-	if (argc == 3 && strcmp(argv[2], "off"))
-		return sh_usage(c, argv[0]);
-	hw_take();
-	if (!pwm_init) {
-		for (i = 0; i < PWM_CH; i++)
-			pwm_ch[i].pin = -1;
-		pwm_init = 1;
-	}
-	for (ch = 0; ch < PWM_CH && pwm_ch[ch].pin != pin; ch++)
-		if (pwm_ch[ch].pin < 0 && free_ch < 0)
-			free_ch = ch;
-	if (ch < PWM_CH) {
-		/* the pin's channel and timer are given back, then taken again */
-		ledc_stop(LEDC_LOW_SPEED_MODE, ch, 0);
-		pwm_tim[pwm_ch[ch].timer].users--;
-		pwm_ch[ch].pin = -1;
-		free_ch = ch;
-	}
 	if (argc == 3) {
-		/* the pin is given back as a GPIO input, not left on the LEDC
-		 * which would keep driving it low
-		 */
-		gpio_reset_pin(pin);
-		r = 0;
-		goto out;
+		if (strcmp(argv[2], "off"))
+			return sh_usage(c, argv[0]);
+		/* back to a GPIO input, not left on the LEDC driving it low */
+		ux_pwm(pin, 0, 0);
+		return 0;
 	}
 	/* duty: "50" or "50%" of the period, or "1500us" */
 	s = argv[3];
@@ -566,45 +408,29 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 	if (unit == s || *s == '-' || *s == '+' ||
 	    (*unit && strcmp(unit, "%") && strcmp(unit, "us"))) {
 		sh_eprintf(c, "pwm: duty in %% (0 to 100) or in us, e.g. 1500us\n");
-		goto out;
+		return 1;
 	}
-	i = !strcmp(unit, "us");
 	if (sh_arg_int(c, argv[2], &freq))
-		goto out;
+		return 1;
 	if (freq < 1 || freq > 40000000) {
 		sh_eprintf(c, "pwm: frequency 1 to 40000000 Hz\n");
-		goto out;
+		return 1;
 	}
-	if (free_ch < 0) {
-		sh_eprintf(c, "pwm: all %d channels are used\n", PWM_CH);
-		goto out;
-	}
-	t = pwm_timer(freq);
-	if (t < 0) {
-		sh_eprintf(c, "pwm: %d frequencies at most at once\n", PWM_TIM);
-		goto out;
-	}
-	full = 1UL << pwm_tim[t].res;
-	duty = i ? (unsigned long)((uint64_t)d * freq * full / 1000000) : (unsigned long)d * full / 100;
-	if ((!i && d > 100) || duty > full) {
+	duty = !strcmp(unit, "us") ? (float)d * freq / 10000 : d;
+	if (duty > 100) {
 		sh_eprintf(c, "pwm: duty above the period\n");
-		goto out;
+		return 1;
 	}
-	cc.gpio_num = pin;
-	cc.channel = free_ch;
-	cc.timer_sel = t;
-	cc.duty = duty;
-	if (ledc_channel_config(&cc) != ESP_OK) {
+	e = ux_pwm(pin, freq, duty);
+	if (e == UX_EBUSY) {
+		sh_eprintf(c, "pwm: no channel or timer left (one per frequency)\n");
+		return 1;
+	}
+	if (e != UX_OK) {
 		sh_eprintf(c, "pwm: cannot use pin %d\n", pin);
-		goto out;
+		return 1;
 	}
-	pwm_tim[t].users++;
-	pwm_ch[free_ch].pin = pin;
-	pwm_ch[free_ch].timer = t;
-	r = 0;
-out:
-	hw_give();
-	return r;
+	return 0;
 }
 
 SH_CMD_TABLE(hw_cmds,

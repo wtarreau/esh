@@ -11,6 +11,13 @@ This port needs ESP-IDF 5.x (tested with 5.4). From this directory:
     idf.py menuconfig               # optional, see "esh" below
     idf.py build flash monitor
 
+It also needs espux, the hardware and system layer shared with ebasic,
+in a repository next to esp32shell's (../espux from its top directory),
+or elsewhere given with "idf.py -DESPUX_PATH=dir build". The hardware
+commands (gpio, pulse, count, dht, adc, pwm, i2c) go through it, and
+refuse the pins the board uses: flash, PSRAM, console, SD card and
+display (not its backlight, which "pwm" may dim).
+
 The first build fetches the LittleFS component (joltwallet/littlefs)
 from the component registry. Any VT100 terminal works as well as "idf.py
 monitor", e.g. "picocom -b 115200 /dev/ttyUSB0". See ../../HOWTO-ESP.txt

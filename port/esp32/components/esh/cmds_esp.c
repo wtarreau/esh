@@ -36,9 +36,6 @@
 #if !CONFIG_IDF_TARGET_ESP8266
 #include "soc/soc_caps.h"
 #endif
-#if SOC_PCNT_SUPPORTED
-#include "driver/pulse_cnt.h"
-#endif
 #if CONFIG_IDF_TARGET_ESP8266
 #include "rom/ets_sys.h"
 #else
@@ -61,6 +58,10 @@
 #include "esp_memory_utils.h"
 #include "soc/soc.h"
 #endif
+#if !CONFIG_IDF_TARGET_ESP8266
+#include "soc/uart_pins.h"
+#endif
+#include "espux_hw.h"
 #include "esh.h"
 #include "esh_priv.h"
 #include "sh_port.h"
@@ -380,14 +381,9 @@ static int gpio_num(struct sh_ctx *c, const char *s)
 
 	if (sh_arg_int(c, s, &n))
 		return -1;
-#if CONFIG_IDF_TARGET_ESP8266
-	/* GPIO6-11 are the flash */
-	if (n < 0 || n >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(n) || (n >= 6 && n <= 11)) {
-#else
-	/* GPIO_IS_VALID_GPIO() shifts by n, undefined past 63 */
-	if (n < 0 || n >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(n)) {
-#endif
-		sh_eprintf(c, "gpio: invalid pin %s\n", s);
+	/* espux refuses the flash, PSRAM and the board's devices */
+	if (n < 0 || n > 63 || !ux_pin_ok(n)) {
+		sh_eprintf(c, "gpio: invalid or reserved pin %s\n", s);
 		return -1;
 	}
 	return n;
@@ -402,7 +398,7 @@ static int g_read(struct sh_ctx *c, int argc, char **argv)
 	n = gpio_num(c, argv[1]);
 	if (n < 0)
 		return 1;
-	sh_printf(c, "%d\n", gpio_get_level(n));
+	sh_printf(c, "%d\n", ux_pin_read(n));
 	return 0;
 }
 
@@ -416,13 +412,17 @@ static int g_write(struct sh_ctx *c, int argc, char **argv)
 	n = gpio_num(c, argv[1]);
 	if (n < 0 || sh_arg_int(c, argv[2], &v))
 		return 1;
-	gpio_set_level(n, v != 0);
+	if (ux_pin_write(n, v != 0) != UX_OK) {
+		sh_eprintf(c, "gpio: pin %d is input only\n", n);
+		return 1;
+	}
 	return 0;
 }
 
 static int g_mode(struct sh_ctx *c, int argc, char **argv)
 {
 	static const char *const names[] = { "in", "out", "od", "up", "down", "float" };
+	static const enum ux_mode modes[] = { UX_IN, UX_OUT, UX_OD, UX_UP, UX_DOWN, UX_FLOAT };
 	unsigned i;
 	int n;
 
@@ -433,36 +433,12 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	for (i = 0; i < sizeof(names) / sizeof(names[0]) && strcmp(argv[2], names[i]); i++)
 		;
-	switch (i) {
-	case 0:
-		gpio_set_direction(n, GPIO_MODE_INPUT);
-		break;
-	case 1:
-#if CONFIG_IDF_TARGET_ESP8266
-		gpio_set_direction(n, GPIO_MODE_OUTPUT);
-#else
-		/* the level stays readable */
-		gpio_set_direction(n, GPIO_MODE_INPUT_OUTPUT);
-#endif
-		break;
-	case 2:
-#if CONFIG_IDF_TARGET_ESP8266
-		gpio_set_direction(n, GPIO_MODE_OUTPUT_OD);
-#else
-		gpio_set_direction(n, GPIO_MODE_INPUT_OUTPUT_OD);
-#endif
-		break;
-	case 3:
-		gpio_set_pull_mode(n, GPIO_PULLUP_ONLY);
-		break;
-	case 4:
-		gpio_set_pull_mode(n, GPIO_PULLDOWN_ONLY);
-		break;
-	case 5:
-		gpio_set_pull_mode(n, GPIO_FLOATING);
-		break;
-	default:
+	if (i == sizeof(names) / sizeof(names[0]))
 		return sh_usage(c, "gpio");
+	/* OUT and OD keep the level readable */
+	if (ux_pin_mode(n, modes[i]) != UX_OK) {
+		sh_eprintf(c, "gpio: pin %d is input only\n", n);
+		return 1;
 	}
 	return 0;
 }
@@ -593,32 +569,10 @@ out:
 
 /* ---- pulse lengths and counts ---- */
 
-struct gpulse {
-	SemaphoreHandle_t sem;
-	int pin, level;
-	volatile int phase;     /* 0: in a pulse already, 1: before, 2: in it, 3: done */
-	volatile int64_t t0, t1;
-};
-
-static void IRAM_ATTR pulse_isr(void *arg)
+/* the break of the waiting espux calls: ^C in the shell */
+static int brk(void *arg)
 {
-	struct gpulse *p = arg;
-	int64_t now = esp_timer_get_time();
-	BaseType_t woken = pdFALSE;
-
-	if (gpio_get_level(p->pin) == p->level) {
-		if (p->phase == 1) {
-			p->t0 = now;
-			p->phase = 2;
-		}
-	} else if (p->phase == 2) {
-		p->t1 = now;
-		p->phase = 3;
-		xSemaphoreGiveFromISR(p->sem, &woken);
-	} else if (p->phase == 0)
-		p->phase = 1;
-	if (woken)
-		portYIELD_FROM_ISR();
+	return sh_break(arg);
 }
 
 /* pulse pin 0|1 [timeout_ms]: the length in us of the next pulse at that
@@ -627,54 +581,27 @@ static void IRAM_ATTR pulse_isr(void *arg)
  */
 static int c_pulse(struct sh_ctx *c, int argc, char **argv)
 {
-	struct gpulse p = { 0 };
-	unsigned long start;
 	sh_int lvl, ms = 1000;
-	int r = 1;
+	long us;
+	int pin;
 
 	if (argc < 3 || argc > 4)
 		return sh_usage(c, argv[0]);
-	p.pin = gpio_num(c, argv[1]);
-	if (p.pin < 0 || sh_arg_int(c, argv[2], &lvl) || (argc == 4 && sh_arg_int(c, argv[3], &ms)))
+	pin = gpio_num(c, argv[1]);
+	if (pin < 0 || sh_arg_int(c, argv[2], &lvl) || (argc == 4 && sh_arg_int(c, argv[3], &ms)))
 		return 1;
-	if (lvl != 0 && lvl != 1)
+	if ((lvl != 0 && lvl != 1) || ms < 1)
 		return sh_usage(c, argv[0]);
-	p.level = lvl;
-	p.sem = xSemaphoreCreateBinary();
-	if (!p.sem)
-		return 1;
-	p.phase = gpio_get_level(p.pin) == p.level ? 0 : 1;
-	if (isr_service() || gpio_set_intr_type(p.pin, GPIO_INTR_ANYEDGE) != ESP_OK ||
-	    gpio_isr_handler_add(p.pin, pulse_isr, &p) != ESP_OK) {
-		sh_eprintf(c, "pulse: cannot use pin %d\n", p.pin);
-		vSemaphoreDelete(p.sem);
+	if (ux_pulse(pin, lvl, ms, &us, brk, c) != UX_OK) {
+		sh_eprintf(c, "pulse: cannot use pin %d\n", pin);
 		return 1;
 	}
-#if !CONFIG_IDF_TARGET_ESP8266
-	gpio_intr_enable(p.pin);
-#endif
-	start = port_ms();
-	while (!sh_break(c) && port_ms() - start < (unsigned long)ms) {
-		if (xSemaphoreTake(p.sem, pdMS_TO_TICKS(50)) == pdTRUE) {
-			r = 0;
-			break;
-		}
-	}
-	gpio_isr_handler_remove(p.pin);
-	gpio_set_intr_type(p.pin, GPIO_INTR_DISABLE);
-	vSemaphoreDelete(p.sem);
-	if (r)
+	if (!us)
 		return sh_break(c) ? 130 : 1;
-	sh_printf(c, "%ld\n", (long)(p.t1 - p.t0));
+	sh_printf(c, "%ld\n", us);
 	return 0;
 }
 
-#if !SOC_PCNT_SUPPORTED
-static void IRAM_ATTR count_isr(void *arg)
-{
-	++*(volatile unsigned long *)arg;
-}
-#endif
 
 /* count pin ms [rise|fall|any]: the edges seen on the pin during ms
  * milliseconds (rising ones by default): the frequency is count * 1000 /
@@ -683,14 +610,14 @@ static void IRAM_ATTR count_isr(void *arg)
  */
 static int c_count(struct sh_ctx *c, int argc, char **argv)
 {
-	volatile unsigned long n = 0;
-	unsigned long start;
-	int pin, edge = 0, brk = 0;
+	static const char *const names[] = { "rise", "fall", "any" };
+	unsigned long n;
 	sh_int ms;
+	unsigned e = 0;
 
 	if (argc < 3 || argc > 4)
 		return sh_usage(c, argv[0]);
-	pin = gpio_num(c, argv[1]);
+	int pin = gpio_num(c, argv[1]);
 	if (pin < 0 || sh_arg_int(c, argv[2], &ms))
 		return 1;
 	if (ms < 1 || ms > 3600000) {
@@ -698,62 +625,16 @@ static int c_count(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	if (argc == 4) {
-		edge = !strcmp(argv[3], "rise") ? 0 : !strcmp(argv[3], "fall") ? 1 :
-		       !strcmp(argv[3], "any") ? 2 : -1;
-		if (edge < 0)
+		for (e = 0; e < 3 && strcmp(argv[3], names[e]); e++)
+			;
+		if (e == 3)
 			return sh_usage(c, argv[0]);
 	}
-#if SOC_PCNT_SUPPORTED
-	{
-		pcnt_unit_config_t uc = {
-			.low_limit = -1, .high_limit = 32767, .flags.accum_count = 1,
-		};
-		pcnt_chan_config_t cc = { .edge_gpio_num = pin, .level_gpio_num = -1 };
-		pcnt_unit_handle_t u = NULL;
-		pcnt_channel_handle_t ch = NULL;
-		int v;
-
-		if (pcnt_new_unit(&uc, &u) != ESP_OK ||
-		    pcnt_new_channel(u, &cc, &ch) != ESP_OK ||
-		    pcnt_channel_set_edge_action(ch,
-		        edge != 1 ? PCNT_CHANNEL_EDGE_ACTION_INCREASE : PCNT_CHANNEL_EDGE_ACTION_HOLD,
-		        edge != 0 ? PCNT_CHANNEL_EDGE_ACTION_INCREASE : PCNT_CHANNEL_EDGE_ACTION_HOLD) != ESP_OK ||
-		    pcnt_unit_add_watch_point(u, 32767) != ESP_OK ||
-		    pcnt_unit_enable(u) != ESP_OK || pcnt_unit_clear_count(u) != ESP_OK) {
-			sh_eprintf(c, "count: no pulse counter free\n");
-			if (ch)
-				pcnt_del_channel(ch);
-			if (u)
-				pcnt_del_unit(u);
-			return 1;
-		}
-		pcnt_unit_start(u);
-		for (start = port_ms(); port_ms() - start < (unsigned long)ms && !(brk = sh_break(c)); )
-			port_sleep_ms(ms - (port_ms() - start) < 50 ? ms - (port_ms() - start) : 50);
-		pcnt_unit_stop(u);
-		pcnt_unit_get_count(u, &v);
-		n = v;
-		pcnt_unit_disable(u);
-		pcnt_del_channel(ch);
-		pcnt_del_unit(u);
-	}
-#else
-	if (isr_service() ||
-	    gpio_set_intr_type(pin, edge == 0 ? GPIO_INTR_POSEDGE : edge == 1 ? GPIO_INTR_NEGEDGE :
-	                            GPIO_INTR_ANYEDGE) != ESP_OK ||
-	    gpio_isr_handler_add(pin, count_isr, (void *)&n) != ESP_OK) {
-		sh_eprintf(c, "count: cannot use pin %d\n", pin);
+	if (ux_count(pin, ms, (enum ux_edge)e, &n, brk, c) != UX_OK) {
+		sh_eprintf(c, "count: no pulse counter or interrupt for pin %d\n", pin);
 		return 1;
 	}
-#if !CONFIG_IDF_TARGET_ESP8266
-	gpio_intr_enable(pin);
-#endif
-	for (start = port_ms(); port_ms() - start < (unsigned long)ms && !(brk = sh_break(c)); )
-		port_sleep_ms(ms - (port_ms() - start) < 50 ? ms - (port_ms() - start) : 50);
-	gpio_isr_handler_remove(pin);
-	gpio_set_intr_type(pin, GPIO_INTR_DISABLE);
-#endif
-	if (brk)
+	if (sh_break(c))
 		return 130;
 	sh_printf(c, "%lu\n", n);
 	return 0;
@@ -773,40 +654,15 @@ static int c_gpio(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- DHT11 / DHT22 (AM2302) temperature and humidity sensors ---- */
 
-#if CONFIG_IDF_TARGET_ESP8266
-#define DHT_ENTER() portENTER_CRITICAL()
-#define DHT_EXIT()  portEXIT_CRITICAL()
-#define dht_delay_us(us) os_delay_us(us)
-#else
-static portMUX_TYPE dht_mux = portMUX_INITIALIZER_UNLOCKED;
-#define DHT_ENTER() portENTER_CRITICAL(&dht_mux)
-#define DHT_EXIT()  portEXIT_CRITICAL(&dht_mux)
-#define dht_delay_us(us) esp_rom_delay_us(us)
-#endif
-
-/* how long the pin stays at level, in us; -1 beyond max */
-static int dht_level(int pin, int level, int max)
-{
-	int64_t t0 = esp_timer_get_time();
-	int d;
-
-	while (gpio_get_level(pin) == level) {
-		d = esp_timer_get_time() - t0;
-		if (d > max)
-			return -1;
-	}
-	return esp_timer_get_time() - t0;
-}
-
 /* dht pin [11|22]: prints the temperature and the humidity in tenths
  * ("215 450": 21.5 C, 45.0 %), also in $TEMP and $HUMIDITY. The sensor
  * needs a pull-up (most modules have one) and 2 s between readings.
  */
 static int c_dht(struct sh_ctx *c, int argc, char **argv)
 {
-	unsigned char b[5] = { 0 };
 	sh_int type = 22;
-	int pin, i, h, t, hum, err = 0;
+	ux_err_t e;
+	int pin, t, hum;
 
 	if (argc < 2 || argc > 3)
 		return sh_usage(c, argv[0]);
@@ -815,52 +671,18 @@ static int c_dht(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	if (type != 11 && type != 22)
 		return sh_usage(c, argv[0]);
-	gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
-#if CONFIG_IDF_TARGET_ESP8266
-	/* its pins are always readable */
-	gpio_set_direction(pin, GPIO_MODE_OUTPUT_OD);
-#else
-	gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT_OD);
-#endif
-	/* the start signal: low for 20 ms (DHT11) or 1.1 ms (DHT22) */
-	gpio_set_level(pin, 0);
-	if (type == 11)
-		vTaskDelay(pdMS_TO_TICKS(20));
-	else
-		dht_delay_us(1100);
-	/* the answer takes about 4 ms, timed with interrupts off */
-	DHT_ENTER();
-	gpio_set_level(pin, 1);
-	/* the sensor pulls low after 20-40 us, for 80 us, then high for 80 */
-	if (dht_level(pin, 1, 100) < 0 || dht_level(pin, 0, 120) < 0 || dht_level(pin, 1, 120) < 0)
-		err = 1;
-	/* 40 bits: low for 50 us, then high for 26-28 us (0) or 70 us (1) */
-	for (i = 0; i < 40 && !err; i++) {
-		if (dht_level(pin, 0, 100) < 0 || (h = dht_level(pin, 1, 120)) < 0)
-			err = 2;
-		else if (h > 45)
-			b[i / 8] |= 0x80 >> (i % 8);
-	}
-	DHT_EXIT();
-	gpio_set_direction(pin, GPIO_MODE_INPUT);
-	if (err == 1) {
+	e = ux_dht(pin, type, &t, &hum);
+	if (e == UX_ETIMEOUT) {
 		sh_eprintf(c, "dht: no answer on pin %d\n", pin);
 		return 1;
 	}
-	if (err || ((b[0] + b[1] + b[2] + b[3]) & 0xff) != b[4]) {
-		sh_eprintf(c, "dht: transmission error, try again in 2 s\n");
+	if (e == UX_EINVAL) {
+		sh_eprintf(c, "dht: pin %d is input only\n", pin);
 		return 1;
 	}
-	if (type == 11) {
-		hum = b[0] * 10 + b[1] % 10;
-		t = (b[2] & 0x7f) * 10 + b[3] % 10;
-		if (b[3] & 0x80)
-			t = -t;
-	} else {
-		hum = b[0] << 8 | b[1];
-		t = (b[2] & 0x7f) << 8 | b[3];
-		if (b[2] & 0x80)
-			t = -t;
+	if (e != UX_OK) {
+		sh_eprintf(c, "dht: transmission error, try again in 2 s\n");
+		return 1;
 	}
 	sh_setvar_int(c, "TEMP", t);
 	sh_setvar_int(c, "HUMIDITY", hum);
@@ -1155,6 +977,15 @@ SH_CMD_TABLE(esp_cmds,
 
 void esp_cmds_register(void)
 {
+	ux_hw_init();
+#if CONFIG_ESH_CONSOLE_UART
+	/* the console's UART0 pins, out of the commands' reach */
+#if CONFIG_IDF_TARGET_ESP8266
+	ux_pin_reserve(1ULL << 1 | 1ULL << 3);
+#else
+	ux_pin_reserve(1ULL << U0TXD_GPIO_NUM | 1ULL << U0RXD_GPIO_NUM);
+#endif
+#endif
 	sh_register(&esp_cmds);
 	esh_fs_register();
 	esh_hw_register();
