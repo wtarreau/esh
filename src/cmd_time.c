@@ -229,16 +229,20 @@ static int tz_isdst(const struct tz *z, long long t)
 	return !(t >= end && t < start);        /* southern hemisphere */
 }
 
-/* $TZ of the context, UTC if unset or invalid */
-static void get_tz(struct sh_ctx *c, struct tz *z, int utc)
+/* the zone of TZ string s, UTC if NULL, empty or invalid */
+static void tz_from(const char *s, struct tz *z)
 {
-	const char *s = utc ? NULL : sh_getvar(c, "TZ");
-
 	if (!s || !*s || tz_parse(s, z)) {
 		memset(z, 0, sizeof(*z));
 		z->std = "UTC";
 		z->stdlen = 3;
 	}
+}
+
+/* $TZ of the context */
+static void get_tz(struct sh_ctx *c, struct tz *z, int utc)
+{
+	tz_from(utc ? NULL : sh_getvar(c, "TZ"), z);
 }
 
 static void local(const struct tz *z, long long t, struct tm_ *tm)
@@ -368,6 +372,28 @@ static int parse_time(const struct tz *z, const char *s, long long now, long lon
 		return -1;
 	*t = mklocal(z, y, mo, d, h, mi, sec);
 	return 0;
+}
+
+/* for the ports (e.g. a scheduler): the time given as "date -d" takes it
+ * in zone tz, "HH:MM" being on the day of ref; 0 if valid
+ */
+int sh_time_parse(const char *tz, const char *spec, long long ref, long long *t)
+{
+	struct tz z;
+
+	tz_from(tz, &z);
+	return parse_time(&z, spec, ref, t);
+}
+
+/* t as formatted by "date +fmt" in zone tz */
+void sh_time_format(const char *tz, long long t, const char *fmt, char *buf, int size)
+{
+	struct tm_ tm;
+	struct tz z;
+
+	tz_from(tz, &z);
+	local(&z, t, &tm);
+	fmt_time(buf, size, fmt, &tm, t);
 }
 
 /* date [-u] [-d time | -s time] [+format] */

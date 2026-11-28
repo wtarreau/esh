@@ -133,4 +133,10 @@ int  sh_parse_int(const char *s, sh_int *v);          /* 0x.., 0b.., 0.., decima
 int  sh_eval(struct sh_ctx *c, const char *expr, sh_int *v);
 int  sh_arg_int(struct sh_ctx *c, const char *s, sh_int *v);  /* expression, prints errors */
 
+#if SH_CLOCK
+/* times in a TZ zone, as "date" handles them (cmd_time.c) */
+int  sh_time_parse(const char *tz, const char *spec, long long ref, long long *t);
+void sh_time_format(const char *tz, long long t, const char *fmt, char *buf, int size);
+#endif
+
 #endif
