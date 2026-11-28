@@ -56,6 +56,22 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 }
 #endif
 
+/* asks the time server again as soon as there is an address, instead of
+ * at SNTP's next retry, up to 15 seconds later
+ */
+static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+#if CONFIG_IDF_TARGET_ESP8266
+	if (id == IP_EVENT_STA_GOT_IP && sntp_enabled()) {
+		sntp_stop();
+		sntp_init();
+	}
+#else
+	if (id == IP_EVENT_STA_GOT_IP || id == IP_EVENT_ETH_GOT_IP)
+		sntp_restart();
+#endif
+}
+
 /* NULL if the network is set up, otherwise what failed */
 static const char *net_init(void)
 {
@@ -75,6 +91,7 @@ static const char *net_init(void)
 	if (e == ESP_ERR_NOT_FOUND)
 		return "no \"nvs\" partition";
 	esp_event_loop_create_default();
+	esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, ip_event, NULL);
 #if CONFIG_ESH_QEMU_ETH
 	{
 		esp_netif_config_t ncfg = ESP_NETIF_DEFAULT_ETH();
