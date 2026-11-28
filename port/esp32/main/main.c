@@ -352,10 +352,37 @@ SH_CMD_TABLE(sd_cmds,
 );
 #endif
 
+#if CONFIG_IDF_TARGET_ESP32
+#include "soc/dport_reg.h"
+
+/* What a previous firmware left in the SPI controllers and their DMA
+ * survives a software restart, which older IDFs did not reset: the
+ * ODROID-GO launcher, after flashing, restarts with its HSPI still in use
+ * and connected to DMA channel 1. The driver only enables the clocks and
+ * connects its host to a channel without disconnecting the others, so
+ * that a host other than the launcher's would share its channel and no
+ * transfer would work until a power cycle (as ebasic on VSPI saw). All of
+ * it is reset before any use, as recent IDFs do when restarting.
+ */
+static void spi_reset(void)
+{
+	DPORT_SET_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG,
+	                        DPORT_SPI2_RST | DPORT_SPI3_RST | DPORT_SPI_DMA_RST);
+	DPORT_CLEAR_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG,
+	                          DPORT_SPI2_RST | DPORT_SPI3_RST | DPORT_SPI_DMA_RST);
+	DPORT_REG_WRITE(DPORT_SPI_DMA_CHAN_SEL_REG, 0);
+}
+#else
+static void spi_reset(void)
+{
+}
+#endif
+
 void app_main(void)
 {
 	const char *err;
 
+	spi_reset();
 	switch (fs_init()) {
 	case -1:
 		printf("esh: no \"storage\" partition, so no files: flash the whole firmware\n"
