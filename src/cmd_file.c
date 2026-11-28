@@ -349,35 +349,16 @@ static int c_rm(struct sh_ctx *c, int argc, char **argv)
 	return r;
 }
 
-static int c_mv(struct sh_ctx *c, int argc, char **argv)
-{
-	char a[SH_PATH_MAX], b[SH_PATH_MAX], buf[SH_PATH_MAX];
-	const char *to;
-
-	if (argc != 3)
-		return sh_usage(c, argv[0]);
-	to = dest_name(c, argv[1], argv[2], buf, sizeof(buf));
-	if (!to || !sh_path(c, argv[1], a, sizeof(a)) || !sh_path(c, to, b, sizeof(b)) ||
-	    port_fs_rename(a, b)) {
-		sh_eprintf(c, "%s: cannot rename\n", argv[1]);
-		return 1;
-	}
-	return 0;
-}
-
-static int c_cp(struct sh_ctx *c, int argc, char **argv)
+/* copies file from to file to (both as typed), 0 on success */
+static int copy_file(struct sh_ctx *c, const char *from, const char *to)
 {
 	struct sh_io *in, *out;
-	char buf[128], name[SH_PATH_MAX];
-	const char *to;
+	char buf[128];
 	int n = 0, ch, r = 0;
 
-	if (argc != 3)
-		return sh_usage(c, argv[0]);
-	to = dest_name(c, argv[1], argv[2], name, sizeof(name));
-	in = to ? sh_file_open(c, argv[1], "r") : NULL;
+	in = sh_file_open(c, from, "r");
 	if (!in) {
-		sh_eprintf(c, "%s: cannot open\n", argv[1]);
+		sh_eprintf(c, "%s: cannot open\n", from);
 		return 1;
 	}
 	out = sh_file_open(c, to, "w");
@@ -402,6 +383,53 @@ static int c_cp(struct sh_ctx *c, int argc, char **argv)
 	sh_io_unref(in);
 	sh_io_unref(out);
 	return r;
+}
+
+/* a file that cannot be renamed, e.g. to another file system (the SD
+ * card), is copied then removed
+ */
+static int c_mv(struct sh_ctx *c, int argc, char **argv)
+{
+	char a[SH_PATH_MAX], b[SH_PATH_MAX], buf[SH_PATH_MAX];
+	const char *to;
+
+	if (argc != 3)
+		return sh_usage(c, argv[0]);
+	to = dest_name(c, argv[1], argv[2], buf, sizeof(buf));
+	if (!to || !sh_path(c, argv[1], a, sizeof(a)) || !sh_path(c, to, b, sizeof(b))) {
+		sh_eprintf(c, "%s: cannot rename\n", argv[1]);
+		return 1;
+	}
+	if (!port_fs_rename(a, b))
+		return 0;
+	if (fs_type(c, argv[1], NULL) != 0 || fs_type(c, to, NULL) == 1) {
+		sh_eprintf(c, "%s: cannot rename\n", argv[1]);
+		return 1;
+	}
+	if (copy_file(c, argv[1], to)) {
+		port_fs_remove(b);
+		return 1;
+	}
+	if (port_fs_remove(a)) {
+		sh_eprintf(c, "%s: copied but cannot remove\n", argv[1]);
+		return 1;
+	}
+	return 0;
+}
+
+static int c_cp(struct sh_ctx *c, int argc, char **argv)
+{
+	char name[SH_PATH_MAX];
+	const char *to;
+
+	if (argc != 3)
+		return sh_usage(c, argv[0]);
+	to = dest_name(c, argv[1], argv[2], name, sizeof(name));
+	if (!to) {
+		sh_eprintf(c, "%s: cannot copy\n", argv[1]);
+		return 1;
+	}
+	return copy_file(c, argv[1], to);
 }
 
 /* counts the bytes readable from io, -1 if interrupted */
