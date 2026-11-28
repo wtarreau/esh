@@ -153,11 +153,19 @@ Files open on a card that is removed are lost. Long file names are
 supported. "df" shows the space of the file system of the current directory,
 or of the one given: "df /sd".
 
+On the ESP32 family (not the ESP8266), "/ram" is a RAM disk, espux's, for
+temporary files which need not wear the flash out (HTTP answers...): up
+to 16 files with names of up to 32 characters, no directories, in PSRAM
+when there is some, lost at restart. "df /ram" shows what they take out
+of the memory left.
+
+    http recv http://host/data.json /ram/data.json
+
 Commands of this port
 ---------------------
 
     gpio read n                 level of pin n
-    gpio write n v              drives pin n (set "gpio mode n out" first)
+    gpio write n v              drives pin n, made an output if needed
     gpio mode n in|out|od|up|down|float
     gpio wait n[,n...] rise|fall|any|0|1 [ms]   until it happens on a
                                 pin (status 0, the pin in $PIN) or ms

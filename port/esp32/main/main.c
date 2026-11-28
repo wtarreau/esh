@@ -35,6 +35,7 @@
 #endif
 #endif
 #include "espux_hw.h"
+#include "espux_ramfs.h"
 #include "esh.h"
 #include "board.h"
 #include "esh_version.h"
@@ -424,6 +425,22 @@ int spi_bus(void)
 }
 #endif
 
+#if UX_ESP_IDF
+/* "df" for the RAM disk: what its files hold, out of that plus the
+ * memory left for them
+ */
+static int ram_info(const char *path, long *total, long *used)
+{
+	long bytes, avail;
+	int files;
+
+	ux_ramfs_usage(&files, &bytes, &avail);
+	*used = bytes >> 10;
+	*total = (bytes + avail) >> 10;
+	return 0;
+}
+#endif
+
 #define BIT_IF(n) ((n) >= 0 && (n) < 64 ? 1ULL << (n) : 0)
 
 /* the pins of the board's devices, refused by the shell's hardware
@@ -483,6 +500,13 @@ void app_main(void)
 		if (sd_check())
 			printf("esh: no SD card (it is used when inserted)\n");
 	}
+#endif
+#if UX_ESP_IDF
+	/* espux's RAM disk, for temporary files which need not wear the
+	 * flash out (in PSRAM when there is some)
+	 */
+	if (ux_ramfs_mount("/ram") == UX_OK)
+		esh_mount("ram", "/ram", ESH_FLAT, ram_info, NULL);
 #endif
 	err = net_init();
 	if (err)

@@ -15,7 +15,8 @@ network is then reachable with telnet on localhost:2323.
 net.esh and http.esh are skipped since they need servers on the same
 machine, and
 deep.esh since it nests deeper than the stack of a shell task allows. The
-results that differ only because "long" has 32 bits are accepted. The
+results that differ only because "long" has 32 bits, or by the RAM disk
+in listings of the root, are accepted. The
 pseudo-test "telnet" checks the telnet password (printed at startup), a
 telnet session, its own current directory, and HTTP requests from the
 board to a server on the PC, by hand and with "http get".
@@ -126,6 +127,9 @@ def run_test(flash, efuse, name):
     finally:
         b.close()
     got = got[1:] if got.startswith("\n") else got  # the Enter key
+    # the RAM disk the ESP32 application mounts at /ram shows in listings
+    # of the root, which the Unix port does not have
+    got = got.replace("     dir  ram/\n", "")
     if got == want:
         return None
     import difflib
