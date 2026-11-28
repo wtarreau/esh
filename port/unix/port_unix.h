@@ -5,7 +5,7 @@
 #include "sh.h"
 
 struct ustream {
-	int in, out, tty, telnet, tstate;
+	int in, out, tty, telnet, tstate, binary;
 	struct termios saved;
 	int len, pos;
 	unsigned char buf[256];

@@ -476,10 +476,30 @@ static int us_getc(struct sh_stream *s, int timeout_ms)
 	}
 }
 
+static int us_write_raw(struct ustream *u, const char *p, int len);
+
 static int us_write(struct sh_stream *s, const void *buf, int len)
 {
 	struct ustream *u = s->priv;
 	const char *p = buf;
+	int n;
+
+	if (u->telnet && u->binary) {
+		/* 255 is telnet's IAC: sent twice */
+		const char *e = memchr(p, 255, len);
+
+		if (e) {
+			n = e - p + 1;
+			if (us_write_raw(u, p, n) < 0 || us_write_raw(u, e, 1) < 0)
+				return -1;
+			return us_write(s, e + 1, len - n) < 0 ? -1 : len;
+		}
+	}
+	return us_write_raw(u, p, len);
+}
+
+static int us_write_raw(struct ustream *u, const char *p, int len)
+{
 	int done = 0, n;
 
 	while (done < len) {
@@ -527,13 +547,44 @@ static const struct { long baud; speed_t code; } speeds[] = {
 #endif
 };
 
-/* "stty" on a terminal: get or set the line speed */
+/* every byte as is: OPOST off on a terminal, TRANSMIT-BINARY asked to a
+ * telnet client
+ */
+static int us_binary(struct ustream *u, int on)
+{
+	unsigned char nego[6] = { 255, 251, 0, 255, 253, 0 };
+	struct termios t;
+
+	if (u->telnet) {
+		if (!on) {
+			nego[1] = 252;
+			nego[4] = 254;
+		}
+		u->binary = 0;
+		us_write_raw(u, (char *)nego, sizeof(nego));
+		u->binary = on;
+		return 0;
+	}
+	if (!u->tty)
+		return 0;
+	if (tcgetattr(u->in, &t))
+		return -1;
+	if (on)
+		t.c_oflag &= ~OPOST;
+	else
+		t.c_oflag |= OPOST;
+	return tcsetattr(u->in, TCSADRAIN, &t);
+}
+
+/* "stty" on a terminal: get or set the line speed; binary mode */
 static int us_ctl(struct sh_stream *s, int op, long *val)
 {
 	struct ustream *u = s->priv;
 	struct termios t;
 	unsigned int i;
 
+	if (op == SH_CTL_BINARY)
+		return us_binary(u, *val != 0);
 	if (!u->tty || tcgetattr(u->in, &t))
 		return -1;
 	if (op == SH_CTL_GET_SPEED) {
@@ -572,7 +623,7 @@ void ustream_init_stdio(struct ustream *u, struct sh_stream *s)
 	s->getch = us_getc;
 	s->write = us_write;
 	s->mode = us_mode;
-	s->ctl = u->tty ? us_ctl : NULL;
+	s->ctl = us_ctl;
 	s->flags = u->tty ? SH_STREAM_TTY : 0;
 	s->priv = u;
 }
@@ -589,6 +640,7 @@ void ustream_init_telnet(struct ustream *u, struct sh_stream *s, int sock)
 	s->getch = us_getc;
 	s->write = us_write;
 	s->mode = NULL;
+	s->ctl = us_ctl;
 	s->flags = SH_STREAM_TTY | SH_STREAM_CRLF;
 	s->priv = u;
 	us_write(s, nego, sizeof(nego));

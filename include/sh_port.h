@@ -19,6 +19,8 @@
 enum {
 	SH_CTL_GET_SPEED = 1,    /* *val = current speed in bauds */
 	SH_CTL_SET_SPEED,        /* sets speed *val */
+	SH_CTL_BINARY,           /* *val = 1: every byte as is (file transfers),
+	                          * 0: back to text */
 };
 
 /* stream flags */

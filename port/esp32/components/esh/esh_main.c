@@ -85,6 +85,9 @@ static int con_ctl(struct sh_stream *s, int op, long *val)
 {
 	uint32_t baud;
 
+	/* the UART and the USB port never change the bytes */
+	if (op == SH_CTL_BINARY)
+		return 0;
 	if (op == SH_CTL_GET_SPEED) {
 		if (uart_get_baudrate(CON_UART, &baud) != ESP_OK)
 			return -1;
@@ -237,13 +240,14 @@ static void pw_init(void)
 struct tsession {
 	struct sh_stream s;
 	int sock, tstate, len, pos;
+	int binary;                     /* no CR handling, IAC doubled */
 	unsigned char buf[128];
 };
 
 static SemaphoreHandle_t sessions;	/* free session slots */
 
 /* bytes from the client, without the telnet commands; the LF or NUL that
- * clients send after CR is dropped
+ * clients send after CR is dropped, but in binary mode
  */
 static int tel_getch(struct sh_stream *s, int timeout_ms)
 {
@@ -262,7 +266,7 @@ static int tel_getch(struct sh_stream *s, int timeout_ms)
 					break;
 				}
 				if (ch != 255) {
-					t->tstate = ch == '\r' ? 5 : 0;
+					t->tstate = ch == '\r' && !t->binary ? 5 : 0;
 					return ch;
 				}
 				t->tstate = 1;
@@ -299,8 +303,41 @@ static int tel_getch(struct sh_stream *s, int timeout_ms)
 static int tel_write(struct sh_stream *s, const void *buf, int len)
 {
 	struct tsession *t = s->priv;
+	const unsigned char *p = buf, *e;
+	int n, done = 0;
 
-	return port_sock_send(t->sock, buf, len);
+	if (!t->binary)
+		return port_sock_send(t->sock, buf, len);
+	/* 255 is telnet's IAC: sent twice */
+	while (done < len) {
+		e = memchr(p + done, 255, len - done);
+		n = e ? e - (p + done) + 1 : len - done;
+		if (port_sock_send(t->sock, p + done, n) != n ||
+		    (e && port_sock_send(t->sock, e, 1) != 1))
+			return -1;
+		done += n;
+	}
+	return len;
+}
+
+/* binary mode: asked to the client (WILL and DO TRANSMIT-BINARY), so that
+ * it neither adds nor removes anything around CR
+ */
+static int tel_ctl(struct sh_stream *s, int op, long *val)
+{
+	struct tsession *t = s->priv;
+	unsigned char nego[6] = { 255, 251, 0, 255, 253, 0 };
+
+	if (op != SH_CTL_BINARY)
+		return -1;
+	if (!*val) {
+		nego[1] = 252;
+		nego[4] = 254;
+	}
+	t->binary = 0;
+	port_sock_send(t->sock, nego, sizeof(nego));
+	t->binary = *val != 0;
+	return 0;
 }
 
 /* compares in a time independent of where they differ */
@@ -391,6 +428,7 @@ static void telnet_task(void *arg)
 		t->sock = sock;
 		t->s.getch = tel_getch;
 		t->s.write = tel_write;
+		t->s.ctl = tel_ctl;
 		t->s.flags = SH_STREAM_TTY | SH_STREAM_CRLF;
 		t->s.priv = t;
 		if (xTaskCreate(session_task, "esh-telnet", cfg.stack, t, 1, NULL) != pdPASS) {
