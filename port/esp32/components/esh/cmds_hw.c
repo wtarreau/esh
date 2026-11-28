@@ -553,6 +553,10 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 		free_ch = ch;
 	}
 	if (argc == 3) {
+		/* the pin is given back as a GPIO input, not left on the LEDC
+		 * which would keep driving it low
+		 */
+		gpio_reset_pin(pin);
 		r = 0;
 		goto out;
 	}
