@@ -36,7 +36,7 @@ static void emit(struct sh_ctx *c, struct fields *f, const char *v, int n, int q
 		ifs = " \t\n";
 	for (i = 0; i < n; i++) {
 		if (v[i] && strchr(ifs, v[i])) {
-			f_close(f);
+			fields_close(f);
 		} else {
 			sb_addc(&f->b, v[i]);
 			f->open = 1;
@@ -85,7 +85,7 @@ static void x_args(struct sh_ctx *c, struct fields *f, int mode, int quoted, int
 		if (i) {
 			if (quoted && at && mode == X_FIELDS) {
 				f->open = 1;
-				f_close(f);
+				fields_close(f);
 			} else
 				emit(c, f, " ", 1, quoted, mode);
 		}
@@ -447,5 +447,5 @@ void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fie
 void expand_word(struct sh_ctx *c, const char *p, const char *e, struct fields *f)
 {
 	expand(c, p, e, X_FIELDS, f);
-	f_close(f);
+	fields_close(f);
 }

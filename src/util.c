@@ -94,7 +94,7 @@ void sb_free(struct sh_strbuf *b)
 }
 
 /* terminates the current field if one was started */
-void f_close(struct fields *f)
+void fields_close(struct fields *f)
 {
 	if (!f->open)
 		return;
@@ -103,7 +103,7 @@ void f_close(struct fields *f)
 	f->open = 0;
 }
 
-void f_free(struct fields *f)
+void fields_free(struct fields *f)
 {
 	sb_free(&f->b);
 	f->n = f->open = 0;

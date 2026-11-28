@@ -573,7 +573,7 @@ done:
 	if (sv != sv2)
 		sh_free(sv);
 	redir_free(r, nr);
-	f_free(&f);
+	fields_free(&f);
 }
 
 /* ---- arithmetic commands: x:=expr, x+=n, i++, (( expr )) ---- */
@@ -872,7 +872,7 @@ static void do_for(struct sh_ctx *c, int ex)
 	if (!c->err && !c->flow)
 		c->status = st;
 out:
-	f_free(&f);
+	fields_free(&f);
 }
 
 static void do_case(struct sh_ctx *c, int ex)
