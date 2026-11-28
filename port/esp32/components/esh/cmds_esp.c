@@ -368,9 +368,10 @@ static int gpio_num(struct sh_ctx *c, const char *s)
 		return -1;
 #if CONFIG_IDF_TARGET_ESP8266
 	/* GPIO6-11 are the flash */
-	if (n < 0 || !GPIO_IS_VALID_GPIO(n) || (n >= 6 && n <= 11)) {
+	if (n < 0 || n >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(n) || (n >= 6 && n <= 11)) {
 #else
-	if (n < 0 || !GPIO_IS_VALID_GPIO(n)) {
+	/* GPIO_IS_VALID_GPIO() shifts by n, undefined past 63 */
+	if (n < 0 || n >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(n)) {
 #endif
 		sh_eprintf(c, "gpio: invalid pin %s\n", s);
 		return -1;

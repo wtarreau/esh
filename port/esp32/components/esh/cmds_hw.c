@@ -82,7 +82,7 @@ static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 
 	if (sh_arg_int(c, s, &v))
 		return -1;
-	if (v < 0 || !GPIO_IS_VALID_GPIO(v)) {
+	if (v < 0 || v >= GPIO_NUM_MAX || !GPIO_IS_VALID_GPIO(v)) {
 		sh_eprintf(c, "invalid pin %s\n", s);
 		return -1;
 	}
@@ -321,7 +321,7 @@ static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, "spi");
 	if (sh_arg_int(c, argv[1], &v))
 		return 1;
-	if (v >= 0 && !GPIO_IS_VALID_OUTPUT_GPIO(v)) {
+	if (v >= 0 && (v >= GPIO_NUM_MAX || !GPIO_IS_VALID_OUTPUT_GPIO(v))) {
 		sh_eprintf(c, "spi: invalid chip select %s (-1: none)\n", argv[1]);
 		return 1;
 	}
