@@ -20,16 +20,18 @@ one shell context per console.
            "port_udp_open/sendto/recvfrom", "port_sock_send/recv/close"
            (only with "SH_NET=1")
 
-The core resolves the names typed by the user against the current
-directory of the context ("cd") and passes clean paths from the root of the
-file system: "docs/a.txt", never a leading '/', "." nor "..", and "" for the
-root itself. A port only has to map them below its mount point.
-"port_fs_open()" receives "r", "w", "a", "r+" or "w+". "port_fs_list(dir,
-cb, arg)" reports directories with a size of -1, sorted by name.
-"port_fs_stat()" returns 0 for a file, 1 for a directory, and must say 1
-for "". A flat file system (SPIFFS) lists only "", fails in
-"port_fs_mkdir()", and may still accept '/' inside names.
-"port_fs_info()" may return -1.
+The core resolves the names typed by the user against the current directory
+of the context ("cd") and passes clean paths from the root of the file
+system: "docs/a.txt", never a leading '/', "." nor "..", and "" for the root
+itself. A port only has to map them below its mount point. "port_fs_open()"
+receives "r", "w", "a", "r+" or "w+". "port_fs_list(dir, cb, arg)" reports
+directories with a size of -1, sorted by name. "port_fs_stat()" returns 0
+for a file, 1 for a directory, and must say 1 for "". A flat file system
+(SPIFFS) lists only "", fails in "port_fs_mkdir()", and may still accept '/'
+inside names. "port_fs_info(dir, ...)" gives the size and use in kB of the
+file system holding "dir", or -1. Several file systems can appear as one
+tree: the ESP port maps the directory "sd" of the root to the SD card, so
+"/sd/x" is on the card while other paths are on the flash.
 
 Consoles are "struct sh_stream" objects:
 

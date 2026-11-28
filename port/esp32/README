@@ -16,6 +16,42 @@ from the component registry. Any VT100 terminal works as well as "idf.py
 monitor", e.g. "picocom -b 115200 /dev/ttyUSB0". See ../../HOWTO-ESP.txt
 for the installation of ESP-IDF and the boards.
 
+Always flash with "idf.py flash", which also writes the partition table:
+"app-flash", or a launcher that only installs applications, leaves the
+board's previous partitions, and esh then says at startup that it has no
+"storage" (no files) or "nvs" (no Wi-Fi) partition.
+
+Board presets
+-------------
+
+The settings of a board can be given at once by a file of boards/, read
+after sdkconfig.defaults when the configuration (sdkconfig) is created:
+
+    rm -f sdkconfig
+    B=boards/odroid-go.defaults
+    idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;$B" set-target esp32
+    idf.py build flash monitor
+
+  file                  board
+  --------------------  ----------------------------------------------
+  odroid-go.defaults    ODROID-GO: 16 MB of flash (14 MB of files, from
+                        partitions-16mb.csv), PSRAM, SD card on SPI
+  esp32-cam.defaults    AI-Thinker ESP32-CAM: PSRAM, SD card on the
+                        SD/MMC slot with a 1-bit bus
+
+Settings of your own, such as the Wi-Fi network, can go to another file
+added to the list, e.g. "wifi.local" (files named *.local are ignored by
+git):
+
+    CONFIG_ESH_WIFI_SSID="MyNetwork"
+    CONFIG_ESH_WIFI_PASSWORD="secret"
+
+    idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;$B;wifi.local" \
+        set-target esp32
+
+These files only apply when sdkconfig is created ("set-target" removes
+it); afterwards, "idf.py menuconfig" changes the settings.
+
 Consoles
 --------
 
@@ -45,10 +81,23 @@ resolved by DNS.
 Files
 -----
 
-The files are in the internal flash, in LittleFS (384 kB), with
-directories: "mkdir", "cd", "pwd", "rmdir", and paths such as "lib/x.esh"
-in every command. "df" shows the space used. The "autorun" script is the
-one at the root.
+The files are in the internal flash, in LittleFS (384 kB, 14 MB on the
+ODROID-GO), with directories: "mkdir", "cd", "pwd", "rmdir", and paths
+such as "lib/x.esh" in every command. The "autorun" script is the one at
+the root.
+
+When an SD card is configured, a FAT formatted card appears as the
+directory "/sd", mounted at startup:
+
+    ls /sd
+    cp notes /sd/backup/
+    mv log.old /sd                  # moved from the flash to the card
+    cd /sd/data
+
+"sd" shows the card, "sd mount" mounts a card inserted later, and "sd
+unmount" must be used before removing it, with its files closed. Long
+file names are supported. "df" shows the space of the file system of the
+current directory, or of the one given: "df /sd".
 
 Commands of this port
 ---------------------
@@ -60,6 +109,7 @@ Commands of this port
     mem write addr value [width]
     mem dump addr [len]
     peek addr, poke addr value  a byte
+    sd [info|mount|unmount]     the SD card, when configured
     heap                        free memory, lowest since boot, largest
                                 block
     reboot
@@ -81,12 +131,18 @@ Configuration ("idf.py menuconfig", menu "esh")
   UART0 speed         115200
   telnet port         23       0: no telnet server
   telnet sessions     2        at once
+  Wi-Fi network       (none)   joined at startup until "wifi connect"
+  Wi-Fi password               saves another one
+  SD card             none     SD/MMC slot (1 or 4 bits), or SPI bus with
+                               its pins, and the chip select of another
+                               device on the bus to keep high
   QEMU Ethernet       no       QEMU's emulated Ethernet instead of Wi-Fi
                                (ESP32 only, for testing without a board)
 
 "sdkconfig.defaults" sets 1 ms FreeRTOS ticks, keeps only error messages
-from the system on the console and selects "partitions.csv": a 1.5 MB
-application and a 384 kB file system on 4 MB of flash.
+from the system on the console, enables long file names on FAT and
+selects "partitions.csv": a 1.5 MB application and a 384 kB file system
+on 4 MB of flash.
 
 The application is about 770 kB on ESP32, most of which is the Wi-Fi
 and IP stacks; with the QEMU Ethernet instead it is about 390 kB.

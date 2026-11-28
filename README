@@ -163,12 +163,13 @@ pos [set|cur|end]", "tell [var]" and "inkey var [ms]" (one key) use the
 standard input. On the interactive console, commands reading their input get
 edited lines, "^D" ends the input and "^C" interrupts them. File commands:
 "ls [pattern|dir|dir/pattern...]", "cat [file|-]", "cp from to|dir", "mv
-from to|dir", "rm", "df", "size file..." and "wc [file...]" (byte counts,
-alone for a single file so that "n=$(size f)" works), "hexdump [file|-] [off
-[len]]", "test -e/-f/-d/-s file", and for directories "cd [dir]", "pwd",
-"mkdir dir..." and "rmdir dir...". File names may be paths: "docs/a.txt",
-"../b", "/c" (from the root). A port whose file system is flat (SPIFFS on
-ESP8266) refuses "mkdir".
+from to|dir", "rm", "df [dir]" (in kB), "size file..." and "wc [file...]"
+(byte counts, alone for a single file so that "n=$(size f)" works), "hexdump
+[file|-] [off [len]]", "test -e/-f/-d/-s file", and for directories "cd
+[dir]", "pwd", "mkdir dir..." and "rmdir dir...". File names may be paths:
+"docs/a.txt", "../b", "/c" (from the root). A port whose file system is flat
+(SPIFFS on ESP8266) refuses "mkdir". On boards with an SD card, the card is
+"/sd".
 
 Networking
 ~~~~~~~~~~

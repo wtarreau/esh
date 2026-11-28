@@ -70,13 +70,32 @@ Then, for QEMU:
     idf.py -p /dev/ttyUSB0 flash monitor
 
 The first build downloads the LittleFS component from Espressif's
-component registry, so it needs network access.
+component registry, so it needs network access. Always flash with "idf.py
+flash", which also writes the partition table holding the files and the
+Wi-Fi settings.
+
+For the boards below, a preset gives all their settings at once (flash
+size, PSRAM, SD card pins) instead of going through menuconfig. Use it
+instead of the plain "set-target" above:
+
+    rm -f sdkconfig
+    B=boards/odroid-go.defaults            # or boards/esp32-cam.defaults
+    idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;$B" set-target esp32
+
+The Wi-Fi network can be preset too, in a file of your own such as
+port/esp32/wifi.local (ignored by git), added at the end of the list:
+
+    CONFIG_ESH_WIFI_SSID="MyNetwork"
+    CONFIG_ESH_WIFI_PASSWORD="secret"
+
+See port/esp32/README ("Board presets") for the details.
 
 Board notes:
 
   ESP32 DevKit, ODROID-GO
       Plug the USB cable: the board enters the download mode by itself.
       If flashing does not start, hold BOOT (or IO0) while it connects.
+      With its preset, the ODROID-GO's SD card is "/sd" in the shell.
 
   ESP32-CAM
       There is no USB port. Use a 3.3V USB-serial adapter:
@@ -86,6 +105,7 @@ Board notes:
                                         is too weak for the camera board)
       To flash: connect IO0 to GND, press RESET, run "idf.py flash",
       then remove the IO0 wire and press RESET again to start esh.
+      With its preset, the SD card is "/sd" in the shell.
 
   ESP32-C3/S3 with only a USB connector
       Select "USB Serial/JTAG" as the console in the menu; the port is
@@ -251,6 +271,15 @@ port, and README for the language.
   "wifi: no address yet"
       Wrong password, or a 5 GHz-only network (the chips only use
       2.4 GHz). The board keeps trying; "wifi status" tells.
+
+  "esh: no "storage" partition" or "esh: no network: no "nvs" partition"
+  at startup
+      Only the application was flashed, over another firmware's partition
+      table: flash everything with "idf.py flash".
+
+  "esh: no SD card"
+      No card, a card not formatted in FAT (FAT32 or FAT16), or wrong
+      pins in the configuration. "sd mount" retries once a card is in.
 
   "esh: too many sessions"
       The telnet sessions are all in use; "exit" in one of them.

@@ -53,6 +53,10 @@ The shell shows a prompt, "$ ", and waits for a command:
 "help" lists the commands, "help name" shows how to use one. When a
 command is used incorrectly, its usage is shown the same way.
 
+Before the first prompt, the board tells what it could not set up, for
+instance "esh: no SD card" when the slot is empty, or "esh: no network"
+followed by the reason.
+
 On telnet, "exit" ends the session. On the console, "exit" just starts a
 new prompt, since the console cannot be closed.
 
@@ -146,7 +150,8 @@ What survives a restart:
 
   - the files, in the flash memory of the board;
   - on boards with Wi-Fi, the network given to "wifi connect", which the
-    board joins again by itself at each startup.
+    board joins again by itself at each startup (a network may also be
+    set in the firmware when it is built).
 
 Anything else that must survive goes into a file, for instance settings
 written by a script and read back by "autorun":
@@ -173,7 +178,7 @@ redirecting output to them ("echo hello > greeting"), by "cp", by the
     $ ls
           23  notes
     $ df
-    total 393216, used 8192, free 385024
+    total 384 kB, used 8 kB, free 376 kB
 
 Directories organize files in a tree, whose top is "/". Each session has
 a current directory, "/" at the beginning, changed by "cd" and shown by
@@ -194,6 +199,20 @@ the end of their name.
 
 Some file systems (SPIFFS, used on the ESP8266) have no directories:
 "mkdir" fails, and a '/' in a name is just a character of that name.
+
+On boards with an SD card slot, a card formatted in FAT appears as the
+directory "/sd". Files are copied or moved between the flash and the card
+like between directories, and the card's own directories work as usual:
+
+    $ ls /sd
+         dir  /sd/photos/
+        1520  /sd/readme.txt
+    $ mv log.old /sd/
+    $ cd /sd/photos
+
+A card inserted after the start is mounted with "sd mount"; "sd unmount"
+must be used before removing a card. "df" shows the space of the file
+system of the current directory, so "df" in /sd shows the card's.
 
 Names: letters, digits, '.', '-' and '_' are safe everywhere. Spaces work
 if the names are quoted ("my file"), but are best avoided. Names starting
@@ -642,9 +661,11 @@ cp from to|dir
         cp notes notes.bak
         cp notes lib
 
-df
-    Shows the size of the file system, the space used and the space free.
+df [dir]
+    Shows the size, the space used and the space free in kB, of the file
+    system holding the current directory or dir.
         df
+        df /sd
 
 echo [-n] [-e] [args...]
     Prints its arguments separated by spaces, then a newline. -n: no
@@ -763,7 +784,7 @@ mkdir dir...
 
 mv from to|dir
     Renames or moves a file or directory; into the directory if "to" is
-    one.
+    one. Files are also moved between the flash and the SD card.
         mv log log.old
         mv test.esh lib
 
@@ -833,6 +854,13 @@ set [-x|+x] [--] [args...]
     running it, +x stops. "set -- args" replaces $1, $2...
         set -x; . myscript; set +x
         set -- a b c; echo $2
+
+sd [info|mount|unmount]   (board)
+    Shows the SD card (name, type, size), mounts a card inserted after
+    the start as /sd, or unmounts it before it is removed. Close the
+    files open on the card before unmounting it.
+        sd
+        sd unmount
 
 shift [n]
     Drops the first argument (or n), so $2 becomes $1, and so on.
