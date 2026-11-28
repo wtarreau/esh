@@ -484,12 +484,17 @@ static int c_size(struct sh_ctx *c, int argc, char **argv)
 static int c_df(struct sh_ctx *c, int argc, char **argv)
 {
 	char path[SH_PATH_MAX];
-	long total, used;
+	long total, used, size;
 
 	if (argc > 2)
 		return sh_usage(c, argv[0]);
 	if (argc == 2 && !sh_path(c, argv[1], path, sizeof(path)))
 		return 1;
+	/* not the file system that would hold it, e.g. an SD card removed */
+	if (argc == 2 && port_fs_stat(path, &size) != 1) {
+		sh_eprintf(c, "df: %s: no such directory\n", argv[1]);
+		return 1;
+	}
 	if (port_fs_info(argc == 2 ? path : c->cwd, &total, &used) < 0) {
 		sh_eprintf(c, "df: not supported\n");
 		return 1;
