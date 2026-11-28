@@ -226,11 +226,10 @@ lost:
 }
 
 /* the body, to fd or to the file f: 0, or 1 on errors (130 on ^C). It
- * goes through a buffer of XFER_BUF bytes when the memory allows, filled
- * before being written: few large writes, whole sectors on FAT, are much
- * faster on SD cards than many small ones.
+ * goes through a buffer of SH_XFER_BUF bytes, else 4 kB, as the memory
+ * allows, filled before being written: few large writes, whole sectors on
+ * FAT, are much faster on SD cards than many small ones.
  */
-#define XFER_BUF 4096
 
 /* recv -v, after n bytes: 32 dots for the whole body from 64 kB, or one
  * per 32 kB when its length is unknown (as ebasic)
@@ -247,12 +246,17 @@ static void h_dots(struct http *h, long n)
 
 static int h_body(struct http *h, int fd, struct sh_io *f)
 {
-	char small[256], *buf = sh_malloc(XFER_BUF);
-	int size = buf ? XFER_BUF : (int)sizeof(small), len = 0, r = 0, w;
+	char small[256], *buf;
+	int size = SH_XFER_BUF, len = 0, r = 0, w;
 	long n = 0, want;
 
-	if (!buf)
+	buf = sh_malloc_xfer(size);
+	if (!buf && size > 4096)
+		buf = sh_malloc_xfer(size = 4096);
+	if (!buf) {
 		buf = small;
+		size = sizeof(small);
+	}
 	for (;;) {
 		if (len < size && (h->clen < 0 || n + len < h->clen)) {
 			want = h->clen < 0 ? size - len : h->clen - n - len;

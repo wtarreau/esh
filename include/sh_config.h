@@ -62,4 +62,18 @@
 #define sh_free    free
 #endif
 
+/* buffer of file transfers ("http recv"...): large writes are much faster
+ * on SD cards. SH_XFER_MALLOC may name a port function giving memory
+ * suited to file I/O (e.g. DMA capable), freed by sh_free.
+ */
+#ifndef SH_XFER_BUF
+#define SH_XFER_BUF       4096
+#endif
+#ifdef SH_XFER_MALLOC
+void *SH_XFER_MALLOC(unsigned long size);
+#define sh_malloc_xfer    SH_XFER_MALLOC
+#else
+#define sh_malloc_xfer    sh_malloc
+#endif
+
 #endif

@@ -21,4 +21,8 @@ else()
 		REQUIRES esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag
 		         esp_driver_i2c esp_driver_spi esp_driver_ledc esp_driver_pcnt esp_adc
 		         esp_timer esp_event esp_wifi esp_netif nvs_flash lwip)
+	# 16 kB transfers, in internal memory: from PSRAM, the SD card driver
+	# would write them sector by sector through a bounce buffer
+	target_compile_definitions(${COMPONENT_LIB} PRIVATE
+		SH_XFER_BUF=16384 SH_XFER_MALLOC=esh_xfer_malloc)
 endif()

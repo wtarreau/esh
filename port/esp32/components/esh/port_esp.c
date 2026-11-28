@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
 #include "esh.h"
@@ -633,3 +634,13 @@ void port_sock_close(int s)
 {
 	close(s);
 }
+
+#if !CONFIG_IDF_TARGET_ESP8266
+/* the buffer of file transfers (SH_XFER_MALLOC): DMA capable internal
+ * memory, which the SD card drivers write without copying it
+ */
+void *esh_xfer_malloc(unsigned long size)
+{
+	return heap_caps_malloc(size, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+}
+#endif
