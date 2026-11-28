@@ -140,8 +140,9 @@ static int h_request(struct http *h, const char *method, const char *url, const 
 		goto bad;
 	path = *e == '/' ? e : "/";
 	n = sh_snprintf(req, sizeof(req), "%s %s%s HTTP/1.0\r\nHost: %.*s\r\n"
-	                "User-Agent: esh\r\nConnection: close\r\n",
-	                method, path, *e == '?' ? e : "", (int)(e - p), p);
+	                "User-Agent: esh%s%s\r\nConnection: close\r\n",
+	                method, path, *e == '?' ? e : "", (int)(e - p), p,
+	                sh_version ? "/" : "", sh_version ? sh_version : "");
 	if (type)
 		n += sh_snprintf(req + n, n < (int)sizeof(req) ? sizeof(req) - n : 0,
 		                 "Content-Type: %s\r\n", type);

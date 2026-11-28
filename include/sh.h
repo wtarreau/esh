@@ -75,6 +75,11 @@ void sh_set_user(struct sh_ctx *c, void *user);
  * is refused. 0 (the default) does not check.
  */
 void sh_set_stack(struct sh_ctx *c, unsigned long bytes);
+/* the version of the program, sent by "http" as "User-Agent: esh/<v>",
+ * NULL if unknown; set at build time by SH_VERSION_H (a header defining
+ * ESH_VERSION, as tools/version.sh -o writes), or by the program
+ */
+extern const char *sh_version;
 void *sh_user(struct sh_ctx *c);
 struct sh_stream *sh_console(struct sh_ctx *c);
 int  sh_exited(struct sh_ctx *c);

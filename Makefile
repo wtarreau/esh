@@ -26,12 +26,19 @@ esh: $(OBJ)
 
 $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h port/unix/compat.h
 
+# the version from git, in a header rewritten only when it changes
+.version.h: FORCE
+	@sh tools/version.sh -o $@
+src/shell.o: .version.h
+src/shell.o: CPPFLAGS += -DSH_VERSION_H='"../.version.h"'
+FORCE:
+
 nolibc: esh-nolibc
 
-esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
+esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .version.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
 	@test -e $(NOLIBC_INC)/nolibc.h || { echo "nolibc.h not found in NOLIBC_INC=$(NOLIBC_INC)"; exit 1; }
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
-		-include nolibc.h -Iinclude -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
+		-include nolibc.h -Iinclude -DSH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
 .uapi/linux:
 	mkdir -p .uapi
@@ -55,7 +62,7 @@ size:
 	@rm -rf .size
 
 clean:
-	rm -f esh esh-nolibc $(OBJ)
+	rm -f esh esh-nolibc $(OBJ) .version.h
 	rm -rf .uapi
 
 .PHONY: all test test-nolibc nolibc size clean

@@ -469,6 +469,8 @@ int esh_start(const struct esh_config *conf)
 		return -1;
 	started = 1;
 	cfg = conf ? *conf : def;
+	if (cfg.version)
+		sh_version = cfg.version;
 	esh_fs_init();
 	esp_cmds_register();
 	if (cfg.console == ESH_CONSOLE_UART)

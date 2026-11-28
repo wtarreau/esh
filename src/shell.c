@@ -5,6 +5,13 @@
 
 struct sh_cmd_table *sh_tables;
 
+#ifdef SH_VERSION_H
+#include SH_VERSION_H
+const char *sh_version = ESH_VERSION;
+#else
+const char *sh_version;
+#endif
+
 void sh_register(struct sh_cmd_table *t)
 {
 	struct sh_cmd_table *p;

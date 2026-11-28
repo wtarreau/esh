@@ -18,3 +18,4 @@ __pycache__/
 /port/esp32/examples/*/sdkconfig.old
 /port/esp32/examples/*/dependencies.lock
 /port/esp32/examples/*/managed_components/
+.version.h
