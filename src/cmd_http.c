@@ -221,26 +221,48 @@ lost:
 	return -1;
 }
 
-/* the body, to fd or to the file f: 0, or 1 on errors (130 on ^C) */
+/* the body, to fd or to the file f: 0, or 1 on errors (130 on ^C). It
+ * goes through a buffer of XFER_BUF bytes when the memory allows, filled
+ * before being written: few large writes, whole sectors on FAT, are much
+ * faster on SD cards than many small ones.
+ */
+#define XFER_BUF 4096
+
 static int h_body(struct http *h, int fd, struct sh_io *f)
 {
-	char buf[256];
-	long n = 0;
-	int r;
+	char small[256], *buf = sh_malloc(XFER_BUF);
+	int size = buf ? XFER_BUF : (int)sizeof(small), len = 0, r = 0, w;
+	long n = 0, want;
 
-	while (h->clen < 0 || n < h->clen) {
-		r = h_read(h, buf, h->clen >= 0 && h->clen - n < (long)sizeof(buf) ?
-		           (int)(h->clen - n) : (int)sizeof(buf));
-		if (r < 0)
-			return r == -130 ? 130 : 1;
-		if (!r)
-			break;
-		if ((f ? f->ops->write(f, buf, r) : sh_write(h->c, fd, buf, r)) != r) {
-			sh_eprintf(h->c, "http: cannot write the body\n");
-			return 1;
+	if (!buf)
+		buf = small;
+	for (;;) {
+		if (len < size && (h->clen < 0 || n + len < h->clen)) {
+			want = h->clen < 0 ? size - len : h->clen - n - len;
+			r = h_read(h, buf + len, want < size - len ? (int)want : size - len);
+			if (r > 0) {
+				len += r;
+				continue;
+			}
 		}
-		n += r;
+		/* the buffer is full, or the body is over (r <= 0) */
+		if (len) {
+			w = f ? f->ops->write(f, buf, len) : sh_write(h->c, fd, buf, len);
+			if (w != len) {
+				sh_eprintf(h->c, "http: cannot write the body\n");
+				r = -1;
+				break;
+			}
+			n += len;
+			len = 0;
+		}
+		if (r <= 0 || (h->clen >= 0 && n >= h->clen))
+			break;
 	}
+	if (buf != small)
+		sh_free(buf);
+	if (r < 0)
+		return r == -130 ? 130 : 1;
 	if (h->clen >= 0 && n < h->clen) {
 		sh_eprintf(h->c, "http: the answer is truncated\n");
 		return 1;
