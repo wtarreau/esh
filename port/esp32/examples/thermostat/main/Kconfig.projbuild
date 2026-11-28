@@ -1,0 +1,12 @@
+menu "Thermostat"
+
+config THERMO_WIFI_SSID
+	string "Wi-Fi network (empty: no network, console only)"
+	default ""
+
+config THERMO_WIFI_PASSWORD
+	string "Wi-Fi password"
+	depends on THERMO_WIFI_SSID != ""
+	default ""
+
+endmenu

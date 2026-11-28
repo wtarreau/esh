@@ -13,3 +13,8 @@
 __pycache__/
 /port/esp32/*.local
 /port/esp32/tools/mkfw/mkfw
+/port/esp32/examples/*/build/
+/port/esp32/examples/*/sdkconfig
+/port/esp32/examples/*/sdkconfig.old
+/port/esp32/examples/*/dependencies.lock
+/port/esp32/examples/*/managed_components/

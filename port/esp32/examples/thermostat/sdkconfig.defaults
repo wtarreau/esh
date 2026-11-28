@@ -1,0 +1,5 @@
+# 1 ms ticks for the shell's sleep, timeouts and ^C polling
+CONFIG_FREERTOS_HZ=1000
+# the console is shared with the shell: only errors from the system
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
+CONFIG_BOOTLOADER_LOG_LEVEL_ERROR=y
