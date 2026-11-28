@@ -16,7 +16,7 @@
  *   every 60 'echo "$(date +%T) $(adc read 34)" >> log'
  *
  * Intervals follow the uptime, times of the day the clock in the $TZ of
- * the shell which created the job. Jobs are lost at restart: "autorun"
+ * the shell which created the job, which the command also gets. Jobs are lost at restart: "autorun"
  * is the place to create them again.
  */
 #include <string.h>
@@ -39,7 +39,7 @@ struct job {
 	unsigned long due_ms;           /* intervals: next run on port_ms() */
 	long long due;                  /* times of the day: next run */
 	char when[12];                  /* as given */
-	char *tz;                       /* of the creator, may be NULL */
+	char *tz;                       /* of the creator, NULL if unset */
 	char *cmd;
 };
 
@@ -104,7 +104,7 @@ static void free_job(struct job *j)
 static void jobs_task(void *arg)
 {
 	struct sh_ctx *c = NULL;
-	char *cmd;
+	char *cmd, *tz;
 	unsigned long ms;
 	long long now;
 	int i, id;
@@ -115,7 +115,7 @@ static void jobs_task(void *arg)
 			continue;
 		}
 		/* the first job due, copied: it may be cancelled meanwhile */
-		cmd = NULL;
+		cmd = tz = NULL;
 		xSemaphoreTake(jlock, portMAX_DELAY);
 		ms = port_ms();
 		now = port_time();
@@ -125,6 +125,7 @@ static void jobs_task(void *arg)
 			if (!j->id || !due(j, ms, now))
 				continue;
 			cmd = strdup(j->cmd);
+			tz = j->tz ? strdup(j->tz) : NULL;
 			id = j->id;
 			if (j->once)
 				free_job(j);
@@ -142,8 +143,14 @@ static void jobs_task(void *arg)
 			running = id;
 			stop = 0;
 			xSemaphoreGive(jlock);
+			/* the time zone of the shell which created the job */
+			if (tz)
+				sh_setvar(c, "TZ", tz);
+			else
+				sh_unsetvar(c, "TZ");
 			sh_run(c, cmd, strlen(cmd));
 			free(cmd);
+			free(tz);
 			running = -1;
 			stop = 0;
 			if (sh_exited(c)) {
@@ -222,8 +229,10 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 		if (sh_time_parse(tz, when, now, &t) || strchr(when, '-'))
 			goto bad;
 		j.daily = 1;
-		if (tz && *tz && !(j.tz = strdup(tz)))
-			return 1;
+	}
+	if (tz && *tz && !(j.tz = strdup(tz)))
+		return 1;
+	if (j.daily) {
 		j.due = next_daily(&j, now);
 	} else {
 		if (!every && *when == '+')
@@ -268,6 +277,7 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 	xTaskNotifyGive(jtask);
 	return 0;
 bad:
+	free(j.tz);
 	sh_eprintf(c, every ? "every: N[s|m|h] or HH:MM[:SS] expected: %s\n" :
 	                      "at: HH:MM[:SS] or +N[s|m|h] expected: %s\n", argv[1]);
 	return 2;
