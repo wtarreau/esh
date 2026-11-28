@@ -774,6 +774,15 @@ continue [n]
     Goes to the next round of the innermost loop, or of the n-th one.
         for i in 1 2 3; do [ $i = 2 ] && continue; echo $i; done
 
+count pin ms [rise|fall|any]   (board)
+    Counts the edges seen on the pin during ms milliseconds (1 to
+    3600000): the rising ones by default, the falling ones, or both. The
+    frequency is the count times 1000 / ms. The ESP32 and ESP32-S chips
+    use their pulse counter, which follows several MHz; the others count
+    by interrupts, up to some 10 kHz. ^C stops it with status 130.
+        count 4 1000                    # Hz: a flow meter, an anemometer
+        n=$(count 5 60000 fall)         # pulses of an energy meter
+
 cp from to|dir
     Copies a file; into the directory if "to" is one.
         cp notes notes.bak
@@ -1040,6 +1049,14 @@ printf format [args...]
     asked.
         printf "%-8s %5d\n" apples 12 pears 7
         printf "0x%04x\n" 255
+
+pulse pin 0|1 [ms]   (board)
+    Prints the length in microseconds of the next pulse at level 0 or 1
+    on the pin, a pulse already there being skipped, like pulseIn() of
+    Arduino. Status 1 if none ended within ms milliseconds (1000 by
+    default). The edges are timed by interrupts, to some microseconds.
+        pulse 18 1                      # an RC receiver: 1000 to 2000
+        us=$(pulse 18 1 100) || echo "no signal"
 
 pwd
     Prints the current directory.
