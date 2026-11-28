@@ -14,7 +14,7 @@
  *         struct esh_config cfg = ESH_CONFIG_DEFAULT();
  *
  *         ... NVS, network, file systems ...
- *         esh_mount("", "/littlefs", 0, NULL);   // files, if any
+ *         esh_mount("", "/littlefs", 0, NULL, NULL);  // files, if any
  *         sh_register(&my_cmds);                 // the application's commands
  *         esh_start(&cfg);
  *         ... the application goes on ...
@@ -69,14 +69,23 @@ int esh_start(const struct esh_config *cfg);
 
 /* file systems mounted by the application, seen by the shell: name "" is
  * the root, another name (without '/') a directory at the root, e.g. "sd".
- * path is the VFS mount point, e.g. "/littlefs". info, if not NULL, gives
- * the size and use in kB for "df". Before or after esh_start(), e.g. when
- * a card is inserted. 0 if OK.
+ * path is the VFS mount point, e.g. "/littlefs". Before or after
+ * esh_start(). 0 if OK.
+ *
+ * info, if not NULL, gives the size and use in kB for "df".
+ *
+ * check, if not NULL, is for removable media: it is called before a path
+ * on the mount is used (at most every 250 ms while it succeeds), by
+ * "mount", and when listing the root. It returns 0 if the file system is
+ * usable, after mounting it again if needed (a card inserted or swapped
+ * since), otherwise -1 and the mount is hidden. It may run in several
+ * shells at once.
  */
 #define ESH_FLAT 1              /* no directories (SPIFFS) */
 
 int esh_mount(const char *name, const char *path, int flags,
-              int (*info)(const char *path, long *total_kb, long *used_kb));
+              int (*info)(const char *path, long *total_kb, long *used_kb),
+              int (*check)(void));
 int esh_unmount(const char *name);
 
 #endif

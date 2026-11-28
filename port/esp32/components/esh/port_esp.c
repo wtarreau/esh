@@ -53,6 +53,9 @@ static struct mount {
 	char path[MPATH_MAX];   /* VFS mount point */
 	int flags;
 	int (*info)(const char *path, long *total_kb, long *used_kb);
+	int (*check)(void);
+	int ok;                 /* the last check succeeded, at ok_at */
+	unsigned long ok_at;
 } mounts[MOUNTS];
 static int nmounts;
 static SemaphoreHandle_t mlock;
@@ -64,7 +67,8 @@ void esh_fs_init(void)
 }
 
 int esh_mount(const char *name, const char *path, int flags,
-              int (*info)(const char *path, long *total_kb, long *used_kb))
+              int (*info)(const char *path, long *total_kb, long *used_kb),
+              int (*check)(void))
 {
 	int i, r = -1;
 
@@ -79,6 +83,8 @@ int esh_mount(const char *name, const char *path, int flags,
 		strcpy(mounts[i].path, path);
 		mounts[i].flags = flags;
 		mounts[i].info = info;
+		mounts[i].check = check;
+		mounts[i].ok = 0;
 		if (i == nmounts)
 			nmounts++;
 		r = 0;
@@ -124,6 +130,38 @@ static int find_mount(const char *name, const char **rest)
 	return root;
 }
 
+/* runs the check of the mount holding name, without mlock which it may
+ * need; force: even if it succeeded less than CHECK_MS ago. 0 if usable.
+ */
+#define CHECK_MS 250
+
+static int check_mount(const char *name, int force)
+{
+	int (*check)(void) = NULL;
+	unsigned long now = port_ms();
+	const char *rest;
+	int m, r;
+
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	m = find_mount(name, &rest);
+	if (m >= 0 && mounts[m].check &&
+	    (force || !mounts[m].ok || now - mounts[m].ok_at >= CHECK_MS))
+		check = mounts[m].check;
+	xSemaphoreGive(mlock);
+	if (!check)
+		return 0;
+	r = check();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	m = find_mount(name, &rest);
+	if (m >= 0 && mounts[m].check == check) {
+		mounts[m].ok = !r;
+		mounts[m].ok_at = port_ms();
+	}
+	xSemaphoreGive(mlock);
+	return r;
+}
+
 #define PATH_SZ (SH_PATH_MAX + MPATH_MAX + 1)
 
 /* where the path from the core is in the VFS, into buf; a mount's root only
@@ -136,7 +174,8 @@ static const char *fs_path(const char *name, char *buf, int size, int root_ok, i
 
 	if (name[0] == '/' || strstr(name, "//") || (*name && name[strlen(name) - 1] == '/'))
 		return NULL;
-	esh_fs_init();
+	if (check_mount(name, 0))
+		return NULL;
 	xSemaphoreTake(mlock, portMAX_DELAY);
 	m = find_mount(name, &rest);
 	if (m >= 0 && (*rest || root_ok)) {
@@ -305,16 +344,20 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	 * the root file system of the same name
 	 */
 	if (!*dir) {
+		char mnames[MOUNTS][NAME_MAX_];
+		int nm = 0;
+
 		xSemaphoreTake(mlock, portMAX_DELAY);
-		for (j = 0; j < nmounts; j++) {
-			if (!mounts[j].name[0])
-				continue;
-			for (i = 0; i < n && strcmp(names[i], mounts[j].name); i++)
+		for (j = 0; j < nmounts; j++)
+			if (mounts[j].name[0])
+				strcpy(mnames[nm++], mounts[j].name);
+		xSemaphoreGive(mlock);
+		for (j = 0; j < nm; j++) {
+			for (i = 0; i < n && strcmp(names[i], mnames[j]); i++)
 				;
-			if (i == n && add_name(&names, &n, mounts[j].name))
+			if (i == n && !check_mount(mnames[j], 0) && add_name(&names, &n, mnames[j]))
 				break;
 		}
-		xSemaphoreGive(mlock);
 	}
 	if (n)
 		qsort(names, n, sizeof(*names), name_cmp);
@@ -339,7 +382,8 @@ int port_fs_info(const char *dir, long *total, long *used)
 	const char *rest;
 	int m;
 
-	esh_fs_init();
+	if (check_mount(dir, 0))
+		return -1;
 	xSemaphoreTake(mlock, portMAX_DELAY);
 	m = find_mount(dir, &rest);
 	if (m >= 0) {
@@ -348,6 +392,47 @@ int port_fs_info(const char *dir, long *total, long *used)
 	}
 	xSemaphoreGive(mlock);
 	return info ? info(path, total, used) : -1;
+}
+
+/* mount: checks every mount (a card inserted or swapped since is mounted
+ * again) and lists them
+ */
+static int c_mount(struct sh_ctx *c, int argc, char **argv)
+{
+	char name[MOUNTS][NAME_MAX_], path[MOUNTS][MPATH_MAX];
+	int (*info[MOUNTS])(const char *path, long *total_kb, long *used_kb);
+	long total, used;
+	int i, n;
+
+	if (argc != 1)
+		return sh_usage(c, argv[0]);
+	esh_fs_init();
+	xSemaphoreTake(mlock, portMAX_DELAY);
+	for (n = 0; n < nmounts; n++) {
+		strcpy(name[n], mounts[n].name);
+		strcpy(path[n], mounts[n].path);
+		info[n] = mounts[n].info;
+	}
+	xSemaphoreGive(mlock);
+	for (i = 0; i < n; i++) {
+		sh_printf(c, "/%-8s on %-10s ", name[i], path[i]);
+		if (check_mount(name[i], 1))
+			sh_puts(c, "not available\n");
+		else if (info[i] && !info[i](path[i], &total, &used))
+			sh_printf(c, "%ld kB, %ld kB used\n", total, used);
+		else
+			sh_puts(c, "ready\n");
+	}
+	return 0;
+}
+
+SH_CMD_TABLE(fs_cmds,
+	{ "mount", c_mount, "mount - checks and lists the file systems (a card inserted is mounted)" },
+);
+
+void esh_fs_register(void)
+{
+	sh_register(&fs_cmds);
 }
 
 /* ---- lwIP sockets (IPv4) ---- */

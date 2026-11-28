@@ -14,6 +14,7 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "sdkconfig.h"
 #include "esp_err.h"
 #include "esp_event.h"
@@ -151,7 +152,7 @@ static int fs_init(void)
 
 	if (e != ESP_OK)
 		return e == ESP_ERR_NOT_FOUND ? -1 : -2;
-	return esh_mount("", FS_DIR, ESH_FLAT, fs_info);
+	return esh_mount("", FS_DIR, ESH_FLAT, fs_info, NULL);
 #else
 	esp_vfs_littlefs_conf_t conf = {
 		.base_path = FS_DIR,
@@ -165,11 +166,17 @@ static int fs_init(void)
 	esp_log_level_set("esp_littlefs", ESP_LOG_NONE);
 	if (esp_vfs_littlefs_register(&conf) != ESP_OK)
 		return -2;
-	return esh_mount("", FS_DIR, 0, fs_info);
+	return esh_mount("", FS_DIR, 0, fs_info, NULL);
 #endif
 }
 
-/* ---- SD card, mounted at SD_DIR and seen as "sd" ---- */
+/* ---- SD card, mounted at SD_DIR and seen as "sd" ----
+ *
+ * The card may be removed, inserted or swapped at any time between two
+ * commands: before it is used, sd_check() asks it for its status, which a
+ * card inserted since cannot answer (it is not even initialized; on SPI,
+ * not in SPI mode), and then mounts what is in the slot again.
+ */
 
 #if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
 #include "esp_vfs_fat.h"
@@ -183,6 +190,7 @@ static int fs_init(void)
 #endif
 
 static sdmmc_card_t *sd_card;
+static SemaphoreHandle_t sd_lock;	/* shells may check it at once */
 
 static int sd_fs_info(const char *path, long *total, long *used)
 {
@@ -195,6 +203,7 @@ static int sd_fs_info(const char *path, long *total, long *used)
 	return 0;
 }
 
+/* mounts the card in the slot, with sd_lock held */
 static int sd_mount(void)
 {
 	esp_vfs_fat_sdmmc_mount_config_t mc = {
@@ -204,8 +213,6 @@ static int sd_mount(void)
 	};
 	esp_err_t e;
 
-	if (sd_card)
-		return 0;
 	/* a missing card is not an error worth the driver's messages */
 	esp_log_level_set("*", ESP_LOG_NONE);
 #if CONFIG_ESH_SD_SDMMC
@@ -251,12 +258,28 @@ static int sd_mount(void)
 		sd_card = NULL;
 		return -1;
 	}
-	return esh_mount("sd", SD_DIR, 0, sd_fs_info);
+	return 0;
+}
+
+/* 0 if a card is mounted and still answers, after mounting it if needed */
+static int sd_check(void)
+{
+	int r;
+
+	xSemaphoreTake(sd_lock, portMAX_DELAY);
+	if (sd_card && sdmmc_get_status(sd_card) != ESP_OK) {
+		/* removed or swapped: the old card's state must go */
+		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
+		sd_card = NULL;
+	}
+	r = sd_card ? 0 : sd_mount();
+	xSemaphoreGive(sd_lock);
+	return r;
 }
 
 static int sd_info(struct sh_ctx *c, int argc, char **argv)
 {
-	if (!sd_card) {
+	if (sd_check()) {
 		sh_puts(c, "no card\n");
 		return 1;
 	}
@@ -268,26 +291,31 @@ static int sd_info(struct sh_ctx *c, int argc, char **argv)
 
 static int sd_cmd_mount(struct sh_ctx *c, int argc, char **argv)
 {
-	if (sd_mount()) {
+	if (sd_check()) {
 		sh_eprintf(c, "sd: no card, or not FAT formatted\n");
 		return 1;
 	}
 	return 0;
 }
 
+/* the card is mounted again when used next */
 static int sd_cmd_unmount(struct sh_ctx *c, int argc, char **argv)
 {
-	if (!sd_card)
-		return 1;
-	esh_unmount("sd");
-	esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
-	sd_card = NULL;
-	return 0;
+	int r = 1;
+
+	xSemaphoreTake(sd_lock, portMAX_DELAY);
+	if (sd_card) {
+		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
+		sd_card = NULL;
+		r = 0;
+	}
+	xSemaphoreGive(sd_lock);
+	return r;
 }
 
 static const struct sh_cmd sd_sub[] = {
 	{ "info",    sd_info,        "info - the card's name, type and size" },
-	{ "mount",   sd_cmd_mount,   "mount - use the card inserted, as /sd" },
+	{ "mount",   sd_cmd_mount,   "mount - use the card inserted now, as /sd" },
 	{ "unmount", sd_cmd_unmount, "unmount - before removing the card (close its files first)" },
 };
 
@@ -317,9 +345,11 @@ void app_main(void)
 		break;
 	}
 #if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+	sd_lock = xSemaphoreCreateMutex();
 	sh_register(&sd_cmds);
-	if (sd_mount())
-		printf("esh: no SD card (\"sd mount\" after inserting one)\n");
+	esh_mount("sd", SD_DIR, 0, sd_fs_info, sd_check);
+	if (sd_check())
+		printf("esh: no SD card (it is used when inserted)\n");
 #endif
 	err = net_init();
 	if (err)

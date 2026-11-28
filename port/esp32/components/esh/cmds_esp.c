@@ -575,4 +575,5 @@ SH_CMD_TABLE(esp_cmds,
 void esp_cmds_register(void)
 {
 	sh_register(&esp_cmds);
+	esh_fs_register();
 }
