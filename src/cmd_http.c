@@ -9,7 +9,7 @@
  *
  * Requests are HTTP/1.0 in close mode, with a Host header and a
  * Content-Length for bodies; the reply ends at its Content-Length or when
- * the server closes. $HTTP receives the status. A status other than 2xx
+ * the server closes. $HTTPSTS receives the status. A status other than 2xx
  * gives status 1, as do connection failures and 10 seconds without data;
  * ^C stops waiting (status 130). Only plain "http://" works, no HTTPS.
  */
@@ -112,7 +112,7 @@ static int h_request(struct http *h, const char *method, const char *url, const 
 	long port = 80;
 	int n, i;
 
-	sh_setvar_int(h->c, "HTTP", 0);
+	sh_setvar_int(h->c, "HTTPSTS", 0);
 	if (prefix(url, "https://")) {
 		sh_eprintf(h->c, "http: no HTTPS, only http:// URLs\n");
 		return -1;
@@ -210,7 +210,7 @@ static int h_reply(struct http *h)
 				h->clen = h->clen * 10 + *p - '0';
 		}
 	}
-	sh_setvar_int(h->c, "HTTP", h->status);
+	sh_setvar_int(h->c, "HTTPSTS", h->status);
 	if (h->status < 200 || h->status > 299) {
 		sh_eprintf(h->c, "http: %d %s\n", h->status, h->reason);
 		return 1;
@@ -518,7 +518,7 @@ static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
 }
 
 SH_CMD_TABLE(sh_http_cmds,
-	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTP" },
+	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS" },
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
 );

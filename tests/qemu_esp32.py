@@ -171,7 +171,7 @@ def run_net(flash, efuse):
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "
                "printf 'GET /hi.txt HTTP/1.0\\r\\n\\r\\n' >&$h; cat <&$h; exec {h}<&-\r" % httpd.server_port)
-        cmd2 = ("x=$(http get http://10.0.2.2:%d/hi.txt); echo \"got $x, status $HTTP\"\r"
+        cmd2 = ("x=$(http get http://10.0.2.2:%d/hi.txt); echo \"got $x, status $HTTPSTS\"\r"
                 % httpd.server_port)
         # a wrong password first, then the right one
         got, end, sent, sent2, tries = b"", time.time() + 30, False, False, 0

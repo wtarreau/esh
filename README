@@ -188,7 +188,7 @@ descriptor number or the name of a variable receiving a free one:
     udp send 192.168.1.10 5000 hello
     udp recv 5000 msg 1000 && echo "$msg from $UDP_FROM:$UDP_PORT"
 
-"http get|post|put|recv|send" makes HTTP requests (status in $HTTP), and
+"http get|post|put|recv|send" makes HTTP requests (status in $HTTPSTS), and
 "urlencode"/"urldecode" prepare and read values for URLs and forms:
 
     http get "http://192.168.1.10/temp?room=$(urlencode "living room")"

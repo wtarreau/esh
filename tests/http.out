@@ -1,9 +1,9 @@
 hello world
-status 0 HTTP=200
+status 0 HTTPSTS=200
 captured: hello world
 5000
 http: 404 Not Found
-status 1 HTTP=404
+status 1 HTTPSTS=404
 /q?room=salle%20%C3%A0%20manger&t=21
 abc|127.0.0.1:47020
 until the close
@@ -15,14 +15,14 @@ hello world
 http: 404 Not Found
 keep
 stored 9
-HTTP=201
+HTTPSTS=201
 stored 5000
 5000
 hello world
 http: no HTTPS, only http:// URLs
 http: bad URL: ftp://x/
 http: cannot connect to 127.0.0.1
-usage: http get|post|put|recv|send ... - HTTP requests, status in $HTTP
+usage: http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS
 http: give the data, or redirect the input
 a%20b%2Fc%3Fd%3D%C3%A9%20~x
 a b c/d %zz %4

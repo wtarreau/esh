@@ -47,10 +47,10 @@ EOF
 sh -c 'python3 srv.py >/dev/null 2>&1 &'
 sleep 0.5
 U=http://127.0.0.1:47020
-http get $U/hello.txt; echo "status $? HTTP=$HTTP"
+http get $U/hello.txt; echo "status $? HTTPSTS=$HTTPSTS"
 x=$(http get $U/hello.txt); echo "captured: $x"
 http get $U/big | wc
-http get $U/missing; echo "status $? HTTP=$HTTP"
+http get $U/missing; echo "status $? HTTPSTS=$HTTPSTS"
 http get "$U/q?room=$(urlencode salle à manger)&t=21"
 http get -H "X-Token: abc" $U/hdr
 http get $U/noclen
@@ -59,7 +59,7 @@ printf 'piped body' | http post -t text/plain $U/form
 http recv $U/big; size big
 mkdir d; http recv $U/hello.txt d/; cat d/hello.txt
 echo keep > kept; http recv $U/missing kept; cat kept
-http put $U/one "some data"; echo "HTTP=$HTTP"
+http put $U/one "some data"; echo "HTTPSTS=$HTTPSTS"
 http put $U/two < big; size put.two
 http send $U/three d/hello.txt; cat put.three
 http get https://example.com/; http get ftp://x/; http get http://127.0.0.1:1/

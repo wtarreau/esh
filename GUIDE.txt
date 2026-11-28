@@ -596,7 +596,7 @@ Datagrams (UDP):
 
 Web servers are easier to reach with "http": "get" prints the body of a
 page, "post" and "put" send data (an argument or the input), "recv" and
-"send" transfer files. $HTTP keeps the status of the last request (200
+"send" transfer files. $HTTPSTS keeps the status of the last request (200
 when it worked, 404 when the page does not exist), and the command fails
 when it is not 2xx. "urlencode" prepares values for a URL or a form:
 
@@ -915,7 +915,7 @@ http send url file
     form (post) or raw bytes (put) unless -t gives another type, and
     print the answer. -H adds a header (up to 4). "recv" saves the body
     into a file, by default (or in a directory ending with '/') named
-    after the last part of the URL; "send" sends a file with PUT. $HTTP
+    after the last part of the URL; "send" sends a file with PUT. $HTTPSTS
     receives the status; the command fails (status 1) when it is not
     2xx, when the server cannot be reached, or after 10 seconds without
     data; ^C stops it. Only "http://", not HTTPS.
