@@ -26,6 +26,7 @@
 #include "sdkconfig.h"
 #include "esp_system.h"
 #include "esp_event.h"
+#include "esp_log.h"
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
 #include "esp_sleep.h"
@@ -372,6 +373,8 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+static int isr_ready;	/* the GPIO interrupt service is installed */
+
 static void IRAM_ATTR gpio_isr(void *arg)
 {
 	BaseType_t woken = pdFALSE;
@@ -409,12 +412,19 @@ static int g_wait(struct sh_ctx *c, int argc, char **argv)
 	/* a level already there */
 	if (i >= 3 && gpio_get_level(n) == (int)(i - 3))
 		return 0;
+	/* the interrupt service, once, unless the application installed it,
+	 * which the driver would complain about
+	 */
+	if (!isr_ready) {
+		esp_log_level_set("gpio", ESP_LOG_NONE);
+		e = gpio_install_isr_service(0);
+		esp_log_level_set("gpio", ESP_LOG_ERROR);
+		isr_ready = e == ESP_OK || e == ESP_ERR_INVALID_STATE;
+	}
 	sem = xSemaphoreCreateBinary();
 	if (!sem)
 		return 1;
-	e = gpio_install_isr_service(0);
-	if ((e != ESP_OK && e != ESP_ERR_INVALID_STATE) ||
-	    gpio_set_intr_type(n, types[i]) != ESP_OK ||
+	if (!isr_ready || gpio_set_intr_type(n, types[i]) != ESP_OK ||
 	    gpio_isr_handler_add(n, gpio_isr, sem) != ESP_OK) {
 		sh_eprintf(c, "gpio: cannot wait on pin %d\n", n);
 		vSemaphoreDelete(sem);
