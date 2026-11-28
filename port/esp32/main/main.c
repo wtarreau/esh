@@ -106,13 +106,19 @@ static struct sh_stream con = {
 	con_getch, con_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, con_ctl
 };
 
+/* messages at startup, before the shell */
+static void msg(const char *s)
+{
+	con_write(&con, s, strlen(s));
+}
+
 static void console_task(void *arg)
 {
 	struct sh_ctx *c = sh_new(&con);
 	void *f;
 
 	if (!c) {
-		con_write(&con, "esh: out of memory\r\n", 20);
+		msg("esh: out of memory\r\n");
 		vTaskDelete(NULL);
 	}
 	sh_set_stack(c, CONFIG_ESH_STACK - STACK_RESERVE);
@@ -251,11 +257,25 @@ static void telnet_task(void *arg)
 
 void app_main(void)
 {
+	const char *err;
+
 	con_init();
-	if (esp_fs_init() < 0)
-		con_write(&con, "esh: no file system\r\n", 21);
+	switch (esp_fs_init()) {
+	case -1:
+		msg("esh: no \"storage\" partition, so no files: flash the whole firmware\r\n"
+		    "     with \"idf.py flash\" (not \"app-flash\") to get the partition table\r\n");
+		break;
+	case -2:
+		msg("esh: the file system cannot be mounted\r\n");
+		break;
+	}
 	esp_cmds_register();
-	esp_net_init();
+	err = esp_net_init();
+	if (err) {
+		msg("esh: no network: ");
+		msg(err);
+		msg("\r\n");
+	}
 #if CONFIG_ESH_TELNET_PORT
 	xTaskCreate(telnet_task, "esh-telnetd", 3072, NULL, 1, NULL);
 #endif

@@ -75,14 +75,27 @@ static void net_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #endif
 }
 
-void esp_net_init(void)
+static const char *net_err = "not started";   /* NULL once working */
+
+const char *esp_net_init(void)
 {
-	esp_err_t e = nvs_flash_init();
+	esp_err_t e;
+
+	/* the IP stack first: sockets must work even without a network */
+#if CONFIG_IDF_TARGET_ESP8266
+	tcpip_adapter_init();
+#else
+	esp_netif_init();
+#endif
+	e = nvs_flash_init();
 
 	if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
 		nvs_flash_erase();
-		nvs_flash_init();
+		e = nvs_flash_init();
 	}
+	/* Wi-Fi keeps its calibration and settings there */
+	if (e == ESP_ERR_NOT_FOUND)
+		return net_err = "no \"nvs\" partition";
 	net_ev = xEventGroupCreate();
 	esp_event_loop_create_default();
 	esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, net_event, NULL);
@@ -95,35 +108,44 @@ void esp_net_init(void)
 		esp_netif_t *nif;
 		esp_eth_config_t ecfg;
 
-		esp_netif_init();
 		nif = esp_netif_new(&ncfg);
 		pcfg.autonego_timeout_ms = 100;
 		ecfg = (esp_eth_config_t)ETH_DEFAULT_CONFIG(esp_eth_mac_new_openeth(&mcfg), esp_eth_phy_new_dp83848(&pcfg));
-		if (esp_eth_driver_install(&ecfg, &eth) == ESP_OK) {
-			esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
-			esp_eth_start(eth);
-		}
+		if (esp_eth_driver_install(&ecfg, &eth) != ESP_OK)
+			return net_err = "no Ethernet";
+		esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
+		esp_eth_start(eth);
 	}
 #else
 	{
 		wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
 		wifi_config_t wc;
 
-#if CONFIG_IDF_TARGET_ESP8266
-		tcpip_adapter_init();
-#else
-		esp_netif_init();
+#if !CONFIG_IDF_TARGET_ESP8266
 		esp_netif_create_default_wifi_sta();
 #endif
 		esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, net_event, NULL);
-		if (esp_wifi_init(&cfg) != ESP_OK)
-			return;
+		e = esp_wifi_init(&cfg);
+		if (e != ESP_OK)
+			return net_err = esp_err_to_name(e);
 		esp_wifi_set_mode(WIFI_MODE_STA);
 		/* a network saved by "wifi connect" is joined again */
 		auto_join = esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0];
-		esp_wifi_start();
+		e = esp_wifi_start();
+		if (e != ESP_OK)
+			return net_err = esp_err_to_name(e);
 	}
 #endif
+	return net_err = NULL;
+}
+
+/* 0 if the network works, otherwise says why */
+static int net_ready(struct sh_ctx *c, const char *cmd)
+{
+	if (!net_err)
+		return 0;
+	sh_eprintf(c, "%s: network not available: %s\n", cmd, net_err);
+	return -1;
 }
 
 #if !CONFIG_ESH_QEMU_ETH
@@ -233,6 +255,8 @@ static const struct sh_cmd wifi_sub[] = {
 
 static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 {
+	if (argc > 1 && net_ready(c, "wifi"))
+		return 1;
 	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
 }
 #endif
@@ -242,6 +266,8 @@ static int c_ip(struct sh_ctx *c, int argc, char **argv)
 {
 	char ip[16];
 
+	if (net_ready(c, "ip"))
+		return 1;
 	ip_str(ip, sizeof(ip), net_ip);
 	sh_setvar(c, "IP", net_ip ? ip : "");
 	if (net_ip)

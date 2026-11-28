@@ -19,6 +19,7 @@
 #include "esp_spiffs.h"
 #else
 #include "esp_littlefs.h"
+#include "esp_partition.h"
 #endif
 #include "sh.h"
 #include "port_esp.h"
@@ -52,6 +53,7 @@ void port_yield(void)
 
 /* ---- file system: directories on LittleFS, flat on SPIFFS ---- */
 
+/* 0 if mounted, -1 without a "storage" partition, -2 if it fails */
 int esp_fs_init(void)
 {
 #if CONFIG_IDF_TARGET_ESP8266
@@ -62,7 +64,9 @@ int esp_fs_init(void)
 		.format_if_mount_failed = true,
 	};
 
-	return esp_vfs_spiffs_register(&conf) == ESP_OK ? 0 : -1;
+	esp_err_t e = esp_vfs_spiffs_register(&conf);
+
+	return e == ESP_OK ? 0 : e == ESP_ERR_NOT_FOUND ? -1 : -2;
 #else
 	esp_vfs_littlefs_conf_t conf = {
 		.base_path = FS_DIR,
@@ -70,9 +74,11 @@ int esp_fs_init(void)
 		.format_if_mount_failed = true,
 	};
 
+	if (!esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, FS_LABEL))
+		return -1;
 	/* a blank flash is reported as corrupted before being formatted */
 	esp_log_level_set("esp_littlefs", ESP_LOG_NONE);
-	return esp_vfs_littlefs_register(&conf) == ESP_OK ? 0 : -1;
+	return esp_vfs_littlefs_register(&conf) == ESP_OK ? 0 : -2;
 #endif
 }
 
