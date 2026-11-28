@@ -556,6 +556,22 @@ Datagrams (UDP):
     udp send 192.168.1.10 5000 "temperature 21"
     udp recv 5000 msg 2000 && echo "$msg from $UDP_FROM"
 
+Web servers are easier to reach with "http": "get" prints the body of a
+page, "post" and "put" send data (an argument or the input), "recv" and
+"send" transfer files. $HTTP keeps the status of the last request (200
+when it worked, 404 when the page does not exist), and the command fails
+when it is not 2xx. "urlencode" prepares values for a URL or a form:
+
+    http get http://192.168.1.10/status
+    t=$(http get "http://192.168.1.10/temp?room=$(urlencode $room)")
+    http post http://192.168.1.10/log "t=$t&room=$(urlencode $room)"
+    http put http://192.168.1.10/data/today < log
+    http recv http://192.168.1.10/scripts/alarm          # saved as "alarm"
+    http send http://192.168.1.10/up/log.txt log
+
+Only plain "http://" works, not HTTPS. "recv" only replaces a file once
+the server agreed to send it.
+
 Host names are resolved by DNS. Wi-Fi boards are connected with "wifi
 connect" (section 9).
 
@@ -811,6 +827,25 @@ history
     Lists the commands typed in this session.
         history
 
+http get [-H header] url
+http post|put [-t type] [-H header] url [data]
+http recv url [file | dir/]
+http send url file
+    HTTP requests. "get" prints the body of the answer, "post" and "put"
+    send data (or the input when no data is given, a file or a pipe) as a
+    form (post) or raw bytes (put) unless -t gives another type, and
+    print the answer. -H adds a header (up to 4). "recv" saves the body
+    into a file, by default (or in a directory ending with '/') named
+    after the last part of the URL; "send" sends a file with PUT. $HTTP
+    receives the status; the command fails (status 1) when it is not
+    2xx, when the server cannot be reached, or after 10 seconds without
+    data; ^C stops it. Only "http://", not HTTPS.
+        http get http://192.168.1.10:8000/hello.txt
+        http post -t application/json http://host/api '{"t": 21}'
+        http get -H "Authorization: Bearer $token" http://host/api/state
+        http recv http://host/scripts/alarm /sd/
+        http send http://host/up/log.txt log
+
 i2c pins sda scl [hz] | scan   (board)
 i2c read addr n [byte...] | write addr byte...   (board)
     Talks to devices on an I2C bus: "pins" sets its pins (with the
@@ -1059,6 +1094,14 @@ unset [-f] name...
     Removes variables, or functions with -f.
         unset tmp count
         unset -f greet
+
+urldecode string...
+urlencode string...
+    Encodes the strings (joined by spaces) for a URL or a form, every
+    character but letters, digits and "-_.~" becoming %XX, or decodes
+    %XX and '+' (a space).
+        urlencode "salle a manger"       salle%20a%20manger
+        urldecode "a%20b+c"              a b c
 
 until list; do list; done
     Runs the body as long as the condition fails.

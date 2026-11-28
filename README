@@ -186,16 +186,24 @@ descriptor number or the name of a variable receiving a free one:
     udp send 192.168.1.10 5000 hello
     udp recv 5000 msg 1000 && echo "$msg from $UDP_FROM:$UDP_PORT"
 
+"http get|post|put|recv|send" makes HTTP requests (status in $HTTP), and
+"urlencode"/"urldecode" prepare and read values for URLs and forms:
+
+    http get "http://192.168.1.10/temp?room=$(urlencode "living room")"
+    http post http://192.168.1.10/log "t=21"
+    http recv http://192.168.1.10/scripts/alarm
+
 Other builtins
 ~~~~~~~~~~~~~~
 
 "echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep 0.5",
 "set", "unset [-f]", "type" (shows function bodies), "history", "help
-[cmd]". "stty [[speed] baud] [erase ^X] [echo|-echo]" shows or changes the
-console settings: the line speed (when the port supports it), an extra erase
-key (^H and ^? always work), and echo, e.g. "stty -echo; read pw; stty
-echo". The Unix port adds "mem read|write|dump|alloc|free", "peek", "poke"
-and "msr read|write" as examples of system-specific commands.
+[cmd]", "date [-u] [-d time | -s time] [+format]" (with $TZ). "stty [[speed]
+baud] [erase ^X] [echo|-echo]" shows or changes the console settings: the
+line speed (when the port supports it), an extra erase key (^H and ^? always
+work), and echo, e.g. "stty -echo; read pw; stty echo". The Unix port adds
+"mem read|write|dump|alloc|free", "peek", "poke" and "msr read|write" as
+examples of system-specific commands.
 
 Differences from the Bourne shell
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
