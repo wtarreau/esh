@@ -172,6 +172,22 @@ written by a script and read back by "autorun":
 An "autorun" script that runs forever keeps the console busy: ^C on the
 console stops it, and "rm autorun" then removes it.
 
+Commands that must run regularly are better given to "at" (once) and
+"every" (periodically, or every day at a given time), which run them in
+the background while the console stays free. "autorun" can create them
+and end, since they are lost at restart:
+
+    every 60 'echo "$(date +%H:%M) $(adc mv 34)" >> /sd/log'
+    every 07:30 alarm                # the script "alarm", every morning
+    at +10m 'echo "tea is ready"'
+    jobs                             # what is planned
+    cancel 2                         # job 2 stops
+
+They run one after the other in a shell of their own, which keeps its
+variables from one job to the next, starts in "/", reads no input, and
+writes on the console. Quoting a command delays its expansions until it
+runs: unquoted, "$(date)" above would be the time of its creation.
+
 The clock starts at January 1st, 1970 at power on. Boards with a network
 set it from a time server once connected ("ntp" shows its state), and
 "date -s" sets it by hand. It keeps running through "reboot" and
@@ -704,6 +720,21 @@ adc read pin | mv pin   (board)
         adc read 34
         v=$(adc mv 35)
 
+at HH:MM[:SS] | +N[s|m|h] command...   (board)
+every N[s|m|h] | HH:MM[:SS] command...   (board)
+    Runs the command (several arguments are joined by spaces) in the
+    background: "at" once, at the next time of the day given or after N
+    seconds, minutes or hours, "every" every N or every day at that time.
+    Times of the day need the clock set, and follow the $TZ of the shell
+    creating the job; intervals count from its creation. $JOB receives
+    the job's number. Jobs run one at a time in their own shell, starting
+    in "/", without input, writing on the console; up to 16 are planned
+    at once, and none survives a restart.
+        every 5m 'echo "$(date +%T) $(adc read 34)" >> log'
+        every 07:30 alarm
+        at 22:00 'gpio write 2 0'
+        at +90s echo done
+
 bootreason   (board)
     Prints why the board started: poweron, reset, software, panic,
     watchdog, brownout, or after "deepsleep": timer or pin. Also sets
@@ -713,6 +744,12 @@ bootreason   (board)
 break [n]
     Leaves the innermost loop, or n nested loops.
         for f in a b c; do [ $f = b ] && break; echo $f; done
+
+cancel id... | all   (board)
+    Removes jobs of "at" and "every", and stops the one running if it is
+    among them.
+        cancel 3
+        cancel all
 
 case word in pattern[|pattern]) list ;; ... esac
     Runs the list of the first pattern matching word. Patterns: * ? [a-z]
@@ -897,6 +934,11 @@ ip   (board)
     has none.
         ip
         ip >/dev/null && echo "telnet $IP"
+
+jobs   (board)
+    Lists the jobs of "at" and "every": number, schedule, next run and
+    command.
+        jobs
 
 local name[=value]...
     Inside a function, makes variables private to it.

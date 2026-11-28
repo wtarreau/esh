@@ -195,6 +195,16 @@ descriptor number or the name of a variable receiving a free one:
     http post http://192.168.1.10/log "t=21"
     http recv http://192.168.1.10/scripts/alarm
 
+Scheduled jobs
+~~~~~~~~~~~~~~
+
+On ESP boards, "at HH:MM[:SS] | +N[s|m|h] cmd..." runs cmd once, and
+"every N[s|m|h] | HH:MM[:SS] cmd..." runs it periodically or every day.
+"jobs" lists them and "cancel id...|all" removes them, stopping a running
+one. They run in a shell of their own, share its variables, read no input
+and write on the console; they are lost at restart, so "autorun" can
+recreate them.
+
 Other builtins
 ~~~~~~~~~~~~~~
 

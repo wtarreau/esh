@@ -151,6 +151,9 @@ Commands of this port
     deepsleep seconds [pin level]   until the time or the pin level
     bootreason                  poweron, reset, software, panic,
                                 watchdog, brownout, timer, pin
+    at HH:MM[:SS] | +N[s|m|h] command...    in the background, once
+    every N[s|m|h] | HH:MM[:SS] command...  periodically, or every day
+    jobs, cancel id...|all      lists or removes them
     mem read addr [width]       width 1, 2 or 4 (default)
     mem write addr value [width]
     mem dump addr [len]

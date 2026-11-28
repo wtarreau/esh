@@ -1,7 +1,7 @@
 # esh as a component: the shell for an ESP-IDF (or ESP8266_RTOS_SDK)
 # application, see include/esh.h. The core is in ../../../../src.
 set(S ../../../../src)
-set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c" "cmds_hw.c"
+set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c" "cmds_hw.c" "jobs.c"
 	"${S}/util.c" "${S}/format.c" "${S}/io.c" "${S}/vars.c" "${S}/expr.c"
 	"${S}/lex.c" "${S}/expand.c" "${S}/exec.c" "${S}/shell.c"
 	"${S}/lineedit.c" "${S}/cmd_core.c" "${S}/cmd_file.c"

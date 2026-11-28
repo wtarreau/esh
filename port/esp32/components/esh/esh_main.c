@@ -147,8 +147,18 @@ static void msg(const char *s)
 		con.write(&con, s, strlen(s));
 }
 
+struct sh_stream *esh_console(void)
+{
+	return cfg.console == ESH_CONSOLE_NONE ? NULL : &con;
+}
+
+int esh_stack(void)
+{
+	return cfg.stack;
+}
+
 /* a shell on stream s, with the configured settings */
-static struct sh_ctx *new_shell(struct sh_stream *s)
+struct sh_ctx *esh_new_shell(struct sh_stream *s)
 {
 	struct sh_ctx *c = sh_new(s);
 
@@ -162,7 +172,7 @@ static struct sh_ctx *new_shell(struct sh_stream *s)
 
 static void console_task(void *arg)
 {
-	struct sh_ctx *c = new_shell(&con);
+	struct sh_ctx *c = esh_new_shell(&con);
 	void *f;
 
 	if (!c) {
@@ -391,7 +401,7 @@ static void session_task(void *arg)
 	struct sh_ctx *c;
 
 	port_sock_send(t->sock, nego, sizeof(nego));
-	if (!tel_login(t) && (c = new_shell(&t->s))) {
+	if (!tel_login(t) && (c = esh_new_shell(&t->s))) {
 		sh_puts(c, "esh ready. Type 'help' for commands.\n");
 		sh_repl(c);
 		sh_destroy(c);
