@@ -269,6 +269,10 @@ void app_main(void)
 		msg("esh: the file system cannot be mounted\r\n");
 		break;
 	}
+#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+	if (esp_sd_mount())
+		msg("esh: no SD card (\"sd mount\" after inserting one)\r\n");
+#endif
 	esp_cmds_register();
 	err = esp_net_init();
 	if (err) {

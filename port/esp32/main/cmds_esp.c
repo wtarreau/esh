@@ -5,6 +5,7 @@
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
+ *   sd [info|mount|unmount]
  *   heap, reboot
  *
  * The Wi-Fi network is kept in the flash by the SDK and joined again at
@@ -541,6 +542,53 @@ static int c_poke(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* ---- SD card ---- */
+
+#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+#include "sdmmc_cmd.h"
+
+static int sd_info(struct sh_ctx *c, int argc, char **argv)
+{
+	sdmmc_card_t *card = esp_sd_card();
+
+	if (!card) {
+		sh_puts(c, "no card\n");
+		return 1;
+	}
+	sh_printf(c, "%s, %s, %lu MB\n", card->cid.name,
+	          card->is_mmc ? "MMC" : (card->ocr & (1 << 30)) ? "SDHC/SDXC" : "SDSC",
+	          (unsigned long)((uint64_t)card->csd.capacity * card->csd.sector_size >> 20));
+	return 0;
+}
+
+static int sd_mount(struct sh_ctx *c, int argc, char **argv)
+{
+	if (esp_sd_mount()) {
+		sh_eprintf(c, "sd: no card, or not FAT formatted\n");
+		return 1;
+	}
+	return 0;
+}
+
+static int sd_unmount(struct sh_ctx *c, int argc, char **argv)
+{
+	return esp_sd_unmount() ? 1 : 0;
+}
+
+static const struct sh_cmd sd_sub[] = {
+	{ "info",    sd_info,    "info - the card's name, type and size" },
+	{ "mount",   sd_mount,   "mount - use the card inserted, as /sd" },
+	{ "unmount", sd_unmount, "unmount - before removing the card (close its files first)" },
+};
+
+static int c_sd(struct sh_ctx *c, int argc, char **argv)
+{
+	if (argc == 1)
+		return sd_info(c, argc, argv);
+	return sh_subcmd(c, argc, argv, sd_sub, sizeof(sd_sub) / sizeof(sd_sub[0]));
+}
+#endif
+
 /* ---- system ---- */
 
 static int c_heap(struct sh_ctx *c, int argc, char **argv)
@@ -565,6 +613,9 @@ SH_CMD_TABLE(esp_cmds,
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
+#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+	{ "sd",     c_sd,     "sd [info|mount|unmount] - the SD card, seen as /sd" },
+#endif
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },

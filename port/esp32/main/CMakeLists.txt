@@ -7,4 +7,5 @@ idf_component_register(
 	     "${S}/cmd_edit.c" "${S}/cmd_net.c"
 	INCLUDE_DIRS "." "../../../include"
 	REQUIRES esp_driver_uart esp_driver_gpio esp_driver_usb_serial_jtag
-	         esp_timer esp_wifi esp_netif esp_eth nvs_flash lwip littlefs)
+	         esp_timer esp_wifi esp_netif esp_eth nvs_flash lwip littlefs
+	         fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_driver_spi)

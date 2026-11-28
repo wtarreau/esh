@@ -1,6 +1,7 @@
 /*
  * esh - ESP-IDF and ESP8266_RTOS_SDK port: time, the file system of the
- * internal flash (LittleFS on ESP32, SPIFFS on ESP8266) and lwIP sockets.
+ * internal flash (LittleFS on ESP32, SPIFFS on ESP8266), the SD card seen
+ * as directory "sd" at its root, and lwIP sockets.
  */
 #include <string.h>
 #include <stdlib.h>
@@ -21,11 +22,24 @@
 #include "esp_littlefs.h"
 #include "esp_partition.h"
 #endif
+#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
+#define HAVE_SD 1
+#include "esp_vfs_fat.h"
+#include "sdmmc_cmd.h"
+#include "driver/gpio.h"
+#if CONFIG_ESH_SD_SDMMC
+#include "driver/sdmmc_host.h"
+#else
+#include "driver/sdspi_host.h"
+#include "driver/spi_common.h"
+#endif
+#endif
 #include "sh.h"
 #include "port_esp.h"
 
 #define FS_DIR   "/f"
 #define FS_LABEL "storage"
+#define SD_DIR   "/sdcard"
 
 /* ---- time ---- */
 
@@ -82,6 +96,93 @@ int esp_fs_init(void)
 #endif
 }
 
+/* ---- SD card, mounted at SD_DIR and seen as "sd" ---- */
+
+#if HAVE_SD
+static sdmmc_card_t *sd_card;
+
+void *esp_sd_card(void)
+{
+	return sd_card;
+}
+
+int esp_sd_mount(void)
+{
+	esp_vfs_fat_sdmmc_mount_config_t mc = {
+		.format_if_mount_failed = false,
+		.max_files = 5,
+		.allocation_unit_size = 16 * 1024,
+	};
+	esp_err_t e;
+
+	if (sd_card)
+		return 0;
+	/* a missing card is not an error worth the driver's messages */
+	esp_log_level_set("*", ESP_LOG_NONE);
+#if CONFIG_ESH_SD_SDMMC
+	sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+	sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+
+	slot.width = CONFIG_ESH_SD_WIDTH;
+	slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+	e = esp_vfs_fat_sdmmc_mount(SD_DIR, &host, &slot, &mc, &sd_card);
+#else
+	static int bus;
+	sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+	sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+
+	if (CONFIG_ESH_SD_OTHER_CS >= 0) {
+		/* the other device must not answer on the bus */
+		gpio_reset_pin(CONFIG_ESH_SD_OTHER_CS);
+		gpio_set_direction(CONFIG_ESH_SD_OTHER_CS, GPIO_MODE_OUTPUT);
+		gpio_set_level(CONFIG_ESH_SD_OTHER_CS, 1);
+	}
+	if (!bus) {
+		spi_bus_config_t bc = {
+			.mosi_io_num = CONFIG_ESH_SD_MOSI,
+			.miso_io_num = CONFIG_ESH_SD_MISO,
+			.sclk_io_num = CONFIG_ESH_SD_SCK,
+			.quadwp_io_num = -1,
+			.quadhd_io_num = -1,
+			.max_transfer_sz = 4096,
+		};
+
+		if (spi_bus_initialize(host.slot, &bc, SDSPI_DEFAULT_DMA) != ESP_OK) {
+			esp_log_level_set("*", ESP_LOG_ERROR);
+			return -1;
+		}
+		bus = 1;
+	}
+	slot.gpio_cs = CONFIG_ESH_SD_CS;
+	slot.host_id = host.slot;
+	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
+#endif
+	esp_log_level_set("*", ESP_LOG_ERROR);
+	if (e != ESP_OK) {
+		sd_card = NULL;
+		return -1;
+	}
+	return 0;
+}
+
+int esp_sd_unmount(void)
+{
+	if (!sd_card)
+		return -1;
+	esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
+	sd_card = NULL;
+	return 0;
+}
+
+/* "sd" or "sd/..." while a card is mounted */
+static int on_sd(const char *name)
+{
+	return sd_card && name[0] == 's' && name[1] == 'd' && (!name[2] || name[2] == '/');
+}
+#else
+#define on_sd(name) 0
+#endif
+
 #define PATH_SZ (SH_PATH_MAX + sizeof(FS_DIR) + 1)
 
 /* path from the core, mapped below the mount point into buf; the root ""
@@ -93,7 +194,10 @@ static const char *fs_path(const char *name, char *buf, int size, int root_ok)
 		return NULL;
 	if (name[0] == '/' || strstr(name, "//") || (*name && name[strlen(name) - 1] == '/'))
 		return NULL;
-	if (sh_snprintf(buf, size, FS_DIR "%s%s", *name ? "/" : "", name) >= size)
+	if (on_sd(name)) {
+		if (sh_snprintf(buf, size, SD_DIR "%s", name + 2) >= size)
+			return NULL;
+	} else if (sh_snprintf(buf, size, FS_DIR "%s%s", *name ? "/" : "", name) >= size)
 		return NULL;
 	return buf;
 }
@@ -191,8 +295,9 @@ int port_fs_stat(const char *name, long *size)
 	char path[PATH_SZ];
 	struct stat st;
 
-	if (!*name)
-		return 1;	/* the mount point cannot be stat()ed on SPIFFS */
+	/* mount points cannot be stat()ed on SPIFFS nor FAT */
+	if (!*name || (on_sd(name) && !name[2]))
+		return 1;
 	if (!fs_path(name, path, sizeof(path), 0) || stat(path, &st))
 		return -1;
 	if (S_ISDIR(st.st_mode))
@@ -233,6 +338,20 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 		n++;
 	}
 	closedir(d);
+#if HAVE_SD
+	/* the card appears as directory "sd" at the root, above a directory of
+	 * the flash of the same name
+	 */
+	if (!*dir && sd_card) {
+		for (i = 0; i < n && strcmp(names[i], "sd"); i++)
+			;
+		if (i == n && (nn = realloc(names, (n + 1) * sizeof(*names)))) {
+			names = nn;
+			if ((names[n] = strdup("sd")))
+				n++;
+		}
+	}
+#endif
 	if (n)
 		qsort(names, n, sizeof(*names), name_cmp);
 	for (i = 0; i < n; i++) {
@@ -248,11 +367,22 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	return 0;
 }
 
-/* in kB, like the other ports */
+/* in kB, as SD cards are larger than a long */
 int port_fs_info(const char *dir, long *total, long *used)
 {
 	size_t t, u;
 
+#if HAVE_SD
+	if (on_sd(dir)) {
+		uint64_t tb, fb;
+
+		if (esp_vfs_fat_info(SD_DIR, &tb, &fb) != ESP_OK)
+			return -1;
+		*total = tb >> 10;
+		*used = (tb - fb) >> 10;
+		return 0;
+	}
+#endif
 #if CONFIG_IDF_TARGET_ESP8266
 	if (esp_spiffs_info(FS_LABEL, &t, &u) != ESP_OK)
 #else
