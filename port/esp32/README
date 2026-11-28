@@ -121,13 +121,14 @@ directory "/sd", mounted at startup:
     cd /sd/data
 
 The card may be removed, inserted or swapped between two commands: before
-using it, the shell asks the card for its status, and a card inserted since
-is mounted then. "/sd" is not shown while there is no card. "mount" checks
-all the file systems at once and lists them, "sd" shows the card, and "sd
-unmount" writes everything out before a removal (the card is mounted again
-when used next). Files open on a card that is removed are lost. Long file
-names are supported. "df" shows the space of the file system of the current
-directory, or of the one given: "df /sd".
+using it, the shell reads its first sector again, which a card inserted
+since cannot return (or returns different), and mounts what is in the slot
+then. "/sd" is not shown while there is no card. "mount" checks all the file
+systems at once and lists them, "sd" shows the card, and "sd unmount" writes
+everything out before a removal (the card is mounted again when used next).
+Files open on a card that is removed are lost. Long file names are
+supported. "df" shows the space of the file system of the current directory,
+or of the one given: "df /sd".
 
 Commands of this port
 ---------------------

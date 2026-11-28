@@ -173,14 +173,19 @@ static int fs_init(void)
 /* ---- SD card, mounted at SD_DIR and seen as "sd" ----
  *
  * The card may be removed, inserted or swapped at any time between two
- * commands: before it is used, sd_check() asks it for its status, which a
- * card inserted since cannot answer (it is not even initialized; on SPI,
- * not in SPI mode), and then mounts what is in the slot again.
+ * commands: before it is used, sd_check() reads its first sector again and
+ * compares it with the one read at mount time. A card inserted since is
+ * not initialized and cannot return data (on SPI, it is not even in SPI
+ * mode, and its silence reads as a valid status, so that a status command
+ * does not tell), and a different card has a different first sector (its
+ * partition table or boot sector, which writing files does not change).
+ * What is in the slot is then mounted again.
  */
 
 #if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
+#include "esp_heap_caps.h"
 #include "driver/gpio.h"
 #if CONFIG_ESH_SD_SDMMC
 #include "driver/sdmmc_host.h"
@@ -190,6 +195,7 @@ static int fs_init(void)
 #endif
 
 static sdmmc_card_t *sd_card;
+static uint8_t *sd_sec0, *sd_buf;	/* sector 0 at mount time, read buffer */
 static SemaphoreHandle_t sd_lock;	/* shells may check it at once */
 
 static int sd_fs_info(const char *path, long *total, long *used)
@@ -253,6 +259,10 @@ static int sd_mount(void)
 	slot.host_id = host.slot;
 	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
 #endif
+	if (e == ESP_OK && sdmmc_read_sectors(sd_card, sd_sec0, 0, 1) != ESP_OK) {
+		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
+		e = ESP_FAIL;
+	}
 	esp_log_level_set("*", ESP_LOG_ERROR);
 	if (e != ESP_OK) {
 		sd_card = NULL;
@@ -261,13 +271,24 @@ static int sd_mount(void)
 	return 0;
 }
 
+/* 1 if the mounted card is still there and the same, with sd_lock held */
+static int sd_same(void)
+{
+	esp_err_t e;
+
+	esp_log_level_set("*", ESP_LOG_NONE);
+	e = sdmmc_read_sectors(sd_card, sd_buf, 0, 1);
+	esp_log_level_set("*", ESP_LOG_ERROR);
+	return e == ESP_OK && !memcmp(sd_buf, sd_sec0, 512);
+}
+
 /* 0 if a card is mounted and still answers, after mounting it if needed */
 static int sd_check(void)
 {
 	int r;
 
 	xSemaphoreTake(sd_lock, portMAX_DELAY);
-	if (sd_card && sdmmc_get_status(sd_card) != ESP_OK) {
+	if (sd_card && !sd_same()) {
 		/* removed or swapped: the old card's state must go */
 		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
 		sd_card = NULL;
@@ -346,10 +367,17 @@ void app_main(void)
 	}
 #if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
 	sd_lock = xSemaphoreCreateMutex();
-	sh_register(&sd_cmds);
-	esh_mount("sd", SD_DIR, 0, sd_fs_info, sd_check);
-	if (sd_check())
-		printf("esh: no SD card (it is used when inserted)\n");
+	/* DMA capable, for the SD/MMC and SPI hosts */
+	sd_sec0 = heap_caps_malloc(512, MALLOC_CAP_DMA);
+	sd_buf = heap_caps_malloc(512, MALLOC_CAP_DMA);
+	if (!sd_lock || !sd_sec0 || !sd_buf)
+		printf("esh: out of memory for the SD card\n");
+	else {
+		sh_register(&sd_cmds);
+		esh_mount("sd", SD_DIR, 0, sd_fs_info, sd_check);
+		if (sd_check())
+			printf("esh: no SD card (it is used when inserted)\n");
+	}
 #endif
 	err = net_init();
 	if (err)
