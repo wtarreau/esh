@@ -285,7 +285,8 @@ port, and README for the language.
 
   "esh: no SD card"
       No card, a card not formatted in FAT (FAT32 or FAT16), or wrong
-      pins in the configuration. "sd mount" retries once a card is in.
+      pins in the configuration. A card inserted later is used as soon as
+      a command uses /sd; "mount" shows whether it is seen.
 
   "esh: too many sessions"
       The telnet sessions are all in use; "exit" in one of them.

@@ -220,9 +220,12 @@ like between directories, and the card's own directories work as usual:
     $ mv log.old /sd/
     $ cd /sd/photos
 
-A card inserted after the start is mounted with "sd mount"; "sd unmount"
-must be used before removing a card. "df" shows the space of the file
-system of the current directory, so "df" in /sd shows the card's.
+The card may be removed, inserted or changed between two commands: the
+next command using /sd sees the new card, and /sd disappears while there
+is no card. Files still open on a card that is removed are lost, and "sd
+unmount" before removing it makes sure everything was written. "mount"
+lists the file systems, checking them all. "df" shows the space of the
+file system of the current directory, so "df" in /sd shows the card's.
 
 Names: letters, digits, '.', '-' and '_' are safe everywhere. Spaces work
 if the names are quoted ("my file"), but are best avoided. Names starting
@@ -792,6 +795,13 @@ mkdir dir...
     Creates directories (not on SPIFFS).
         mkdir lib logs
 
+mount
+    Lists the file systems: where they appear, their mount point in the
+    system, their size and use. Removable ones (the SD card) are checked
+    first, so a card inserted is mounted and a card removed shows as "not
+    available".
+        mount
+
 mv from to|dir
     Renames or moves a file or directory; into the directory if "to" is
     one. Files are also moved between the flash and the SD card.
@@ -873,9 +883,10 @@ set [-x|+x] [--] [args...]
         set -- a b c; echo $2
 
 sd [info|mount|unmount]   (board)
-    Shows the SD card (name, type, size), mounts a card inserted after
-    the start as /sd, or unmounts it before it is removed. Close the
-    files open on the card before unmounting it.
+    Shows the SD card (name, type, size), mounts the card inserted now
+    as /sd (which the next command using /sd would do anyway), or writes
+    everything out before the card is removed. Close the files open on
+    the card first.
         sd
         sd unmount
 

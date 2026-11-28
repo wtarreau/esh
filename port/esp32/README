@@ -120,10 +120,14 @@ directory "/sd", mounted at startup:
     mv log.old /sd                  # moved from the flash to the card
     cd /sd/data
 
-"sd" shows the card, "sd mount" mounts a card inserted later, and "sd
-unmount" must be used before removing it, with its files closed. Long
-file names are supported. "df" shows the space of the file system of the
-current directory, or of the one given: "df /sd".
+The card may be removed, inserted or swapped between two commands: before
+using it, the shell asks the card for its status, and a card inserted since
+is mounted then. "/sd" is not shown while there is no card. "mount" checks
+all the file systems at once and lists them, "sd" shows the card, and "sd
+unmount" writes everything out before a removal (the card is mounted again
+when used next). Files open on a card that is removed are lost. Long file
+names are supported. "df" shows the space of the file system of the current
+directory, or of the one given: "df /sd".
 
 Commands of this port
 ---------------------
@@ -136,6 +140,7 @@ Commands of this port
     mem dump addr [len]
     peek addr, poke addr value  a byte
     passwd [-r|password]        shows or sets the telnet password
+    mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
     heap                        free memory, lowest since boot, largest
                                 block
@@ -218,7 +223,7 @@ in its own tasks while the application goes on:
         struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
         ... NVS, network, file systems, as usual ...
-        esh_mount("", "/littlefs", 0, NULL);  /* the files, if any */
+        esh_mount("", "/littlefs", 0, NULL, NULL);   /* the files */
         sh_register(&my_cmds);                /* its own commands */
         esh_start(&cfg);
         ... the application goes on ...
@@ -238,8 +243,10 @@ in its own tasks while the application goes on:
   - esh_mount() shows file systems mounted by the application: "" is the
     root, another name a directory at the root (the firmware shows its SD
     card as "sd"). ESH_FLAT is for SPIFFS. The info function, if given,
-    tells "df" the size and use in kB. esh_unmount() removes one, for
-    instance when a card is removed.
+    tells "df" the size and use in kB. The check function, if given, is
+    for removable media: called before the file system is used, it says
+    whether it is usable, after mounting it again if the medium changed
+    (see sd_check() in main/main.c). esh_unmount() removes a mount.
   - The application's commands are tables of "struct sh_cmd" (see
     ../../include/sh.h), registered with sh_register(). They run in the
     shell's tasks, concurrently with the application: data shared with it
