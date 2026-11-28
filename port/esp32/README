@@ -156,6 +156,7 @@ Commands of this port
     mem dump addr [len]
     peek addr, poke addr value  a byte
     passwd [-r|password]        shows or sets the telnet password
+    ntp [server | off]          time server: state, another one, stop
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
     heap                        free memory, lowest since boot, largest
@@ -200,6 +201,8 @@ Menu "esh", the shell itself:
   telnet sessions     2        at once
   telnet password     yes      required from telnet clients
   wifi command        yes      (not with the QEMU Ethernet)
+  time zone           (UTC)    initial $TZ of the shells, e.g.
+                               CET-1CEST,M3.5.0,M10.5.0/3
   I2C SDA, SCL pins   21, 22   default pins of "i2c" (-1 on the other
                                chips: "i2c pins" first)
 
@@ -207,6 +210,8 @@ Menu "esh firmware", what the firmware sets up for it:
 
   option              default  meaning
   ------------------  -------  -------------------------------------------
+  time server         pool.ntp.org  sets the clock once the network is
+                               up; empty: only with "ntp"
   Wi-Fi network       (none)   joined at startup until "wifi connect"
   Wi-Fi password               saves another one
   SD card             none     SD/MMC slot (1 or 4 bits), or SPI bus with

@@ -172,6 +172,23 @@ written by a script and read back by "autorun":
 An "autorun" script that runs forever keeps the console busy: ^C on the
 console stops it, and "rm autorun" then removes it.
 
+The clock starts at January 1st, 1970 at power on. Boards with a network
+set it from a time server once connected ("ntp" shows its state), and
+"date -s" sets it by hand. It keeps running through "reboot" and
+"deepsleep", not when the power is removed. "date" shows the time in the
+time zone given by $TZ, UTC if unset, written as the C library does on
+Unix: the standard abbreviation, the hours to add to get UTC, then the
+summer time abbreviation and when it starts and ends (month, week, day of
+week, from 1 to 5 and 0 = Sunday, then the hour):
+
+    TZ=CET-1CEST,M3.5.0,M10.5.0/3      # central Europe
+    TZ=GMT0BST,M3.5.0/1,M10.5.0        # United Kingdom
+    TZ=EST5EDT,M3.2.0,M11.1.0          # US east coast
+    TZ=JST-9                           # Japan, no summer time
+
+Each session has its own $TZ: put it in "autorun" for the console, and
+set it in the firmware ("idf.py menuconfig") for all sessions.
+
 
 4. Files and directories
 ------------------------
@@ -687,6 +704,20 @@ cp from to|dir
         cp notes notes.bak
         cp notes lib
 
+date [-u] [-d time | -s time] [+format]
+    Prints the current time, or the time given by -d, in the time zone
+    of $TZ (-u: in UTC). -s sets the clock. A time is "YYYY-MM-DD",
+    "YYYY-MM-DD HH:MM[:SS]" (or with a 'T' between them), "HH:MM[:SS]"
+    today, or "@seconds" since 1970. The format is text with %Y (year),
+    %m, %d, %e (day, space padded), %H, %M, %S, %I (12-hour), %p (AM/PM),
+    %a, %b (day and month names), %j (day of the year), %u (1 = Monday
+    to 7), %w (0 = Sunday to 6), %Z, %z (zone), %s (seconds since 1970),
+    %F (%Y-%m-%d), %T (%H:%M:%S), %R (%H:%M), %n, %t and %%.
+        date +%H:%M
+        date -s "2026-11-28 19:30"
+        start=$(date +%s); ...; echo $(( $(date +%s) - start )) s
+        date -d @1800000000
+
 deepsleep seconds [pin level]   (board)
     Stops almost everything (a few microamperes) until the time is over
     or the pin reaches the level (0 seconds: no timer), then the board
@@ -846,6 +877,15 @@ mv from to|dir
     one. Files are also moved between the flash and the SD card.
         mv log log.old
         mv test.esh lib
+
+ntp [server | off]   (board)
+    Without argument, tells the time server used, if the clock is set
+    yet (status 0 if so). With a server, uses it and waits up to 15
+    seconds for the clock to be set (status 1 if not yet, it keeps
+    trying). "off" stops it. The firmware starts it with pool.ntp.org
+    by default.
+        ntp
+        ntp 192.168.1.1
 
 passwd [-r | password]   (board)
     Shows the telnet password, sets a new one (1 to 31 characters, no
@@ -1066,7 +1106,7 @@ Waiting for a button on GPIO0 (pressed = 0), with a timeout:
 Logging a value every minute, keeping the log small:
 
     log() {
-        echo "$MS $1" >> log
+        echo "$(date +'%F %T') $1" >> log
         (( $(size log) > 4000 )) && mv log log.old
     }
     while true; do log "$(gpio read 4)"; sleep 60; done

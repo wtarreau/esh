@@ -13,7 +13,8 @@ one shell context per console.
   group    functions
   -------  -----------------------------------------------------------------
   time     "port_ms()", "port_sleep_ms()", "port_yield()" (feed the
-           watchdog)
+           watchdog), and with "SH_CLOCK=1" the wall clock for "date":
+           "port_time()" (seconds since 1970, UTC) and "port_settime()"
   files    "port_fs_open/read/write/seek/close/remove/rename",
            "port_fs_mkdir/rmdir/stat/list/info"
   network  "port_tcp_connect/listen/accept",
@@ -117,6 +118,8 @@ Set these with "-D..." or in a header named by
                                                     (at most 10)
   "SH_NET", "SH_EDIT"  1        as needed           tcp/udp and edit
                                                     commands (~3.5 KB each)
+  "SH_CLOCK"           1        as needed           "date", with its own
+                                                    calendar and $TZ rules
   "sh_malloc" & co     libc                         allocator
 
 Stack: scripts are executed by a recursive parser. Each level of function
