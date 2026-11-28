@@ -136,6 +136,21 @@ Commands of this port
     gpio read n                 level of pin n
     gpio write n v              drives pin n (set "gpio mode n out" first)
     gpio mode n in|out|od|up|down|float
+    gpio wait n rise|fall|any|0|1 [ms]   until it happens (status 0) or
+                                ms pass (status 1)
+    i2c pins sda scl [hz]       I2C bus (GPIO21 and 22 by default on the
+                                ESP32), at 100 kHz by default
+    i2c scan                    addresses that answer
+    i2c read addr n [byte...]   writes the bytes, then reads n
+    i2c write addr byte...
+    spi pins mosi miso sck      SPI bus (SPI2), unless already set up
+    spi xfer cs [-f hz] [-m mode] byte...   prints the bytes received
+    adc read pin, adc mv pin    raw value or millivolts
+    pwm pin freq duty[%|us]     square wave; duty in % or in us
+    pwm pin off
+    deepsleep seconds [pin level]   until the time or the pin level
+    bootreason                  poweron, reset, software, panic,
+                                watchdog, brownout, timer, pin
     mem read addr [width]       width 1, 2 or 4 (default)
     mem write addr value [width]
     mem dump addr [len]
@@ -146,6 +161,22 @@ Commands of this port
     heap                        free memory, lowest since boot, largest
                                 block
     reboot
+
+Bytes read on I2C and SPI are printed in hex on one line, for "set --
+$(...)" and arithmetic. These commands take the hardware over: an
+application embedding esh should not use the same peripherals meanwhile.
+On the ESP32, ADC2 (GPIO0, 2, 4, 12 to 15, 25 to 27) cannot be read while
+Wi-Fi runs. "deepsleep" stops the board until the time is over or the
+pin is at the level (RTC pins only on the ESP32), and it then starts
+again, running "autorun", where "bootreason" tells why.
+
+On the ODROID-GO: the buttons A, B, SELECT, START, MENU and VOLUME are
+GPIO32, 33, 27, 39, 13 and 0 (0 when pressed), the cross is analog on
+GPIO34 (X) and 35 (Y), and the blue LED is GPIO2:
+
+    gpio mode 32 up; gpio wait 32 0; echo A pressed
+    adc read 34                     # about 0 at rest, higher left or right
+    pwm 2 1000 10                   # the LED, dimmed
 
 "mem", "peek" and "poke" accept the internal RAM and the flash-mapped
 data with any width, and the peripheral registers with 32-bit aligned
@@ -169,6 +200,8 @@ Menu "esh", the shell itself:
   telnet sessions     2        at once
   telnet password     yes      required from telnet clients
   wifi command        yes      (not with the QEMU Ethernet)
+  I2C SDA, SCL pins   21, 22   default pins of "i2c" (-1 on the other
+                               chips: "i2c pins" first)
 
 Menu "esh firmware", what the firmware sets up for it:
 

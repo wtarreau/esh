@@ -643,6 +643,19 @@ name() { list; }
         hello() { echo "Hello $1"; }
         hello Bob
 
+adc read pin | mv pin   (board)
+    Reads an analog input: the raw value (0 to 4095 on the ESP32), or
+    millivolts (0 to about 3100). On the ESP32, the pins of ADC2 cannot
+    be read while Wi-Fi is on: use GPIO32 to 39.
+        adc read 34
+        v=$(adc mv 35)
+
+bootreason   (board)
+    Prints why the board started: poweron, reset, software, panic,
+    watchdog, brownout, or after "deepsleep": timer or pin. Also sets
+    $BOOTREASON, so that "autorun" can tell a wake up from a power on.
+        [ "$(bootreason)" = timer ] && echo "woken up by the timer"
+
 break [n]
     Leaves the innermost loop, or n nested loops.
         for f in a b c; do [ $f = b ] && break; echo $f; done
@@ -673,6 +686,15 @@ cp from to|dir
     Copies a file; into the directory if "to" is one.
         cp notes notes.bak
         cp notes lib
+
+deepsleep seconds [pin level]   (board)
+    Stops almost everything (a few microamperes) until the time is over
+    or the pin reaches the level (0 seconds: no timer), then the board
+    starts again, running "autorun". On the ESP32 only some pins can wake
+    it (0, 2, 4, 12 to 15, 25 to 27, 32 to 39); on the ESP8266 only the
+    time, with GPIO16 wired to RST.
+        deepsleep 600
+        deepsleep 0 33 0
 
 df [dir]
     Shows the size, the space used and the space free in kB, of the file
@@ -729,10 +751,15 @@ for name [in words...]; do list; done
         for pin in 2 4 5; do gpio mode $pin out; done
 
 gpio read n | write n value | mode n in|out|od|up|down|float   (board)
+gpio wait n rise|fall|any|0|1 [ms]   (board)
     Reads or drives a pin. "mode" sets it as input, output, open drain
-    output, or enables a pull-up, pull-down or no pull resistor.
+    output, or enables a pull-up, pull-down or no pull resistor. "wait"
+    waits until the pin rises, falls, changes, or is at 0 or 1, with
+    status 0, or until ms milliseconds pass (status 1); ^C stops it. It
+    sees pulses too short to be read in a loop.
         gpio mode 2 out; gpio write 2 1
         level=$(gpio read 0)
+        gpio mode 0 up; gpio wait 0 fall && echo pressed
 
 heap   (board)
     Shows the free memory, the lowest it has been since the start, and
@@ -752,6 +779,18 @@ hexdump [file|-] [offset [len]]
 history
     Lists the commands typed in this session.
         history
+
+i2c pins sda scl [hz] | scan   (board)
+i2c read addr n [byte...] | write addr byte...   (board)
+    Talks to devices on an I2C bus: "pins" sets its pins (with the
+    internal pull-ups) and speed (100000 by default; GPIO21 and 22 are
+    used if not set on the ESP32), "scan" lists the addresses that
+    answer, "read" writes the bytes given (usually a register number)
+    then reads n bytes, "write" writes bytes. Bytes are printed in hex on
+    one line. The status is 1 when the device does not answer.
+        i2c scan
+        i2c write 0x48 1 0x60
+        set -- $(i2c read 0x48 2 0); echo $(( ($1 << 8 | $2) >> 4 ))
 
 if list; then list; [elif list; then list;]... [else list;] fi
     Runs the "then" part of the first condition that succeeds, otherwise
@@ -838,6 +877,14 @@ pwd
     Prints the current directory.
         pwd
 
+pwm pin freq duty[%|us] | pwm pin off   (board)
+    Outputs a square wave on a pin: freq in Hz, duty in % of the period
+    (0 to 100) or as a pulse length in microseconds (servos). Up to 8 pins
+    at once, with up to 4 different frequencies.
+        pwm 2 1000 25             # an LED at a quarter of its brightness
+        pwm 13 50 1500us          # a servo in its middle position
+        pwm 2 off
+
 read [-F sep] [-p prompt] [-t ms] [var...]
     Reads a line from its input and splits it into words, one per
     variable, the last one getting the rest. Without variable, the line
@@ -909,6 +956,15 @@ source file [args...]
     $2...; its variables and functions remain afterwards.
         source lib/functions
         source setup fast
+
+spi pins mosi miso sck | xfer cs [-f hz] [-m mode] byte...   (board)
+    Talks to a device on the SPI bus: "pins" sets the bus up, unless it
+    already is (by the SD card on the ODROID-GO), "xfer" selects the
+    device with its chip select pin (-1: none), sends the bytes at 1 MHz
+    in mode 0 unless -f and -m say otherwise, and prints the bytes
+    received meanwhile, in hex.
+        spi pins 23 19 18
+        spi xfer 5 0x9f 0 0 0
 
 stty [[speed] baud] [erase ^X] [echo|-echo]
     Shows or changes the console settings (speed, extra erase key, echo
