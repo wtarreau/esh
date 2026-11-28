@@ -6,6 +6,7 @@
  *   ip
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
+ *   gpio wait n rise|fall|any|0|1 [ms]
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
  *   heap, reboot
@@ -24,6 +25,7 @@
 #include "sdkconfig.h"
 #include "esp_system.h"
 #include "esp_event.h"
+#include "freertos/semphr.h"
 #include "driver/gpio.h"
 #if CONFIG_ESH_CMD_WIFI
 #include "esp_wifi.h"
@@ -39,6 +41,7 @@
 #endif
 #include "esh.h"
 #include "esh_priv.h"
+#include "sh_port.h"
 
 /* ---- network ---- */
 
@@ -367,10 +370,77 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+static void IRAM_ATTR gpio_isr(void *arg)
+{
+	BaseType_t woken = pdFALSE;
+
+	xSemaphoreGiveFromISR((SemaphoreHandle_t)arg, &woken);
+	if (woken)
+		portYIELD_FROM_ISR();
+}
+
+/* waits for an edge or a level, by interrupt so that short pulses count;
+ * 0 when it comes, 1 on timeout or ^C
+ */
+static int g_wait(struct sh_ctx *c, int argc, char **argv)
+{
+	static const char *const names[] = { "rise", "fall", "any", "0", "1" };
+	static const gpio_int_type_t types[] = {
+		GPIO_INTR_POSEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_ANYEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_POSEDGE
+	};
+	SemaphoreHandle_t sem;
+	unsigned long start;
+	sh_int ms = -1;
+	esp_err_t e;
+	unsigned i;
+	int n, r = 1;
+
+	if (argc < 3 || argc > 4)
+		return sh_usage(c, "gpio");
+	n = gpio_num(c, argv[1]);
+	if (n < 0 || (argc == 4 && sh_arg_int(c, argv[3], &ms)))
+		return 1;
+	for (i = 0; i < sizeof(names) / sizeof(names[0]) && strcmp(argv[2], names[i]); i++)
+		;
+	if (i == sizeof(names) / sizeof(names[0]))
+		return sh_usage(c, "gpio");
+	/* a level already there */
+	if (i >= 3 && gpio_get_level(n) == (int)(i - 3))
+		return 0;
+	sem = xSemaphoreCreateBinary();
+	if (!sem)
+		return 1;
+	e = gpio_install_isr_service(0);
+	if ((e != ESP_OK && e != ESP_ERR_INVALID_STATE) ||
+	    gpio_set_intr_type(n, types[i]) != ESP_OK ||
+	    gpio_isr_handler_add(n, gpio_isr, sem) != ESP_OK) {
+		sh_eprintf(c, "gpio: cannot wait on pin %d\n", n);
+		vSemaphoreDelete(sem);
+		return 1;
+	}
+#if !CONFIG_IDF_TARGET_ESP8266
+	gpio_intr_enable(n);
+#endif
+	start = port_ms();
+	while (!sh_break(c)) {
+		if (xSemaphoreTake(sem, pdMS_TO_TICKS(50)) == pdTRUE) {
+			r = 0;
+			break;
+		}
+		if (ms >= 0 && port_ms() - start >= (unsigned long)ms)
+			break;
+	}
+	gpio_isr_handler_remove(n);
+	gpio_set_intr_type(n, GPIO_INTR_DISABLE);
+	vSemaphoreDelete(sem);
+	return r;
+}
+
 static const struct sh_cmd gpio_sub[] = {
 	{ "read",  g_read,  "read n - prints the level of pin n" },
 	{ "write", g_write, "write n v - drives pin n to v (0 or 1)" },
 	{ "mode",  g_mode,  "mode n in|out|od|up|down|float - direction or pull" },
+	{ "wait",  g_wait,  "wait n rise|fall|any|0|1 [ms] - until it happens (status 0) or ms pass (1)" },
 };
 
 static int c_gpio(struct sh_ctx *c, int argc, char **argv)
