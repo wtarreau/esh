@@ -68,6 +68,9 @@ static void core_init(void)
 #if SH_EDIT
 	sh_register(&sh_edit_cmds);
 #endif
+#if SH_CLOCK
+	sh_register(&sh_time_cmds);
+#endif
 	sh_register(&sh_file_cmds);
 	sh_register(&sh_core_cmds);
 }

@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -28,6 +29,21 @@ unsigned long port_ms(void)
 void port_sleep_ms(unsigned long ms)
 {
 	vTaskDelay(ms ? pdMS_TO_TICKS(ms) : 1);
+}
+
+long long port_time(void)
+{
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return tv.tv_sec;
+}
+
+int port_settime(long long t)
+{
+	struct timeval tv = { .tv_sec = t };
+
+	return settimeofday(&tv, NULL);
 }
 
 /* lets the idle task run now and then for the task watchdog */

@@ -31,6 +31,21 @@ void port_yield(void)
 {
 }
 
+long long port_time(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return ts.tv_sec;
+}
+
+int port_settime(long long t)
+{
+	struct timespec ts = { .tv_sec = t };
+
+	return clock_settime(CLOCK_REALTIME, &ts);
+}
+
 /* ---- file system: below the current directory (esh -d dir) ---- */
 
 /* files are file descriptors stored as fd+1 so that 0 is never valid */

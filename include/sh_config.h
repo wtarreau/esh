@@ -47,6 +47,9 @@
 #ifndef SH_EDIT
 #define SH_EDIT           1      /* 'edit' command */
 #endif
+#ifndef SH_CLOCK
+#define SH_CLOCK          1      /* 'date', needs port_time() / port_settime() */
+#endif
 
 /* memory allocator */
 #ifndef sh_malloc

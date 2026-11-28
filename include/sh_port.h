@@ -51,6 +51,10 @@ struct sh_stream {
 unsigned long port_ms(void);              /* monotonic milliseconds */
 void port_sleep_ms(unsigned long ms);
 void port_yield(void);                    /* feed watchdogs, let other tasks run */
+#if SH_CLOCK
+long long port_time(void);                /* wall clock: seconds since 1970, UTC */
+int  port_settime(long long t);           /* 0 if the clock was set */
+#endif
 
 /* file system. Paths are relative to its root, which is "": components
  * separated by single '/', never "." nor "..", no leading nor trailing
