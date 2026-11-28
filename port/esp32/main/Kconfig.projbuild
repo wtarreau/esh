@@ -45,18 +45,18 @@ config ESH_SD_WIDTH
 	  GPIO13 free; 4 is faster.
 
 config ESH_SD_MOSI
-	int "SPI MOSI pin"
-	depends on ESH_SD_SPI
+	int "SPI MOSI pin (SD card and LCD)"
+	depends on ESH_SD_SPI || ESH_LCD_ILI9341
 	default 23
 
 config ESH_SD_MISO
-	int "SPI MISO pin"
-	depends on ESH_SD_SPI
+	int "SPI MISO pin (SD card and LCD)"
+	depends on ESH_SD_SPI || ESH_LCD_ILI9341
 	default 19
 
 config ESH_SD_SCK
-	int "SPI clock pin"
-	depends on ESH_SD_SPI
+	int "SPI clock pin (SD card and LCD)"
+	depends on ESH_SD_SPI || ESH_LCD_ILI9341
 	default 18
 
 config ESH_SD_CS
@@ -71,6 +71,50 @@ config ESH_SD_OTHER_CS
 	help
 	  Another device sharing the bus (the LCD of the ODROID-GO on GPIO5)
 	  must stay deselected, otherwise it disturbs the card.
+
+choice ESH_LCD
+	prompt "Display, drawn by the \"lcd\" command"
+	default ESH_LCD_NONE
+
+config ESH_LCD_NONE
+	bool "none"
+
+config ESH_LCD_ILI9341
+	bool "ILI9341 320x240 on the SPI bus (e.g. ODROID-GO)"
+	depends on !IDF_TARGET_ESP8266
+endchoice
+
+config ESH_LCD_CS
+	int "LCD chip select pin"
+	depends on ESH_LCD_ILI9341
+	default 5
+
+config ESH_LCD_DC
+	int "LCD data/command pin"
+	depends on ESH_LCD_ILI9341
+	default 21
+
+config ESH_LCD_BL
+	int "LCD backlight pin (-1: none)"
+	depends on ESH_LCD_ILI9341
+	default -1
+
+config ESH_LCD_MHZ
+	int "LCD SPI clock (MHz)"
+	depends on ESH_LCD_ILI9341
+	range 1 80
+	default 40
+
+config ESH_LCD_MADCTL
+	hex "LCD memory access control (orientation, RGB/BGR)"
+	depends on ESH_LCD_ILI9341
+	default 0x28
+	help
+	  The ILI9341's MADCTL register: 0x20 swaps rows and columns (the
+	  landscape mode, required); then 0x40 flips the picture
+	  vertically and 0x80 horizontally; 0x08 selects BGR panels.
+	  Toggle 0x40 if it is upside down, 0x80 if mirrored, 0x08 if red
+	  and blue are swapped. The ODROID-GO needs 0xe8.
 
 config ESH_QEMU_ETH
 	bool "Ethernet of QEMU (OpenCores MAC) instead of Wi-Fi"

@@ -185,7 +185,8 @@ and end, since they are lost at restart:
 
 They run one after the other in a shell of their own, which keeps its
 variables from one job to the next, starts in "/", reads no input, and
-writes on the console. Quoting a command delays its expansions until it
+writes on the console; each command gets the $TZ of the shell which
+created it. Quoting a command delays its expansions until it
 runs: unquoted, "$(date)" above would be the time of its creation.
 
 The clock starts at January 1st, 1970 at power on. Boards with a network
@@ -946,6 +947,24 @@ ip   (board)
         ip
         ip >/dev/null && echo "telnet $IP"
 
+lcd [subcommand...]   (board)
+    Draws on the display, on boards which have one (320x240 pixels on
+    the ODROID-GO). Alone, prints its width and height.
+      clear [color]           fills the screen (black by default)
+      fill x y w h [color]    fills a rectangle (in the text color)
+      text x y words...       writes at x,y (top left corner), in the
+                              text colors and size, characters which do
+                              not fit being left out
+      color fg [bg]           text and fill colors (bg: black at first)
+      size n                  text size: 8x16 pixels times n, 1 to 8
+      on, off                 the backlight
+    Colors are names (black, white, red, green, blue, yellow, cyan,
+    magenta, gray, darkgray, orange) or 0xRRGGBB. The text is drawn with
+    its background, so writing again at the same place replaces it.
+        lcd clear; lcd size 8
+        lcd text 0 56 "$(date +%H:%M)"
+        lcd fill 10 200 $(( TEMP / 2 )) 16 red
+
 jobs   (board)
     Lists the jobs of "at" and "every": number, schedule, next run and
     command.
@@ -1243,6 +1262,15 @@ Logging a value every minute, keeping the log small:
         (( $(size log) > 4000 )) && mv log log.old
     }
     while true; do log "$(gpio read 4)"; sleep 60; done
+
+A clock on the display (ODROID-GO), with the temperature of a DHT22 on
+GPIO4 under it, from "autorun":
+
+    TZ=CET-1CEST,M3.5.0,M10.5.0/3
+    lcd clear
+    every 1 'lcd size 8; lcd text 0 40 "$(date +%H:%M)"'
+    every 60 'dht 4 >/dev/null &&
+              lcd size 3 && lcd text 40 190 "$((TEMP/10)).$((TEMP%10)) C"'
 
 Reading a settings file of "name=value" lines:
 

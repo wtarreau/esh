@@ -35,7 +35,8 @@ after sdkconfig.defaults when the configuration (sdkconfig) is created:
   file                  board
   --------------------  ----------------------------------------------
   odroid-go.defaults    ODROID-GO: 16 MB of flash (14 MB of files, from
-                        partitions-16mb.csv), PSRAM, SD card on SPI
+                        partitions-16mb.csv), PSRAM, SD card on SPI,
+                        LCD
   esp32-cam.defaults    AI-Thinker ESP32-CAM: PSRAM, SD card on the
                         SD/MMC slot with a 1-bit bus
 
@@ -165,6 +166,8 @@ Commands of this port
     ntp [server | off]          time server: state, another one, stop
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
+    lcd ...                     the display, when configured: clear,
+                                fill, text, color, size, on, off
     heap                        free memory, lowest since boot, largest
                                 block
     reboot
@@ -185,6 +188,23 @@ GPIO34 (X) and 35 (Y), and the blue LED is GPIO2:
     gpio mode 33 up; gpio wait 32,33 0; echo "pin $PIN pressed"   # A or B
     adc read 34                     # about 0 at rest, higher left or right
     pwm 2 1000 10                   # the LED, dimmed
+
+The I2C pins have no default there, since GPIO21 and 22 are the LCD's
+data/command and the SD card's chip select: "i2c pins" must give two
+free ones first.
+
+Its display is drawn by "lcd": 320x240 pixels, text with the 8x16 font
+of ebasic scaled 1 to 8 times, and filled rectangles. The text is
+UTF-8: the accents, the degree sign and the box characters of the font's
+CP437 set show as such. Colors are names (black, white, red,
+green, blue, yellow, cyan, magenta, gray, darkgray, orange) or 0xRRGGBB.
+The backlight comes on at the first drawing; "pwm 14 5000 30" dims it,
+and "lcd on" brings it back to full.
+
+    lcd                             # 320 240
+    lcd clear; lcd color yellow; lcd size 4
+    lcd text 0 0 "21.5 C"
+    lcd fill 0 100 200 20 green     # a bar
 
 "mem", "peek" and "poke" accept the internal RAM and the flash-mapped
 data with any width, and the peripheral registers with 32-bit aligned
@@ -224,6 +244,9 @@ Menu "esh firmware", what the firmware sets up for it:
   SD card             none     SD/MMC slot (1 or 4 bits), or SPI bus with
                                its pins, and the chip select of another
                                device on the bus to keep high
+  display             none     ILI9341 on the SPI bus of the SD card, with
+                               its chip select, data/command and
+                               backlight pins, clock and orientation
   QEMU Ethernet       no       QEMU's emulated Ethernet instead of Wi-Fi
                                (ESP32 only, for testing without a board)
 

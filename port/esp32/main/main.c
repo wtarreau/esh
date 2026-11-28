@@ -35,6 +35,7 @@
 #endif
 #endif
 #include "esh.h"
+#include "board.h"
 
 #define FS_DIR   "/f"
 #define FS_LABEL "storage"
@@ -260,34 +261,27 @@ static int sd_mount(void)
 	slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
 	e = esp_vfs_fat_sdmmc_mount(SD_DIR, &host, &slot, &mc, &sd_card);
 #else
-	static int bus;
 	sdmmc_host_t host = SDSPI_HOST_DEFAULT();
 	sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
 
+	/* the other device must not answer on the bus (the LCD's driver
+	 * already keeps its chip select high)
+	 */
+#if CONFIG_ESH_LCD_ILI9341
+	if (CONFIG_ESH_SD_OTHER_CS >= 0 && CONFIG_ESH_SD_OTHER_CS != CONFIG_ESH_LCD_CS) {
+#else
 	if (CONFIG_ESH_SD_OTHER_CS >= 0) {
-		/* the other device must not answer on the bus */
+#endif
 		gpio_reset_pin(CONFIG_ESH_SD_OTHER_CS);
 		gpio_set_direction(CONFIG_ESH_SD_OTHER_CS, GPIO_MODE_OUTPUT);
 		gpio_set_level(CONFIG_ESH_SD_OTHER_CS, 1);
 	}
-	if (!bus) {
-		spi_bus_config_t bc = {
-			.mosi_io_num = CONFIG_ESH_SD_MOSI,
-			.miso_io_num = CONFIG_ESH_SD_MISO,
-			.sclk_io_num = CONFIG_ESH_SD_SCK,
-			.quadwp_io_num = -1,
-			.quadhd_io_num = -1,
-			.max_transfer_sz = 4096,
-		};
-
-		if (spi_bus_initialize(host.slot, &bc, SDSPI_DEFAULT_DMA) != ESP_OK) {
-			esp_log_level_set("*", ESP_LOG_ERROR);
-			return -1;
-		}
-		bus = 1;
+	if (spi_bus() < 0) {
+		esp_log_level_set("*", ESP_LOG_ERROR);
+		return -1;
 	}
 	slot.gpio_cs = CONFIG_ESH_SD_CS;
-	slot.host_id = host.slot;
+	slot.host_id = spi_bus();
 	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
 #endif
 	if (e == ESP_OK && sdmmc_read_sectors(sd_card, sd_sec0, 0, 1) != ESP_OK) {
@@ -409,11 +403,35 @@ static void spi_reset(void)
 }
 #endif
 
+#if CONFIG_ESH_SD_SPI || CONFIG_ESH_LCD_ILI9341
+int spi_bus(void)
+{
+	static int state;               /* 0: not tried, 1: ready, -1: failed */
+	spi_bus_config_t bc = {
+		.mosi_io_num = CONFIG_ESH_SD_MOSI,
+		.miso_io_num = CONFIG_ESH_SD_MISO,
+		.sclk_io_num = CONFIG_ESH_SD_SCK,
+		.quadwp_io_num = -1,
+		.quadhd_io_num = -1,
+		.max_transfer_sz = 4096,
+	};
+
+	if (!state)
+		state = spi_bus_initialize(SPI2_HOST, &bc, SPI_DMA_CH_AUTO) == ESP_OK ? 1 : -1;
+	return state > 0 ? SPI2_HOST : -1;
+}
+#endif
+
 void app_main(void)
 {
 	const char *err;
 
 	spi_reset();
+#if CONFIG_ESH_LCD_ILI9341
+	/* before the SD card, which it would disturb otherwise */
+	if (lcd_init())
+		printf("esh: the LCD cannot be set up\n");
+#endif
 	switch (fs_init()) {
 	case -1:
 		printf("esh: no \"storage\" partition, so no files: flash the whole firmware\n"
