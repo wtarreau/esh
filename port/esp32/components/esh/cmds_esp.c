@@ -7,6 +7,7 @@
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n rise|fall|any|0|1 [ms]
+ *   deepsleep seconds [pin level], bootreason
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
  *   heap, reboot
@@ -27,6 +28,7 @@
 #include "esp_event.h"
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
+#include "esp_sleep.h"
 #if CONFIG_ESH_CMD_WIFI
 #include "esp_wifi.h"
 #endif
@@ -628,6 +630,91 @@ static int c_reboot(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* deepsleep seconds [pin level]: the board restarts when the time is over
+ * (0: no timer) or when the pin reaches the level, running autorun again
+ */
+static int c_deepsleep(struct sh_ctx *c, int argc, char **argv)
+{
+	sh_int s, lvl = 0;
+	int pin = -1;
+
+	if ((argc != 2 && argc != 4) || sh_arg_int(c, argv[1], &s) || s < 0)
+		return sh_usage(c, argv[0]);
+	if (argc == 4 && ((pin = gpio_num(c, argv[2])) < 0 || sh_arg_int(c, argv[3], &lvl)))
+		return 1;
+#if CONFIG_IDF_TARGET_ESP8266
+	/* only the timer, with GPIO16 wired to RST */
+	if (pin >= 0 || !s) {
+		sh_eprintf(c, "deepsleep: only a time on the ESP8266 (GPIO16 wired to RST)\n");
+		return 1;
+	}
+	vTaskDelay(pdMS_TO_TICKS(50));
+	esp_deep_sleep((uint64_t)s * 1000000);
+#else
+	if (!s && pin < 0) {
+		sh_eprintf(c, "deepsleep: a time or a pin is needed to wake up\n");
+		return 1;
+	}
+	esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+	if (s)
+		esp_sleep_enable_timer_wakeup((uint64_t)s * 1000000);
+	if (pin >= 0) {
+#if SOC_PM_SUPPORT_EXT0_WAKEUP
+		if (esp_sleep_enable_ext0_wakeup(pin, lvl != 0) != ESP_OK) {
+			sh_eprintf(c, "deepsleep: pin %d cannot wake the chip (RTC pins only)\n", pin);
+			return 1;
+		}
+#elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
+		if (esp_deep_sleep_enable_gpio_wakeup(1ULL << pin, lvl ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW) != ESP_OK) {
+			sh_eprintf(c, "deepsleep: pin %d cannot wake the chip\n", pin);
+			return 1;
+		}
+#else
+		sh_eprintf(c, "deepsleep: no pin can wake this chip\n");
+		return 1;
+#endif
+	}
+	/* lets the last output leave */
+	vTaskDelay(pdMS_TO_TICKS(50));
+	esp_deep_sleep_start();
+#endif
+	return 0;
+}
+
+/* bootreason: why the board started, also in $BOOTREASON */
+static int c_bootreason(struct sh_ctx *c, int argc, char **argv)
+{
+	const char *s;
+
+	switch (esp_reset_reason()) {
+	case ESP_RST_POWERON:  s = "poweron"; break;
+	case ESP_RST_EXT:      s = "reset"; break;
+	case ESP_RST_SW:       s = "software"; break;
+	case ESP_RST_PANIC:    s = "panic"; break;
+	case ESP_RST_INT_WDT:
+	case ESP_RST_TASK_WDT:
+	case ESP_RST_WDT:      s = "watchdog"; break;
+	case ESP_RST_BROWNOUT: s = "brownout"; break;
+	case ESP_RST_DEEPSLEEP:
+#if CONFIG_IDF_TARGET_ESP8266
+		s = "timer";
+#else
+		switch (esp_sleep_get_wakeup_cause()) {
+		case ESP_SLEEP_WAKEUP_TIMER: s = "timer"; break;
+		case ESP_SLEEP_WAKEUP_EXT0:
+		case ESP_SLEEP_WAKEUP_EXT1:
+		case ESP_SLEEP_WAKEUP_GPIO:  s = "pin"; break;
+		default:                     s = "deepsleep"; break;
+		}
+#endif
+		break;
+	default:               s = "unknown"; break;
+	}
+	sh_setvar(c, "BOOTREASON", s);
+	sh_printf(c, "%s\n", s);
+	return 0;
+}
+
 SH_CMD_TABLE(esp_cmds,
 #if CONFIG_ESH_CMD_WIFI
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
@@ -640,6 +727,8 @@ SH_CMD_TABLE(esp_cmds,
 	{ "poke",   c_poke,   "poke addr value - write a byte" },
 	{ "heap",   c_heap,   "heap - free memory" },
 	{ "reboot", c_reboot, "reboot - restarts the board" },
+	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
+	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );
 
 void esp_cmds_register(void)
