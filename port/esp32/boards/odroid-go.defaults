@@ -10,3 +10,7 @@ CONFIG_ESH_SD_MISO=19
 CONFIG_ESH_SD_SCK=18
 CONFIG_ESH_SD_CS=22
 CONFIG_ESH_SD_OTHER_CS=5
+# the launcher writes its partition table without the MD5 checksum that
+# ESP-IDF 5 checks by default: without this, its "nvs" partition (Wi-Fi)
+# and the "storage" one of esh.fw would not be found
+CONFIG_PARTITION_TABLE_MD5=n

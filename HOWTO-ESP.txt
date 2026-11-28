@@ -96,6 +96,8 @@ Board notes:
       Plug the USB cable: the board enters the download mode by itself.
       If flashing does not start, hold BOOT (or IO0) while it connects.
       With its preset, the ODROID-GO's SD card is "/sd" in the shell.
+      To keep its launcher, do not flash: pack esh as a .fw file for the
+      card instead, see port/esp32/README ("ODROID-GO launcher").
 
   ESP32-CAM
       There is no USB port. Use a 3.3V USB-serial adapter:
@@ -275,7 +277,9 @@ port, and README for the language.
   "esh: no "storage" partition" or "esh: no network: no "nvs" partition"
   at startup
       Only the application was flashed, over another firmware's partition
-      table: flash everything with "idf.py flash".
+      table: flash everything with "idf.py flash". On the ODROID-GO, a
+      .fw file installed by the launcher must come from
+      tools/odroid-go-fw.sh, built with the odroid-go preset.
 
   "esh: no SD card"
       No card, a card not formatted in FAT (FAT32 or FAT16), or wrong
