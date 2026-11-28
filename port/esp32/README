@@ -62,7 +62,10 @@ After "idf.py build" with the odroid-go preset:
 
     tools/odroid-go-fw.sh
 
-packs build/esh.fw, to copy to the card's "odroid/firmware" directory. It
+packs build/esh.fw, to copy to the card's "odroid/firmware" directory. Its
+description, shown by the launcher, holds the version of the build, from
+git by tools/version.sh (as in the banner of esh), so that the image
+being installed is obviously the right one. It
 uses mkfw from the launcher's sources (odroid-go-firmware, tools/mkfw),
 copied in tools/mkfw and built the first time, or another one given as
 argument. The launcher creates the partitions listed in the file: a 2 MB one
@@ -71,7 +74,19 @@ environment change them, in multiples of 64 kB). Wi-Fi uses the launcher's
 own "nvs" partition. Its partition table has no MD5 checksum, which the
 preset tells ESP-IDF not to require (CONFIG_PARTITION_TABLE_MD5=n). The file
 system is formatted on the first start, and again whenever esh.fw is
-installed again.
+installed again: keep a copy of "autorun" and the other files on the SD
+card or on a PC.
+
+A new esh.fw can be copied by esh itself, from a PC serving the build
+directory (with the address of the PC):
+
+    cd build && python3 -m http.server 8000         # on the PC
+
+    wifi connect mynetwork                          # on the ODROID-GO
+    http recv -v http://192.168.1.10:8000/esh.fw /sd/odroid/firmware/
+
+Holding B while powering on then opens the launcher's menu, to install
+it.
 
 Consoles
 --------

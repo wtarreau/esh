@@ -604,6 +604,13 @@ when it is not 2xx. "urlencode" prepares values for a URL or a form:
     t=$(http get "http://192.168.1.10/temp?room=$(urlencode $room)")
     http post http://192.168.1.10/log "t=$t&room=$(urlencode $room)"
     http put http://192.168.1.10/data/today < log
+
+Files are easily brought from a PC: "python3 -m http.server 8000" there
+serves the files of its current directory, which "http recv" saves on
+the board, -v showing the progress:
+
+    http recv -v http://192.168.1.10:8000/autorun
+    http recv http://192.168.1.10:8000/lib/alarm lib/
     http recv http://192.168.1.10/scripts/alarm          # saved as "alarm"
     http send http://192.168.1.10/up/log.txt log
 
@@ -640,8 +647,9 @@ levels of function calls, or 8 when each also uses "$(..)". Going deeper
 stops with "nesting too deep" instead of crashing the board. "heap"
 (board) shows the memory left.
 
-There are no floating point numbers, arrays, background jobs nor
-pathname wildcards.
+There are no floating point numbers, arrays, "&" to run a command in
+the background (boards have "at" and "every" for that) nor pathname
+wildcards.
 
 
 8. For those who know the Unix shell
@@ -730,7 +738,8 @@ every N[s|m|h] | HH:MM[:SS] command...   (board)
     creating the job; intervals count from its creation. $JOB receives
     the job's number. Jobs run one at a time in their own shell, starting
     in "/", without input, writing on the console; up to 16 are planned
-    at once, and none survives a restart.
+    at once, and none survives a restart. "jobs" lists them, "cancel"
+    removes them.
         every 5m 'echo "$(date +%T) $(adc read 34)" >> log'
         every 07:30 alarm
         at 22:00 'gpio write 2 0'
@@ -908,14 +917,16 @@ history
 
 http get [-H header] url
 http post|put [-t type] [-H header] url [data]
-http recv url [file | dir/]
+http recv [-v] url [file | dir/]
 http send url file
     HTTP requests. "get" prints the body of the answer, "post" and "put"
     send data (or the input when no data is given, a file or a pipe) as a
     form (post) or raw bytes (put) unless -t gives another type, and
     print the answer. -H adds a header (up to 4). "recv" saves the body
     into a file, by default (or in a directory ending with '/') named
-    after the last part of the URL; "send" sends a file with PUT. $HTTPSTS
+    after the last part of the URL, -v showing the progress with dots
+    (32 for the whole file from 64 kB, else one per 32 kB) then the size
+    and the time; "send" sends a file with PUT. $HTTPSTS
     receives the status; the command fails (status 1) when it is not
     2xx, when the server cannot be reached, or after 10 seconds without
     data; ^C stops it. Only "http://", not HTTPS.
@@ -923,6 +934,7 @@ http send url file
         http post -t application/json http://host/api '{"t": 21}'
         http get -H "Authorization: Bearer $token" http://host/api/state
         http recv http://host/scripts/alarm /sd/
+        http recv -v http://host/big.bin /sd/
         http send http://host/up/log.txt log
 
 i2c pins sda scl [hz] | scan   (board)
@@ -1280,14 +1292,29 @@ Logging a value every minute, keeping the log small:
     }
     while true; do log "$(gpio read 4)"; sleep 60; done
 
-A clock on the display (ODROID-GO), with the temperature of a DHT22 on
-GPIO4 under it, from "autorun":
+A clock on the display (ODROID-GO), with the temperature and the
+humidity of a DHT22 on GPIO15 under it, from "autorun". The sensor is
+read every 5 seconds, which sets $TEMP and $HUMIDITY in the shell of the
+jobs; the job of every second only shows them. The clock takes the whole
+width at size 5 (8 characters of 40 pixels), the space after the values
+erases a last character left when they get shorter, and printf gives
+the degree sign whatever the terminal sends:
 
     TZ=CET-1CEST,M3.5.0,M10.5.0/3
     lcd clear
-    every 1 'lcd size 8; lcd text 0 40 "$(date +%H:%M)"'
-    every 60 'dht 4 >/dev/null &&
-              lcd size 3 && lcd text 40 190 "$((TEMP/10)).$((TEMP%10)) C"'
+    every 5 'dht 15 >/dev/null'
+    every 1 '
+    lcd color white; lcd size 5
+    lcd text 0 0 "$(date +%H:%M:%S)"
+    if [ -n "$TEMP" ]; then
+        lcd color yellow; lcd size 4
+        lcd text 64 92 "$((TEMP/10)).$((TEMP%10))$(printf "\xb0")C "
+        lcd color cyan; lcd size 3
+        lcd text 100 184 "$((HUMIDITY/10)).$((HUMIDITY%10))% "
+    fi'
+
+"if" rather than "exit" when there is nothing to show yet: "exit" would
+end the shell of the jobs, and its variables with it.
 
 Reading a settings file of "name=value" lines:
 
