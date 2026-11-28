@@ -44,12 +44,17 @@ Consoles are "struct sh_stream" objects:
     	/* SH_STREAM_TTY: line editing; SH_STREAM_CRLF: "\n" -> "\r\n" */
     	int flags;
     	void *priv;
-    	/* optional, for stty */
+    	/* optional, for stty and file transfers */
     	int  (*ctl)(struct sh_stream *s, int op, long *val);
     };
 
 "ctl()" is optional: it lets "stty" read and change the line speed
-("SH_CTL_GET_SPEED", "SH_CTL_SET_SPEED").
+("SH_CTL_GET_SPEED", "SH_CTL_SET_SPEED"), and "xrecv", "xsend" and
+"ysend" ask for every byte to pass unchanged during a transfer
+("SH_CTL_BINARY", *val 1 then 0). A stream that changes bytes (a
+terminal adding CR before LF, a telnet session dropping the LF or NUL
+after CR, or doubling 255) must stop doing so then; one that never
+changes them may leave ctl() NULL or return 0.
 
 "getch()" must support "timeout_ms == 0" (poll). The shell uses it every 50
 ms while commands run, to detect "^C".
@@ -120,6 +125,7 @@ Set these with "-D..." or in a header named by
                                                     commands (~3.5 KB each)
   "SH_CLOCK"           1        as needed           "date", with its own
                                                     calendar and $TZ rules
+  "SH_XMODEM"          1        as needed           xrecv, xsend, ysend
   "sh_malloc" & co     libc                         allocator
 
 Stack: scripts are executed by a recursive parser. Each level of function

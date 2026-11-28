@@ -262,6 +262,27 @@ numbered descriptor, to be read one line at a time:
     readline second <&3
     exec 3<&-                        # close it
 
+Files travel between the computer and the board through the console, with
+XMODEM or YMODEM, which most terminal programs can run (Tera Term,
+minicom, or picocom with lrzsz). "xrecv" waits up to a minute for the
+computer to send a file, with either; "xsend name" sends one with XMODEM,
+"ysend name" with YMODEM. YMODEM also gives the file's name and exact
+size, so that "xrecv" alone, or with a directory such as "/sd/", keeps
+the computer's name. picocom runs lrzsz with Ctrl-A Ctrl-S (send) and
+Ctrl-A Ctrl-R (receive):
+
+    picocom -b 115200 --send-cmd "sb -vv" --receive-cmd "rb -vv" \
+            /dev/ttyUSB0
+
+    xrecv /sd/                then Ctrl-A Ctrl-S and the file name
+    ysend log                 then Ctrl-A Ctrl-R
+
+With XMODEM (sx and rx), "xrecv" needs a file name. XMODEM pads the end
+of files with Ctrl-Z characters (26), which "xrecv" removes: a file
+really ending with them loses them, which YMODEM avoids. Transfers also
+work in telnet sessions, whose client is asked to pass every byte as is.
+Files can also come from a web server, see "http recv" (section 6).
+
 
 5. The language
 ---------------
@@ -1124,6 +1145,22 @@ wifi scan | connect ssid [password] | status | off   (board)
         wifi scan
         wifi connect MyNetwork secret123
         wifi status
+
+xrecv [file | dir/]
+    Receives a file on the console with XMODEM or YMODEM, waiting up to a
+    minute for the computer to start. Without a name, or with a directory
+    (ending with '/'), the name given by YMODEM is used; XMODEM needs a
+    file name. ^C before the transfer starts cancels it. The file is only
+    created once data arrives.
+        xrecv /sd/
+        xrecv alarm
+
+xsend file
+ysend file
+    Sends a file on the console with XMODEM (1 kB blocks with a CRC, or
+    128-byte ones to a receiver asking for a checksum) or YMODEM (with
+    the file's name and size).
+        ysend log
 
 
 10. Examples

@@ -169,7 +169,9 @@ from to|dir", "rm", "df [dir]" (in kB), "size file..." and "wc [file...]"
 [dir]", "pwd", "mkdir dir..." and "rmdir dir...". File names may be paths:
 "docs/a.txt", "../b", "/c" (from the root). A port whose file system is flat
 (SPIFFS on ESP8266) refuses "mkdir". On boards with an SD card, the card is
-"/sd".
+"/sd". "xrecv [file | dir/]" receives a file over the console with XMODEM
+or YMODEM, "xsend file" and "ysend file" send one, from a terminal program
+such as Tera Term, minicom or picocom with lrzsz.
 
 Networking
 ~~~~~~~~~~
