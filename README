@@ -257,3 +257,8 @@ board, with a reference of every command. See PORTING.txt to bring esh to a
 new system or add commands, and HOWTO-ESP.txt to install the SDKs, build and
 flash the ESP32 and ESP8266 ports (port/esp32/README and port/esp8266/README
 describe them).
+
+License
+~~~~~~~
+
+esh is distributed under the MIT license, see LICENSE.
