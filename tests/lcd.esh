@@ -1,0 +1,26 @@
+# drawing with "lcd" in a PNG file (no display on Unix)
+lcd; echo "status $?"
+lcd clear; echo "status $?"
+lcd output pic.png 64 40
+lcd
+lcd color white 0x123456
+lcd clear
+lcd point 0 0
+lcd boxf 10 10 30 30 red yellow
+lcd point 20 20; lcd point 10 10; lcd point 31 31
+lcd circle 50 20 8 green
+lcd fill 50 20 blue green
+lcd point 50 20; lcd point 58 20
+lcd line 0 39 63 39 orange
+lcd point 32 39
+lcd font 8; lcd text 0 0 A
+lcd point 2 0; lcd point 0 0
+lcd fill 0 32 4 4 cyan
+lcd point 3 35
+lcd pset 63 0 magenta; lcd point 63 0
+lcd point 64 0; echo "status $?"
+lcd color navy; echo "status $?"
+lcd size 9; echo "status $?"
+lcd close
+ls -l pic.png
+lcd close; echo "status $?"

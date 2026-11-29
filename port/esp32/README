@@ -229,20 +229,25 @@ The I2C pins have no default there, since GPIO21 and 22 are the LCD's
 data/command and the SD card's chip select: "i2c pins" must give two
 free ones first.
 
-Its display is drawn by "lcd": 320x240 pixels, text with the 8x16 font
-of ebasic scaled 1 to 8 times, and filled rectangles. The text is
-UTF-8, or Latin-1 where it is not valid UTF-8: the accents, the degree
-sign and the box characters of the font's CP437 set show as such, other
+Its display is drawn by "lcd" (see GUIDE.txt): 320x240 pixels, with
+the graphics of ebasic, from espux: points, lines, boxes, circles,
+painting, and text with the 8x16 or 8x8 font scaled 1 to 8 times. The
+drawing goes to a framebuffer (in PSRAM, 256 colors) whose changed area
+is sent after each command; "lcd output file.png" draws in a picture
+instead, and "lcd save" saves what is shown. The text is UTF-8, or
+Latin-1 where it is not valid UTF-8: the accents, the degree sign and
+the box characters of the font's CP437 set show as such, other
 characters as blanks; "$(printf '\xb0')" gives a degree sign from any
 terminal. Colors are names (black, white, red, green, blue, yellow,
-cyan, magenta, gray, darkgray, orange) or 0xRRGGBB.
-The backlight comes on at the first drawing; "pwm 14 5000 30" dims it,
-and "lcd on" brings it back to full.
+cyan, magenta, gray, darkgray, orange) or 0xRRGGBB. The backlight comes
+on at the first drawing; "pwm 14 5000 30" dims it, and "lcd on" brings
+it back to full.
 
     lcd                             # 320 240
     lcd clear; lcd color yellow; lcd size 4
     lcd text 0 0 "21.5 C"
-    lcd fill 0 100 200 20 green     # a bar
+    lcd boxf 0 100 199 119 green    # a bar
+    lcd circle 160 180 40 red; lcd fill 160 180 orange red
 
 A Bluetooth keyboard types on the console as the serial terminal does
 (the odroid-go preset enables Bluetooth Classic for it; elsewhere, the
@@ -410,13 +415,15 @@ Files of the port
       esh_main.c           console, telnet server and sessions, password
       port_esp.c           time, the mounts seen as one tree, lwIP sockets
       cmds_bt.c            bt: the Bluetooth keyboard
+      (lcd: ../../src/cmd_lcd.c, portable; main/lcd.c gives it the
+      display)
       cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, heap,
                            reboot
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the
                          component: network setup, mounts of espux's
-                         file systems, the "sd" and "lcd" commands, the
-                         "esh firmware" menu
+                         file systems, the "sd" command, the display of
+                         "lcd", the "esh firmware" menu
     examples/thermostat/ an application embedding esh
 
 The ESP8266 project in ../esp8266 builds the same component and main

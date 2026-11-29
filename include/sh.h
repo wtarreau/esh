@@ -6,6 +6,7 @@
 #define SH_H
 
 #include <stdarg.h>
+#include <stdint.h>
 #include "sh_config.h"
 #include "sh_port.h"
 
@@ -137,6 +138,23 @@ int  sh_unsetvar(struct sh_ctx *c, const char *name);
 int  sh_parse_int(const char *s, sh_int *v);          /* 0x.., 0b.., 0.., decimal */
 int  sh_eval(struct sh_ctx *c, const char *expr, sh_int *v);
 int  sh_arg_int(struct sh_ctx *c, const char *s, sh_int *v);  /* expression, prints errors */
+
+#if SH_LCD
+/* a display for "lcd" (cmd_lcd.c), w x h pixels: draw() sends a rectangle
+ * of the framebuffer of palette indexes (bpp 4 or 8, fb_w pixels per
+ * row, colors 0xRRGGBB), light() sets the backlight (0-100, NULL: none),
+ * lock(1) / lock(0) around the drawing when several tasks may draw (NULL:
+ * none). Without one, "lcd" draws in PNG files only.
+ */
+struct sh_display {
+	int w, h;
+	void (*draw)(int x, int y, int w, int h, const uint8_t *fb, int fb_w, int bpp,
+	             const uint32_t *pal);
+	void (*light)(int pct);
+	void (*lock)(int on);
+};
+void sh_lcd_display(const struct sh_display *d);
+#endif
 
 #if SH_CLOCK
 /* times in a TZ zone, as "date" handles them (cmd_time.c) */

@@ -50,6 +50,9 @@
 #ifndef SH_XMODEM
 #define SH_XMODEM         1      /* 'xrecv', 'xsend', 'ysend' on the console */
 #endif
+#ifndef SH_LCD
+#define SH_LCD            1      /* 'lcd' drawing, needs espux's lib (gfx, png) */
+#endif
 #ifndef SH_CLOCK
 #define SH_CLOCK          1      /* 'date', needs port_time() / port_settime() */
 #endif

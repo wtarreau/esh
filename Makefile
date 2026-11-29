@@ -5,14 +5,16 @@ LDFLAGS  ?=
 
 CORE_SRC = src/util.c src/format.c src/io.c src/vars.c src/expr.c src/lex.c src/expand.c \
            src/exec.c src/shell.c src/lineedit.c src/cmd_core.c src/cmd_file.c \
-           src/cmd_edit.c src/cmd_net.c src/cmd_http.c src/cmd_time.c src/cmd_xmodem.c
+           src/cmd_edit.c src/cmd_net.c src/cmd_http.c src/cmd_time.c src/cmd_xmodem.c \
+           src/cmd_lcd.c
 UNIX_SRC = $(ESPUX_SRC) port/unix/port_unix.c port/unix/cmds_unix.c port/unix/main.c
 
-# espux, next to this repository: its portable lib (URL encoding),
-# compiled here (nolibc)
+# espux, next to this repository: its portable lib (URL encoding,
+# graphics, fonts, PNG), compiled here (nolibc)
 ESPUX    ?= ../espux
 CPPFLAGS += -I$(ESPUX)/include
-ESPUX_SRC = $(ESPUX)/lib/url.c
+ESPUX_SRC = $(ESPUX)/lib/url.c $(ESPUX)/lib/gfx_fb.c $(ESPUX)/lib/png.c \
+            $(ESPUX)/lib/cp437.c $(ESPUX)/lib/font8x8.c $(ESPUX)/lib/font8x16.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
 
@@ -62,7 +64,7 @@ test-nolibc: esh-nolibc
 size:
 	@mkdir -p .size
 	@for f in $(CORE_SRC); do \
-		$(CC) -m32 -Os -ffunction-sections -fdata-sections -Iinclude -c $$f -o .size/$$(basename $$f .c).o || exit 1; \
+		$(CC) -m32 -Os -ffunction-sections -fdata-sections -Iinclude -I$(ESPUX)/include -c $$f -o .size/$$(basename $$f .c).o || exit 1; \
 	done
 	@size -t .size/*.o
 	@rm -rf .size
