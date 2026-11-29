@@ -56,6 +56,12 @@ struct sh_strbuf {
 struct fields {
 	struct sh_strbuf b;
 	int n, open;
+	/* globbing, in X_FIELDS mode: the current field as a pattern (its
+	 * quoted *?[]\ escaped), wild 1 if an unquoted * ? or [...] came
+	 * (2: a "[" so far), where the field starts in b
+	 */
+	struct sh_strbuf pat;
+	int wild, start;
 };
 
 struct sh_var {

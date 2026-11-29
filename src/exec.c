@@ -508,7 +508,7 @@ static void do_assign(struct sh_ctx *c, const struct tok *t)
 
 static SH_NOINLINE void parse_simple(struct sh_ctx *c, int ex, struct sh_io *in, int *piped, struct sh_bufio **out)
 {
-	struct fields f = { { NULL, 0, 0 }, 0, 0 };
+	struct fields f = { { NULL, 0, 0 }, 0, 0, { NULL, 0, 0 }, 0, 0 };
 	struct redir *r = NULL;
 	struct rsave sv2[2], *sv = sv2;
 	int run = RUN(c, ex), nwords = 0, nr = 0, nsv, i;
@@ -805,7 +805,7 @@ static void do_while(struct sh_ctx *c, int ex, int until)
 
 static void do_for(struct sh_ctx *c, int ex)
 {
-	struct fields f = { { NULL, 0, 0 }, 0, 0 };
+	struct fields f = { { NULL, 0, 0 }, 0, 0, { NULL, 0, 0 }, 0, 0 };
 	struct sh_src start;
 	struct tok name, t;
 	int run = RUN(c, ex), i, st = 0;

@@ -106,7 +106,8 @@ void fields_close(struct fields *f)
 void fields_free(struct fields *f)
 {
 	sb_free(&f->b);
-	f->n = f->open = 0;
+	sb_free(&f->pat);
+	f->n = f->open = f->wild = f->start = 0;
 }
 
 char *sh_strndup(const char *s, int n)

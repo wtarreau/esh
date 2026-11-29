@@ -99,8 +99,12 @@ Bourne shell subset
   - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
     "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",
     "${x:off}", "${x:off:len}", "$?", "$(cmd)", "$((expr))"
-  - field splitting on "$IFS" (all IFS characters act like white space); no
-    pathname globbing
+  - field splitting on "$IFS" (all IFS characters act like white space)
+  - pathname globbing: an unquoted "*", "?" or "[...]" in a word gives
+    the matching file names in name order ("*.esh", "logs/a?.txt"; the
+    wildcards in the last component only); names starting with "." only
+    for a pattern starting with "."; matching nothing, or quoted, the
+    word stays as it is
   - special variables: "$RANDOM", "$MS" (milliseconds since boot)
 
 Integers
@@ -244,8 +248,7 @@ Differences from the Bourne shell
     context, so "cat f | while read l; do n+=1; done" keeps "n" afterwards.
     Only "exit"/"return"/"break" are confined to "$(...)".
   - Pipeline stages run one after the other through a memory buffer.
-  - No "eval", background jobs, pathname globbing, backquotes, arrays,
-    "export".
+  - No "eval", background jobs, backquotes, arrays, "export".
   - A script is entirely syntax-checked before it runs. Fatal errors (bad
     "${..}", arithmetic errors in "$((..))", runaway recursion) abort the
     script or the current command line.

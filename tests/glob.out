@@ -1,0 +1,28 @@
+a.txt b.txt
+*.txt *.txt *.txt
+c.esh a.txt b.txt
+x*.txt
+status 0
+pre*fix
+d/x.txt d/y.esh
+d/y.esh c.esh
+x.txt y.esh
+a.txt b.txt
+*.txt
+file a.txt
+file b.txt
+2 args
+*.txt
+a.txt
+*.txtx
+a
+a
+a.txt:1
+b.txt:1
+/nonexistent/*
+test ok
+[a
+6 6 6
+6
+a*b
+[exit 0]

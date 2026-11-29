@@ -655,9 +655,8 @@ levels of function calls, or 8 when each also uses "$(..)". Going deeper
 stops with "nesting too deep" instead of crashing the board. "free"
 (board) shows the memory left.
 
-There are no floating point numbers, arrays, "&" to run a command in
-the background (boards have "at" and "every" for that) nor pathname
-wildcards.
+There are no floating point numbers or arrays. "&" to run a command in
+the background is also unavailable (boards have "at" and "every" for that).
 
 
 8. For those who know the Unix shell
@@ -672,8 +671,9 @@ esh follows the Bourne shell where it can. The main differences:
   - Integer assignments: "x:=expr", "x+=1", "x++", and "((...))".
   - ">@var", ">>@var" and "<@var" capture output into variables and read
     them; "{var}" in redirections picks a free descriptor (as in bash).
-  - No pathname globbing: patterns only apply in "case", "${x#...}" and
-    "ls".
+  - Pathname globbing: unquoted "*", "?" and "[...]" in a word give
+    matching file names in name order; matching nothing, or quoted, the
+    word stays as it is.
   - Missing: "eval", "export", traps, "set -e", job control, backquotes
     (use "$(...)"), arrays, "<<<", "$$".
   - Extra builtins: "readline", "eof", "seek", "tell", "inkey", "tcp",

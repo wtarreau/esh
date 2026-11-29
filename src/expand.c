@@ -1,18 +1,112 @@
 /*
  * esh - word expansion: quotes, parameters, ${..} operators, $(..),
- * $((..)) and field splitting. There is no pathname globbing.
+ * $((..)), field splitting and pathname globbing.
  */
 #include "sh_priv.h"
+#include "sh_port.h"
 
 static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
                             struct fields *f, int mode, int quoted);
+
+/* a character of the field for globbing: quoted, it matches itself */
+static void pat_add(struct fields *f, int ch, int quoted)
+{
+	if (quoted && ch && strchr("*?[]\\", ch))
+		sb_addc(&f->pat, '\\');
+	else if (!quoted && (ch == '*' || ch == '?'))
+		f->wild = 1;
+	else if (!quoted && ch == '[')
+		f->wild |= 2;
+	else if (!quoted && ch == ']' && (f->wild & 2))
+		/* "[" alone, as in "[ -f x ]", lists no directory */
+		f->wild = 1;
+	sb_addc(&f->pat, ch);
+}
 
 static void addlit(struct fields *f, int ch, int mode)
 {
 	if (mode == X_PAT && ch && strchr("*?[]\\", ch))
 		sb_addc(&f->b, '\\');
 	sb_addc(&f->b, ch);
+	if (mode == X_FIELDS)
+		pat_add(f, ch, 1);
 	f->open = 1;
+}
+
+struct glob {
+	struct fields *f;
+	const char *pat, *dir;          /* the last component, the rest */
+	int dl, dot;                    /* dot: names starting with "." too */
+};
+
+/* a matching name, appended after the field */
+static int glob_cb(void *arg, const char *name, long size)
+{
+	struct glob *g = arg;
+
+	(void)size;
+	if ((name[0] != '.' || g->dot) &&
+	    pmatch(g->pat, g->pat + strlen(g->pat), name, name + strlen(name))) {
+		sb_add(&g->f->b, g->dir, g->dl);
+		sb_add(&g->f->b, name, strlen(name) + 1);
+		g->f->n++;
+	}
+	return 0;
+}
+
+/* the field, an unquoted pattern, replaced by the names it matches in
+ * name order: 0 if none, the field then being kept as it is. Only the
+ * last component may hold wildcards: "*.esh", "dir/a*".
+ */
+static int glob(struct sh_ctx *c, struct fields *f)
+{
+	char dir[SH_PATH_MAX], path[SH_PATH_MAX];
+	const char *pat = sb_str(&f->pat), *slash = strrchr(pat, '/'), *s;
+	struct glob g = { f, pat, dir, 0, 0 };
+	int n0 = f->n, end = f->b.len;
+
+	if (slash) {
+		/* the directory, unescaped; with a wildcard: no globbing */
+		for (s = pat; s < slash; s++) {
+			if (*s == '*' || *s == '?' || *s == '[')
+				return 0;
+			if (*s == '\\' && s + 1 < slash)
+				s++;
+			if (g.dl >= (int)sizeof(dir) - 1)
+				return 0;
+			dir[g.dl++] = *s;
+		}
+		dir[g.dl++] = '/';
+		dir[g.dl] = 0;
+		g.pat = slash + 1;
+		/* "/" stays, "dir/" is listed as "dir" */
+		dir[g.dl - 1] = g.dl > 1 ? 0 : '/';
+		if (!sh_path(c, dir, path, sizeof(path)))
+			return 0;
+		dir[g.dl - 1] = '/';
+	}
+	g.dot = g.pat[0] == '.';
+	if (port_fs_list(slash ? path : c->cwd, glob_cb, &g) < 0 || f->n == n0) {
+		f->b.len = end;
+		f->n = n0;
+		return 0;
+	}
+	/* the names over the pattern */
+	memmove(f->b.s + f->start, f->b.s + end, f->b.len - end);
+	f->b.len -= end - f->start;
+	return 1;
+}
+
+/* the end of a field, globbed if it holds an unquoted wildcard */
+static void close_field(struct sh_ctx *c, struct fields *f)
+{
+	if (f->open && f->wild == 1 && glob(c, f))
+		f->open = 0;
+	else
+		fields_close(f);
+	f->pat.len = 0;
+	f->wild = 0;
+	f->start = f->b.len;
 }
 
 /* appends a value; unquoted values are split on IFS in X_FIELDS mode */
@@ -27,6 +121,8 @@ static void emit(struct sh_ctx *c, struct fields *f, const char *v, int n, int q
 				addlit(f, v[i], mode);
 		else
 			sb_add(&f->b, v, n);
+		for (i = 0; mode == X_FIELDS && i < n; i++)
+			pat_add(f, v[i], 1);
 		if (quoted || n)
 			f->open = 1;
 		return;
@@ -36,9 +132,10 @@ static void emit(struct sh_ctx *c, struct fields *f, const char *v, int n, int q
 		ifs = " \t\n";
 	for (i = 0; i < n; i++) {
 		if (v[i] && strchr(ifs, v[i])) {
-			fields_close(f);
+			close_field(c, f);
 		} else {
 			sb_addc(&f->b, v[i]);
+			pat_add(f, v[i], 0);
 			f->open = 1;
 		}
 	}
@@ -85,7 +182,7 @@ static void x_args(struct sh_ctx *c, struct fields *f, int mode, int quoted, int
 		if (i) {
 			if (quoted && at && mode == X_FIELDS) {
 				f->open = 1;
-				fields_close(f);
+				close_field(c, f);
 			} else
 				emit(c, f, " ", 1, quoted, mode);
 		}
@@ -95,7 +192,7 @@ static void x_args(struct sh_ctx *c, struct fields *f, int mode, int quoted, int
 
 char *expand_str(struct sh_ctx *c, const char *p, const char *e, int mode, int *len)
 {
-	struct fields f = { { NULL, 0, 0 }, 0, 0 };
+	struct fields f = { { NULL, 0, 0 }, 0, 0, { NULL, 0, 0 }, 0, 0 };
 
 	expand(c, p, e, mode, &f);
 	if (len)
@@ -438,6 +535,8 @@ void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fie
 			p = x_dollar(c, p, e, f, mode, 0);
 			continue;
 		}
+		if (mode == X_FIELDS)
+			pat_add(f, *p, 0);
 		sb_addc(&f->b, *p++);
 		f->open = 1;
 	}
@@ -447,5 +546,5 @@ void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fie
 void expand_word(struct sh_ctx *c, const char *p, const char *e, struct fields *f)
 {
 	expand(c, p, e, X_FIELDS, f);
-	fields_close(f);
+	close_field(c, f);
 }

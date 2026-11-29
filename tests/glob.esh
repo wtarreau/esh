@@ -1,0 +1,28 @@
+# pathname globbing: unquoted *, ? and [...] match file names, sorted;
+# quoted, or matching nothing, the word stays as it is
+echo a > b.txt; echo a > a.txt; echo a > c.esh
+mkdir d; echo a > d/x.txt; echo a > d/y.esh
+echo *.txt
+echo "*.txt" '*.txt' \*.txt
+echo ?.esh [ab].txt
+echo x*.txt; echo "status $?"
+echo pre*fix
+echo d/*
+echo d/*.esh *.esh
+cd d; echo *; cd ..
+p='*.txt'; echo $p; echo "$p"
+for f in *.txt; do echo "file $f"; done
+set -- *.txt; echo "$# args"
+n=*.txt; echo "$n"
+echo "a"*.txt
+echo *.txt"x"
+cat *.txt
+fgrep -c a *.txt
+echo /nonexistent/*
+[ -f a.txt ] && echo test ok
+echo [a
+# arithmetic and assignments never glob, even with a file named "6"
+echo a > 6; a=2; b=3
+echo $((a*b)) $(( a * b )) "$((a*b))"
+x=$((a*b)); echo $x
+c=a*b; echo $c
