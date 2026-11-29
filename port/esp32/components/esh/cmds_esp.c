@@ -34,13 +34,15 @@
 #include "esh_priv.h"
 #include "sh_port.h"
 
-/* ---- network ---- */
-
 /* the break of the waiting espux calls: ^C in the shell */
 static int brk(void *arg)
 {
 	return sh_break(arg);
 }
+
+/* ---- network, where espux has one ---- */
+
+#if UX_HAVE_NET
 
 /* ip: the address, also in $IP; status 1 without */
 static int c_ip(struct sh_ctx *c, int argc, char **argv)
@@ -185,6 +187,7 @@ static int c_ntp(struct sh_ctx *c, int argc, char **argv)
 		  ux_time_set() ? "the clock is set" : "the clock is not set yet");
 	return !ux_time_set();
 }
+#endif
 
 /* ---- telnet password ---- */
 
@@ -654,12 +657,14 @@ static int c_bootreason(struct sh_ctx *c, int argc, char **argv)
 }
 
 SH_CMD_TABLE(esp_cmds,
+#if UX_HAVE_NET
 #if CONFIG_ESH_CMD_WIFI
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
 	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
 	                      "asks it now), shows its state" },
+#endif
 	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },

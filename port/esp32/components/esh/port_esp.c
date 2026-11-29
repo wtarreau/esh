@@ -11,6 +11,7 @@
 #include "espux_rtos.h"
 #include "espux_sys.h"
 #include "espux_fs.h"
+#include "espux_net.h"           /* UX_HAVE_NET */
 #include "espux_sock.h"
 #if UX_ESP_IDF
 #include "esp_heap_caps.h"
@@ -479,7 +480,11 @@ void esh_fs_register(void)
 	sh_register(&fs_cmds);
 }
 
-/* ---- sockets: espux's, SH_TIMEOUT for its UX_ETIMEOUT ---- */
+/* ---- sockets: espux's, SH_TIMEOUT for its UX_ETIMEOUT (none without
+ * a network: build with SH_NET 0 then)
+ */
+
+#if UX_HAVE_NET
 
 static int sock_ret(int r)
 {
@@ -530,6 +535,7 @@ void port_sock_close(int s)
 {
 	ux_sock_close(s);
 }
+#endif
 
 #if UX_ESP_IDF
 /* the buffer of file transfers (SH_XFER_MALLOC): DMA capable internal

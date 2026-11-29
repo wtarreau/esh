@@ -295,6 +295,7 @@ int esh_set_password(const char *pw)
 	return saved ? 0 : 1;
 }
 
+#if UX_HAVE_NET
 /* the saved password, or a new one, saved if possible */
 static void pw_init(void)
 {
@@ -304,8 +305,11 @@ static void pw_init(void)
 	if (!pw_saved)
 		esh_set_password(esh_random_password());
 }
+#endif
 
-/* ---- telnet sessions ---- */
+/* ---- telnet sessions, where espux has a network ---- */
+
+#if UX_HAVE_NET
 
 struct tsession {
 	struct sh_stream s;
@@ -508,6 +512,7 @@ static void telnet_task(void *arg)
 		}
 	}
 }
+#endif
 
 /* ---- start ---- */
 
@@ -537,6 +542,7 @@ int esh_start(const struct esh_config *conf)
 			return -1;
 	} else if (cfg.console != ESH_CONSOLE_NONE)
 		return -1;
+#if UX_HAVE_NET
 	if (cfg.telnet_port) {
 		/* the sockets need the IP stack, started once whoever asks */
 		ux_net_init();
@@ -554,6 +560,7 @@ int esh_start(const struct esh_config *conf)
 		if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", UX_STACK(3072), NULL, 1, NULL) != pdPASS)
 			msg("esh: no telnet server\n");
 	}
+#endif
 	if (cfg.console != ESH_CONSOLE_NONE &&
 	    xTaskCreate(console_task, "esh", UX_STACK(cfg.stack), NULL, 1, NULL) != pdPASS)
 		return -1;

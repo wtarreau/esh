@@ -1,7 +1,8 @@
 /*
  * esh firmware for ESP-IDF and ESP8266_RTOS_SDK, and for the Wio Terminal
- * (port/wio, whose sketch calls app_main() and gives the CONFIG_* values
- * menuconfig gives here): an application whose only job is the shell.
+ * and the RP2040 (port/wio, port/rp2040, whose sketches call app_main()
+ * and give the CONFIG_* values menuconfig gives here): an application
+ * whose only job is the shell.
  * It sets up what an application would (NVS, network, file system of the
  * flash, SD card), shows it to the shell and starts it (see
  * components/esh/include/esh.h).
@@ -32,8 +33,9 @@
 #define FS_LABEL "storage"
 #define SD_DIR   "/sdcard"
 
-/* ---- network ---- */
+/* ---- network, where espux has one ---- */
 
+#if UX_HAVE_NET
 /* NULL if the network is set up (espux's), otherwise what failed */
 static const char *net_init(void)
 {
@@ -65,6 +67,7 @@ static const char *net_init(void)
 		ux_ntp_start(CONFIG_ESH_NTP_SERVER);
 	return NULL;
 }
+#endif
 
 /* ---- file system of the flash (espux) ---- */
 
@@ -208,9 +211,13 @@ void app_main(void)
 	if (ux_ramfs_mount("/ram") == UX_OK)
 		esh_mount("ram", "/ram", ESH_FLAT, ram_info, NULL);
 #endif
+#if UX_HAVE_NET
 	err = net_init();
 	if (err)
 		printf("esh: no network: %s\n", err);
+#else
+	(void)err;
+#endif
 	struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
 	cfg.version = ESH_VERSION;
