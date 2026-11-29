@@ -14,3 +14,5 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-1mb.csv"
 CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y
 # the ESP8285's flash is wired for two data lines
 CONFIG_ESPTOOLPY_FLASHMODE_DOUT=y
+# the Wi-Fi library logs at INFO unless tags can be silenced (espux does)
+CONFIG_LOG_SET_LEVEL=y
