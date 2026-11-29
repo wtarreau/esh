@@ -1430,6 +1430,16 @@ wifi scan | connect ssid [password] | status | off   (board)
         wifi connect MyNetwork secret123
         wifi status
 
+ws2812 pin color...   (board)
+    Lights a chain of WS2812 LEDs (NeoPixel, SK6812...) on a pin: one
+    color per LED from the first one, as RRGGBB in hexadecimal (# or 0x
+    before is accepted), N*RRGGBB for N LEDs of the same color, up to
+    300 LEDs. LEDs not given keep their color: give them 000000 to turn
+    them off. On the ESP8266 and the Wio, the interrupts are off for 30
+    us per LED.
+        ws2812 4 ff0000 00ff00 0000ff        # red, green, blue
+        ws2812 4 30*000000                   # a strip of 30 off
+
 xrecv [file | dir/]
     Receives a file on the console with XMODEM or YMODEM, waiting up to a
     minute for the computer to start. Without a name, or with a directory

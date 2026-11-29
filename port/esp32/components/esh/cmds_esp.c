@@ -421,6 +421,59 @@ static int c_gpio(struct sh_ctx *c, int argc, char **argv)
  * ("215 450": 21.5 C, 45.0 %), also in $TEMP and $HUMIDITY. The sensor
  * needs a pull-up (most modules have one) and 2 s between readings.
  */
+/* ws2812 pin color...: the colours of a chain of WS2812 LEDs, the first
+ * LED first, each RRGGBB in hex (# or 0x before allowed), N*RRGGBB for
+ * N LEDs of that colour; sent G, R, B
+ */
+#define WS_LEDS 300
+static int c_ws2812(struct sh_ctx *c, int argc, char **argv)
+{
+	static uint8_t buf[WS_LEDS * 3];
+	unsigned long rgb, rep;
+	int pin, len = 0, i;
+	char *s, *e;
+
+	if (argc < 3)
+		return sh_usage(c, argv[0]);
+	pin = gpio_num(c, argv[1]);
+	if (pin < 0)
+		return 1;
+	for (i = 2; i < argc; i++) {
+		s = argv[i];
+		rep = 1;
+		if (strchr(s, '*')) {
+			rep = strtoul(s, &e, 10);
+			if (e == s || *e != '*')
+				goto bad;
+			s = e + 1;
+		}
+		if (*s == '#')
+			s++;
+		else if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+			s += 2;
+		rgb = strtoul(s, &e, 16);
+		if (e == s || *e || e - s > 6)
+			goto bad;
+		if (rep > (sizeof(buf) - len) / 3) {
+			sh_eprintf(c, "ws2812: at most %d LEDs\n", WS_LEDS);
+			return 1;
+		}
+		while (rep--) {
+			buf[len++] = rgb >> 8;
+			buf[len++] = rgb >> 16;
+			buf[len++] = rgb;
+		}
+	}
+	if (ux_ws2812(pin, buf, len) != UX_OK) {
+		sh_eprintf(c, "ws2812: pin %d unusable\n", pin);
+		return 1;
+	}
+	return 0;
+bad:
+	sh_eprintf(c, "ws2812: bad color '%s' (RRGGBB or N*RRGGBB)\n", argv[i]);
+	return 1;
+}
+
 static int c_dht(struct sh_ctx *c, int argc, char **argv)
 {
 	sh_int type = 22;
@@ -675,6 +728,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "pulse", c_pulse, "pulse pin 0|1 [timeout_ms] - length in us of the next pulse at that level" },
 	{ "count", c_count, "count pin ms [rise|fall|any] - edges seen during ms milliseconds" },
 	{ "dht", c_dht, "dht pin [11|22] - temperature and humidity in tenths, also in $TEMP and $HUMIDITY" },
+	{ "ws2812", c_ws2812, "ws2812 pin color... - WS2812 LEDs, each color RRGGBB in hex, N*RRGGBB for N" },
 	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );

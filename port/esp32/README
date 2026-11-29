@@ -194,6 +194,7 @@ Commands of this port
     count pin ms [rise|fall|any]   edges seen during ms milliseconds
     dht pin [11|22]             DHT22 (default) or DHT11 sensor:
                                 temperature and humidity in tenths
+    ws2812 pin color...         WS2812 LEDs: RRGGBB each, N*RRGGBB
     deepsleep seconds [pin level]   until the time or the pin level
     bootreason                  poweron, reset, software, panic,
                                 watchdog, brownout, timer, pin
