@@ -53,8 +53,10 @@ Everything described in ../esp32/README applies, except:
     having 10 kB of stack, 6 kB of which for nesting; the password is
     printed at startup like on ESP32
   - the shell has the smaller limits suggested in PORTING.txt: lines of
-    128 characters, 6 nested calls or "$(..)", 2 kB captured by "$(..)"
-    and pipes, 4 kB scripts, descriptors 0 to 5
+    128 characters, 8 nested calls, "source" or "$(..)" (the stack
+    check stops them earlier if needed; "autorun" takes one), 2 kB
+    captured by "$(..)" and pipes, 8 kB scripts (taken from the heap
+    while they run), descriptors 0 to 5
   - "gpio" refuses GPIO6 to GPIO11, which hold the flash; "gpio mode n
     out" cannot read the level back
   - "mem", "peek" and "poke" accept the data RAM (0x3ffe8000 to

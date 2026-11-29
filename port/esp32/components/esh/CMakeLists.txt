@@ -20,8 +20,8 @@ if(IDF_TARGET STREQUAL "esp8266")
 		REQUIRES esp8266 nvs_flash lwip tcpip_adapter pthread espux)
 	# the sizes suggested for the ESP8266 in PORTING.txt
 	target_compile_definitions(${COMPONENT_LIB} PUBLIC
-		SH_LINE_MAX=128 SH_HIST_SIZE=512 SH_MAX_DEPTH=6 SH_MAX_NEST=16
-		SH_CAPTURE_MAX=2048 SH_SCRIPT_MAX=4096 SH_MAX_FD=6 SH_DISP=${disp})
+		SH_LINE_MAX=128 SH_HIST_SIZE=512 SH_MAX_DEPTH=8 SH_MAX_NEST=16
+		SH_CAPTURE_MAX=2048 SH_SCRIPT_MAX=8192 SH_MAX_FD=6 SH_DISP=${disp})
 else()
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "include" "../../../../include"
