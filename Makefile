@@ -15,7 +15,7 @@ ESPUX    ?= ../espux
 CPPFLAGS += -I$(ESPUX)/include
 ESPUX_SRC = $(ESPUX)/lib/url.c $(ESPUX)/lib/http.c $(ESPUX)/lib/httpd.c $(ESPUX)/lib/gfx_fb.c $(ESPUX)/lib/png.c \
             $(ESPUX)/lib/cp437.c $(ESPUX)/lib/font8x8.c $(ESPUX)/lib/font8x16.c \
-            $(ESPUX)/lib/vt.c
+            $(ESPUX)/lib/vt.c $(ESPUX)/lib/seg7.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
 

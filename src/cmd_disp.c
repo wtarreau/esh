@@ -20,10 +20,13 @@
  *   disp fill x y [color [border]]   paints up to the border color
  *   disp fill x y w h [color]     (four numbers: a filled rectangle)
  *   disp text x y text...         in fg on bg (bg "none": transparent)
+ *   disp seg7 x y text...         the same in 7-segment characters, 12x21
+ *                                 pixels times the size (a clock)
  *   disp point x y                the color of a pixel, as 0xRRGGBB
  *   disp save file.png            the current drawing as a picture
  *
- * Colors are names or 0xRRGGBB; with 256 colors (8 bits per pixel, when
+ * Colors are names or 0xRRGGBB; on a black and white display (an OLED)
+ * any but black is white; with 256 colors (8 bits per pixel, when
  * there is memory enough) they get exact entries of the palette, else
  * the nearest of 16. The text is UTF-8 or Latin-1, shown with the CP437
  * glyphs of espux's fonts (accents, degrees, boxes...).
@@ -38,6 +41,7 @@
 #include "espux_png.h"
 #include "espux_vt.h"
 #include "espux_cp437.h"
+#include "espux_seg7.h"
 
 #define PAINT_SEEDS 2048
 
@@ -83,11 +87,26 @@ static void to_display(void *arg, int x, int y, int w, int h)
 	}
 }
 
-/* a picture of w x h, of 256 colors if possible, cleared */
-static int pic_new(struct pic *p, int w, int h, int show)
+/* a picture of w x h, of 256 colors if possible (maxbpp 8), else 16,
+ * or black and white (maxbpp 1), cleared
+ */
+static int pic_new(struct pic *p, int w, int h, int show, int maxbpp)
 {
 	int bpp;
 
+	if (maxbpp == 1) {
+		p->px = sh_malloc(ux_fb_size(w, h, 1));
+		if (!p->px)
+			return -1;
+		ux_fb_init(&p->fb, p->px, w, h, 1, p->pal, show ? to_display : NULL, p);
+		p->pal[0] = 0x000000;
+		p->pal[1] = 0xffffff;
+		p->npal = 2;
+		p->fg = 1;
+		p->bg = 0;
+		ux_gfx_boxf(&p->fb, 0, 0, w - 1, h - 1, 0);
+		return 0;
+	}
 	for (bpp = 8; bpp >= 4; bpp -= 4) {
 		p->px = sh_malloc(ux_fb_size(w, h, bpp));
 		if (p->px)
@@ -122,7 +141,7 @@ static struct pic *display(struct sh_ctx *c)
 			sh_eprintf(c, "disp: no display: \"disp output png file.png\" first\n");
 		return NULL;
 	}
-	if (pic_new(&dpic, dev->w, dev->h, 1)) {
+	if (pic_new(&dpic, dev->w, dev->h, 1, dev->bpp == 1 ? 1 : 8)) {
 		if (c)
 			sh_eprintf(c, "disp: out of memory\n");
 		return NULL;
@@ -158,6 +177,8 @@ static int color(struct sh_ctx *c, struct pic *p, const char *s, int none)
 		sh_eprintf(c, "disp: color: a name (red...) or 0xRRGGBB: %s\n", s);
 		return -2;
 	}
+	if (p->fb.bpp == 1)
+		return rgb != 0;
 	k = p->fb.bpp == 8 ? p->npal : 16;
 	for (i = 0; i < (unsigned)k; i++)
 		if (p->pal[i] == rgb)
@@ -287,7 +308,7 @@ static int output(struct sh_ctx *c, int argc, char **argv)
 	/* a picture already drawn is written first */
 	if (close_png(c))
 		return 1;
-	if (pic_new(&opic, v[0], v[1], 0)) {
+	if (pic_new(&opic, v[0], v[1], 0, 8)) {
 		sh_eprintf(c, "disp: out of memory\n");
 		return 1;
 	}
@@ -357,6 +378,14 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 			if (i > 4)
 				v[0] = ux_gfx_text(f, v[0], v[1], " ", 1, 1, fh, scale, p->fg, p->bg);
 			v[0] = ux_gfx_text(f, v[0], v[1], argv[i], strlen(argv[i]), 1, fh, scale, p->fg, p->bg);
+		}
+	} else if (!strcmp(sub, "seg7") && n >= 3) {
+		if (ints(c, argv + 2, 2, v))
+			return 1;
+		for (i = 4; i < argc; i++) {
+			if (i > 4)
+				v[0] = ux_seg7_str(f, v[0], v[1], " ", scale, p->fg, p->bg, -1);
+			v[0] = ux_seg7_str(f, v[0], v[1], argv[i], scale, p->fg, p->bg, -1);
 		}
 	} else if (!strcmp(sub, "point") && n == 2) {
 		if (ints(c, argv + 2, 2, v))
@@ -504,7 +533,7 @@ int sh_disp_con_cols(void)
 
 SH_CMD_TABLE(sh_disp_cmds,
 	{ "disp", c_disp, "disp [output|clear|color|size|font|pset|line|box|boxf|circle|fill|"
-	                  "text|point|save] ... - drawing on the display or in a PNG file" },
+	                  "text|seg7|point|save] ... - drawing on the display or in a PNG file" },
 );
 
 #endif

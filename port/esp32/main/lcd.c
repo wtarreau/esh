@@ -45,7 +45,7 @@ static void lock(int on)
 		xSemaphoreGiveRecursive(lcd_lock);
 }
 
-static const struct sh_display lcd = { UX_LCD_W, UX_LCD_H, draw, light, lock };
+static const struct sh_display lcd = { UX_LCD_W, UX_LCD_H, draw, light, lock, 0 };
 
 static int c_lcd(struct sh_ctx *c, int argc, char **argv)
 {

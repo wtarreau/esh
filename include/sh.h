@@ -154,6 +154,9 @@ struct sh_display {
 	             const uint32_t *pal);
 	void (*light)(int pct);
 	void (*lock)(int on);
+	int bpp;                /* the most bits per pixel the display
+	                         * shows: 1 (black and white), 0 or 8 any
+	                         */
 };
 void sh_disp_device(const struct sh_display *d);
 
