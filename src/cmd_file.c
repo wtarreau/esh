@@ -547,6 +547,71 @@ out:
 	return 0;
 }
 
+/* ---- head: the first lines ---- */
+
+/* the first n lines of io: 0, -1 on a write error or a break */
+static int head_io(struct sh_ctx *c, struct sh_io *io, long n)
+{
+	char buf[128];
+	int len = 0, ch = 0;
+
+	while (n > 0 && (ch = sh_io_getc(io, -1)) >= 0) {
+		buf[len++] = ch;
+		if (ch == '\n')
+			n--;
+		if (len == (int)sizeof(buf) || ch == '\n') {
+			if (sh_write(c, 1, buf, len) < 0 || sh_break(c))
+				return -1;
+			len = 0;
+		}
+	}
+	return len && sh_write(c, 1, buf, len) < 0 ? -1 : 0;
+}
+
+/* head [-n lines | -lines] [file|-...]: 10 lines by default, each file
+ * under a "==> name <==" line when there are several
+ */
+static int c_head(struct sh_ctx *c, int argc, char **argv)
+{
+	struct sh_io *io;
+	sh_int n = 10;
+	int i = 1, r = 0, first, many;
+
+	if (i < argc && !strcmp(argv[i], "-n") && i + 1 < argc) {
+		if (sh_arg_int(c, argv[i + 1], &n))
+			return 2;
+		i += 2;
+	} else if (i < argc && argv[i][0] == '-' && argv[i][1] >= '0' && argv[i][1] <= '9') {
+		if (sh_arg_int(c, argv[i] + 1, &n))
+			return 2;
+		i++;
+	}
+	if (n < 0)
+		return sh_usage(c, argv[0]);
+	if (i == argc)
+		return c->fd[0] && head_io(c, c->fd[0], n) < 0;
+	first = i;
+	many = argc - i > 1;
+	for (; i < argc; i++) {
+		if (!strcmp(argv[i], "-"))
+			io = c->fd[0] ? sh_io_ref(c->fd[0]) : NULL;
+		else if (!(io = sh_file_open(c, argv[i], "r"))) {
+			sh_eprintf(c, "%s: cannot open\n", argv[i]);
+			r = 1;
+			continue;
+		}
+		if (many)
+			sh_printf(c, "%s==> %s <==\n", i > first ? "\n" : "", argv[i]);
+		if (io && head_io(c, io, n) < 0) {
+			sh_io_unref(io);
+			return 1;
+		}
+		if (io)
+			sh_io_unref(io);
+	}
+	return r;
+}
+
 /* ---- fgrep: lines holding a fixed string ---- */
 
 #define FG_V 1          /* the lines without it */
@@ -708,6 +773,7 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "df",       c_df,       "df [dir] - size and use of the file system (in kB)" },
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
+	{ "head",     c_head,     "head [-n lines | -lines] [file|-...] - the first lines (10)" },
 	{ "fgrep",    c_fgrep,    "fgrep [-vwcni] string [file|-...] - lines holding the "
 	                          "string (-v without, -w as a word, -c count, -n numbers, "
 	                          "-i any case)" },

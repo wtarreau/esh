@@ -1,0 +1,33 @@
+line 1
+line 2
+line 3
+line 4
+line 5
+line 6
+line 7
+line 8
+line 9
+line 10
+line 1
+line 2
+line 3
+line 1
+line 2
+status 0
+a
+b
+==> f.txt <==
+line 1
+
+==> g.txt <==
+a
+x
+y
+missing: cannot open
+
+==> f.txt <==
+line 1
+status 1
+usage: head [-n lines | -lines] [file|-...] - the first lines (10)
+status 2
+[exit 0]
