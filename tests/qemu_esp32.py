@@ -12,15 +12,15 @@ network is then reachable with telnet on localhost:2323.
     python3 tests/qemu_esp32.py BUILD_DIR [test...]   # default: all that apply
     python3 tests/qemu_esp32.py BUILD_DIR -i          # console, Ctrl-A X quits
 
-net.esh and http.esh are skipped since they need servers on the same
-machine, and
-deep.esh since it nests deeper than the stack of a shell task allows. The
-results that differ only because "long" has 32 bits, or by the RAM disk
-in listings of the root, are accepted. The
-pseudo-test "telnet" checks "ping" to QEMU's gateway, "httpd -e" from
-the PC (port 2380), the telnet password (printed at startup), a telnet
-session, its own current directory, and HTTP requests from the
-board to a server on the PC, by hand and with "http get".
+net.esh, http.esh and mqtt.esh are skipped since they need servers on
+the same machine, and deep.esh since it nests deeper than the stack of a
+shell task allows. The results that differ only because "long" has 32
+bits, or by the RAM disk in listings of the root, are accepted. The
+pseudo-test "telnet" checks "ping" to QEMU's gateway, "mqtt" to
+tests/mqtt_broker.py on the PC, "httpd -e" from the PC (port 2380), the
+telnet password (printed at startup), a telnet session, its own current
+directory, and HTTP requests from the board to a server on the PC, by
+hand and with "http get".
 """
 import os, re, select, shutil, subprocess, sys, tempfile, time
 
@@ -185,6 +185,27 @@ def run_net(flash, efuse):
         if not re.search(r"reply from 10.0.2.2: \d+\.\d{3} ms\ns=0 ms=\d+\n", got) or \
                 "no reply from 10.0.2.99\ns=1" not in got:
             return "ping: " + got
+        # MQTT to tests/mqtt_broker.py on the PC, closing after 2 messages
+        bdir = tempfile.mkdtemp()
+        broker = subprocess.Popen([sys.executable, os.path.join(TOP, "tests", "mqtt_broker.py"),
+                                   os.path.join(bdir, "port"), "2"], stdout=subprocess.PIPE)
+        for i in range(50):
+            if os.path.exists(os.path.join(bdir, "port")):
+                break
+            time.sleep(0.1)
+        bport = int(open(os.path.join(bdir, "port")).read())
+        b.out = b""
+        b.send("mqtt connect -i qemu 10.0.2.2:%d && for i in 1 2 3; do mqtt pub t m$i; sleep 0.3; "
+               "done; mqtt pub -q 1 t q && mqtt ping && echo mqtt ok; mqtt close\r" % bport)
+        b.wait_prompt(30)
+        blog = broker.communicate(timeout=10)[0].decode()
+        shutil.rmtree(bdir)
+        want = ("CONNECT id='qemu' user=None pass=None keepalive=0\nPUBLISH q0 r0 t 'm1'\n"
+                "PUBLISH q0 r0 t 'm2'\nCONNECT id='qemu' user=None pass=None keepalive=0\n"
+                "PUBLISH q0 r0 t 'm3'\nPUBLISH q1 r0 t 'q'\nCONNECT id='qemu' user=None "
+                "pass=None keepalive=0\nPINGREQ\nDISCONNECT\n")
+        if "mqtt ok" not in clean(b.out) or blog != want:
+            return "mqtt: %s\nbroker:\n%s" % (clean(b.out), blog)
         # pages made by a command, fetched from the PC, then ^C
         b.out = b""
         b.send("httpd -q -e 'echo \"page $HTTP_PATH $HTTP_QUERY\"; HTTP_STATUS=201'\r")
@@ -238,7 +259,7 @@ def run_net(flash, efuse):
 
 
 def applies(name):
-    return name not in ("net", "http", "deep")
+    return name not in ("net", "http", "deep", "mqtt")
 
 
 def main():

@@ -1,0 +1,36 @@
+not connected
+not connected yet
+mqtt: not connected (mqtt connect first)
+pub refused before connect
+connected
+connected to 127.0.0.1, id "sensor", user me, keepalive 120 s
+acknowledged
+ping answered
+mqtt: refused by 127.0.0.1: user name or password
+refused: status 1
+mqtt: cannot connect to 127.0.0.1:1
+no broker: status 1
+disconnected from 127.0.0.1:1 (again at the next pub), id "", keepalive 0 s
+state status 1
+not connected
+usage: mqtt connect|pub|ping|state|close ... - publishes to an MQTT broker over one connection, kept open
+  mqtt connect [-i id] [-u user] [-P pass] [-k keepalive_s] host[:port]
+  mqtt pub [-r] [-q 0|1] topic message...  (-r retained, -q 1 acknowledged)
+  mqtt ping  (checks the connection, reopens it; keeps a keepalive)
+  mqtt state  (status 1 when disconnected)
+  mqtt close
+usage: status 2
+CONNECT id='sensor' user='me' pass='secret' keepalive=120
+PUBLISH q0 r0 home/temp '21.1'
+PUBLISH q0 r0 home/temp '21.2'
+PUBLISH q0 r0 home/temp '21.3'
+CONNECT id='sensor' user='me' pass='secret' keepalive=120
+PUBLISH q0 r0 home/temp '21.4'
+PUBLISH q0 r0 home/temp '21.5'
+PUBLISH q1 r1 home/state 'up and running'
+CONNECT id='sensor' user='me' pass='secret' keepalive=120
+PINGREQ
+DISCONNECT
+CONNECT id='' user='bad' pass=None keepalive=0
+EOF
+[exit 0]

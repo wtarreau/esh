@@ -1,0 +1,24 @@
+# MQTT through tests/mqtt_broker.py, which closes every connection after
+# 3 messages and logs what it gets to b.log; its port is in the file port
+sh -c "python3 ${0%/*}/mqtt_broker.py port 3 > b.log 2>&1 &"
+n=0
+until [ -f port ] || [ $n -gt 50 ]; do sleep 0.1; n=$((n + 1)); done
+read p < port
+mqtt state || echo "not connected yet"
+mqtt pub t x || echo "pub refused before connect"
+mqtt connect -i sensor -u me -P secret -k 120 127.0.0.1:$p && echo connected
+st=$(mqtt state); echo "${st%%:*}, ${st#*, }"
+for i in 1 2 3 4 5; do
+	mqtt pub home/temp "21.$i" || echo "pub $i failed"
+	sleep 0.1
+done
+mqtt pub -r -q 1 home/state "up and running" && echo "acknowledged"
+mqtt ping && echo "ping answered"
+mqtt connect -u bad 127.0.0.1:$p || echo "refused: status $?"
+mqtt connect 127.0.0.1:1 || echo "no broker: status $?"
+mqtt state || echo "state status $?"
+mqtt close
+mqtt state
+mqtt pub || echo "usage: status $?"
+sleep 0.2
+cat b.log

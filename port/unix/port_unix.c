@@ -437,6 +437,12 @@ void port_sock_close(int s)
 #define SOCK_RAW 3      /* Linux's, which nolibc lacks */
 #endif
 
+/* one task: telnet sessions are served one after the other */
+void port_lock(int take)
+{
+	(void)take;
+}
+
 static long now_us(void)
 {
 	struct timespec ts;

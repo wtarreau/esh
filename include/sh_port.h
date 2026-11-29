@@ -109,6 +109,10 @@ void port_sock_close(int s);
  * resolve, -4 if the port cannot send it (no privilege, no support)
  */
 int  port_ping(const char *host, int timeout_ms, long *us);
+/* the lock of what commands share between shells (the MQTT connection):
+ * taken (1), given (0), recursive; nothing where shells are not tasks
+ */
+void port_lock(int take);
 #endif
 
 #endif

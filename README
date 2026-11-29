@@ -209,6 +209,23 @@ a reply within ms (2000), 2 for an unknown host or when the ICMP socket
 is refused. On Unix it needs no privilege when net.ipv4.ping_group_range
 holds the user's group, otherwise root; the Wio has none.
 
+"mqtt" publishes to an MQTT broker (3.1.1, QoS 0 or 1) over one
+connection, kept open between messages so that a sensor publishing
+every minute does not connect each time; shared by all the shells:
+
+    mqtt connect [-i id] [-u user] [-P pass] [-k keepalive] host[:port]
+    every 60 'dht 4 >/dev/null && mqtt pub home/out/temp $TEMP'
+    mqtt pub -r -q 1 home/out/state up    # retained, acknowledged
+    mqtt state                            # status 1 when disconnected
+    mqtt close
+
+A connection which the broker closed is opened again by the next "pub"
+or "ping", and a "pub" lost while being sent is sent again once. A QoS
+0 message sent just as the network failed may be lost unnoticed; -q 1
+waits 5 s for the broker's acknowledgement. Nothing runs in the
+background: the keepalive is 0 by default (the broker keeps a silent
+connection); with -k N, publish or "mqtt ping" at least every N s.
+
 "http get|post|put|recv|send" makes HTTP requests (status in $HTTPSTS), and
 "urlencode"/"urldecode" prepare and read values for URLs and forms. "json
 path [file]" picks a value from a JSON document, in a file or its input,
