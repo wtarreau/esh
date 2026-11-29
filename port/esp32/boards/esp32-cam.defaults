@@ -2,5 +2,5 @@
 # used with a 1-bit bus to leave GPIO4 (the flash LED) alone
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
-CONFIG_ESH_SD_SDMMC=y
-CONFIG_ESH_SD_WIDTH=1
+# the SD/MMC slot, 1 bit wide by default: espux's board preset
+CONFIG_UX_BOARD_ESP32_CAM=y

@@ -30,7 +30,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "freertos/semphr.h"
-#include "driver/gpio.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #if !CONFIG_IDF_TARGET_ESP8266
@@ -443,64 +442,25 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static int isr_ready;	/* the GPIO interrupt service is installed */
-
-/* the GPIO interrupt service, once, unless the application installed it,
- * which the driver would complain about; 0 if ready
- */
-static int isr_service(void)
+/* the break of the waiting espux calls: ^C in the shell */
+static int brk(void *arg)
 {
-	esp_err_t e;
-
-	if (!isr_ready) {
-		esp_log_level_set("gpio", ESP_LOG_NONE);
-		e = gpio_install_isr_service(0);
-		esp_log_level_set("gpio", ESP_LOG_ERROR);
-		isr_ready = e == ESP_OK || e == ESP_ERR_INVALID_STATE;
-	}
-	return isr_ready ? 0 : -1;
-}
-
-#define WAIT_PINS 8
-
-/* what the interrupts of "gpio wait" share */
-struct gwait {
-	SemaphoreHandle_t sem;
-	volatile int pin;               /* the first which fired, -1 before */
-	struct gwpin {
-		struct gwait *w;
-		int pin;
-	} p[WAIT_PINS];
-};
-
-static void IRAM_ATTR gpio_isr(void *arg)
-{
-	struct gwpin *p = arg;
-	BaseType_t woken = pdFALSE;
-
-	if (p->w->pin < 0)
-		p->w->pin = p->pin;
-	xSemaphoreGiveFromISR(p->w->sem, &woken);
-	if (woken)
-		portYIELD_FROM_ISR();
+	return sh_break(arg);
 }
 
 /* waits for an edge or a level on one of the pins (n,n,...), by interrupt
- * so that short pulses count; 0 when it comes, with the pin in $PIN, 1 on
- * timeout or ^C
+ * so that short pulses count (espux); 0 when it comes, with the pin in
+ * $PIN, 1 on timeout or ^C
  */
 static int g_wait(struct sh_ctx *c, int argc, char **argv)
 {
 	static const char *const names[] = { "rise", "fall", "any", "0", "1" };
-	static const gpio_int_type_t types[] = {
-		GPIO_INTR_POSEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_ANYEDGE, GPIO_INTR_NEGEDGE, GPIO_INTR_POSEDGE
-	};
-	struct gwait w = { .pin = -1 };
+	int pins[UX_WAIT_PINS];
 	char list[64], *tok, *save;
-	unsigned long start;
 	sh_int ms = -1;
 	unsigned i;
-	int np = 0, k, n, r = 1;
+	int np = 0, n, pin;
+	ux_err_t e;
 
 	if (argc < 3 || argc > 4)
 		return sh_usage(c, "gpio");
@@ -512,68 +472,30 @@ static int g_wait(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, "gpio");
 	sh_snprintf(list, sizeof(list), "%s", argv[1]);
 	for (tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-		if (np == WAIT_PINS) {
-			sh_eprintf(c, "gpio: %d pins at most\n", WAIT_PINS);
+		if (np == UX_WAIT_PINS) {
+			sh_eprintf(c, "gpio: %d pins at most\n", UX_WAIT_PINS);
 			return 1;
 		}
 		n = gpio_num(c, tok);
 		if (n < 0)
 			return 1;
-		w.p[np].w = &w;
-		w.p[np++].pin = n;
+		pins[np++] = n;
 	}
 	if (!np)
 		return sh_usage(c, "gpio");
-	/* a level already there */
-	for (k = 0; i >= 3 && k < np; k++) {
-		if (gpio_get_level(w.p[k].pin) == (int)(i - 3)) {
-			sh_setvar_int(c, "PIN", w.p[k].pin);
-			return 0;
-		}
-	}
-	isr_service();
-	w.sem = xSemaphoreCreateBinary();
-	if (!w.sem)
+	/* names[] is in the order of enum ux_wait */
+	e = ux_pin_wait(pins, np, i, ms, &pin, brk, c);
+	if (e == UX_EBUSY || e == UX_EINVAL || e == UX_ENOMEM) {
+		sh_eprintf(c, "gpio: cannot wait on these pins\n");
 		return 1;
-	for (k = 0; k < np; k++) {
-		n = w.p[k].pin;
-		if (!isr_ready || gpio_set_intr_type(n, types[i]) != ESP_OK ||
-		    gpio_isr_handler_add(n, gpio_isr, &w.p[k]) != ESP_OK) {
-			sh_eprintf(c, "gpio: cannot wait on pin %d\n", n);
-			goto out;
-		}
-#if !CONFIG_IDF_TARGET_ESP8266
-		gpio_intr_enable(n);
-#endif
 	}
-	start = port_ms();
-	while (!sh_break(c)) {
-		if (xSemaphoreTake(w.sem, pdMS_TO_TICKS(50)) == pdTRUE) {
-			r = 0;
-			break;
-		}
-		if (ms >= 0 && port_ms() - start >= (unsigned long)ms)
-			break;
-	}
-out:
-	/* k pins have a handler */
-	while (k-- > 0) {
-		gpio_isr_handler_remove(w.p[k].pin);
-		gpio_set_intr_type(w.p[k].pin, GPIO_INTR_DISABLE);
-	}
-	vSemaphoreDelete(w.sem);
-	if (!r)
-		sh_setvar_int(c, "PIN", w.pin);
-	return r;
+	if (e != UX_OK)
+		return 1;
+	sh_setvar_int(c, "PIN", pin);
+	return 0;
 }
 
 /* ---- pulse lengths and counts ---- */
-
-/* the break of the waiting espux calls: ^C in the shell */
-static int brk(void *arg)
-{
-	return sh_break(arg);
-}
 
 /* pulse pin 0|1 [timeout_ms]: the length in us of the next pulse at that
  * level (one already there is skipped), timed by interrupts; status 1

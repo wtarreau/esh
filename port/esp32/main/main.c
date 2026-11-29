@@ -8,7 +8,8 @@
  *     the one of the configuration, and joins it again after losing it.
  *     With CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
  *   - LittleFS (ESP32) or SPIFFS (ESP8266) on the "storage" partition is
- *     the root of the shell's files, and the SD card its directory "sd".
+ *     the root of the shell's files, the SD card its directory "sd" and
+ *     the RAM disk "ram", all of them espux's, as is the display.
  */
 #include <stdio.h>
 #include <string.h>
@@ -23,18 +24,16 @@
 #include "nvs_flash.h"
 #if CONFIG_IDF_TARGET_ESP8266
 #include "tcpip_adapter.h"
-#include "esp_spiffs.h"
 #include "lwip/apps/sntp.h"
 #else
 #include "esp_netif.h"
 #include "esp_sntp.h"
-#include "esp_littlefs.h"
-#include "esp_partition.h"
 #if CONFIG_ESH_QEMU_ETH
 #include "esp_eth.h"
 #endif
 #endif
 #include "espux_hw.h"
+#include "espux_storage.h"
 #include "espux_ramfs.h"
 #include "esh.h"
 #include "board.h"
@@ -156,185 +155,57 @@ static const char *net_init(void)
 	return NULL;
 }
 
-/* ---- file system of the flash ---- */
+/* ---- file system of the flash (espux) ---- */
 
 static int fs_info(const char *path, long *total, long *used)
 {
-	size_t t, u;
-
-#if CONFIG_IDF_TARGET_ESP8266
-	if (esp_spiffs_info(FS_LABEL, &t, &u) != ESP_OK)
-#else
-	if (esp_littlefs_info(FS_LABEL, &t, &u) != ESP_OK)
-#endif
-		return -1;
-	*total = t >> 10;
-	*used = u >> 10;
-	return 0;
+	return ux_flash_info(FS_LABEL, total, used) == UX_OK ? 0 : -1;
 }
 
 /* 0 if mounted, -1 without a "storage" partition, -2 if it fails */
 static int fs_init(void)
 {
-#if CONFIG_IDF_TARGET_ESP8266
-	esp_vfs_spiffs_conf_t conf = {
-		.base_path = FS_DIR,
-		.partition_label = FS_LABEL,
-		.max_files = 8,
-		.format_if_mount_failed = true,
-	};
-	esp_err_t e = esp_vfs_spiffs_register(&conf);
-
-	if (e != ESP_OK)
-		return e == ESP_ERR_NOT_FOUND ? -1 : -2;
-	return esh_mount("", FS_DIR, ESH_FLAT, fs_info, NULL);
-#else
-	esp_vfs_littlefs_conf_t conf = {
-		.base_path = FS_DIR,
-		.partition_label = FS_LABEL,
-		.format_if_mount_failed = true,
-	};
-
-	if (!esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, FS_LABEL))
+	switch (ux_flash_mount(FS_DIR, FS_LABEL, 8)) {
+	case UX_OK:
+		break;
+	case UX_ENOENT:
 		return -1;
-	/* a blank flash is reported as corrupted before being formatted */
-	esp_log_level_set("esp_littlefs", ESP_LOG_NONE);
-	if (esp_vfs_littlefs_register(&conf) != ESP_OK)
+	default:
 		return -2;
-	return esh_mount("", FS_DIR, 0, fs_info, NULL);
-#endif
+	}
+	return esh_mount("", FS_DIR, ux_flash_flat() ? ESH_FLAT : 0, fs_info, NULL);
 }
 
-/* ---- SD card, mounted at SD_DIR and seen as "sd" ----
+/* ---- SD card (espux), mounted at SD_DIR and seen as "sd" ----
  *
  * The card may be removed, inserted or swapped at any time between two
- * commands: before it is used, sd_check() reads its first sector again and
- * compares it with the one read at mount time. A card inserted since is
- * not initialized and cannot return data (on SPI, it is not even in SPI
- * mode, and its silence reads as a valid status, so that a status command
- * does not tell), and a different card has a different first sector (its
- * partition table or boot sector, which writing files does not change).
- * What is in the slot is then mounted again.
+ * commands: espux checks it is still the same before it is used, and
+ * mounts what is in the slot then.
  */
 
-#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-#include "esp_vfs_fat.h"
-#include "sdmmc_cmd.h"
-#include "esp_heap_caps.h"
-#include "driver/gpio.h"
-#if CONFIG_ESH_SD_SDMMC
-#include "driver/sdmmc_host.h"
-#else
-#include "driver/sdspi_host.h"
-#include "driver/spi_common.h"
-#endif
-
-static sdmmc_card_t *sd_card;
-static uint8_t *sd_sec0, *sd_buf;	/* sector 0 at mount time, read buffer */
-static SemaphoreHandle_t sd_lock;	/* shells may check it at once */
+#if UX_HAVE_SD && (CONFIG_UX_SD_SDMMC || CONFIG_UX_SD_SPI)
+#define HAVE_SD 1
 
 static int sd_fs_info(const char *path, long *total, long *used)
 {
-	uint64_t tb, fb;
-
-	if (esp_vfs_fat_info(path, &tb, &fb) != ESP_OK)
-		return -1;
-	*total = tb >> 10;
-	*used = (tb - fb) >> 10;
-	return 0;
-}
-
-/* mounts the card in the slot, with sd_lock held */
-static int sd_mount(void)
-{
-	esp_vfs_fat_sdmmc_mount_config_t mc = {
-		.format_if_mount_failed = false,
-		.max_files = 5,
-		.allocation_unit_size = 16 * 1024,
-	};
-	esp_err_t e;
-
-	/* a missing card is not an error worth the driver's messages */
-	esp_log_level_set("*", ESP_LOG_NONE);
-#if CONFIG_ESH_SD_SDMMC
-	sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-	sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
-
-	slot.width = CONFIG_ESH_SD_WIDTH;
-	slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-	e = esp_vfs_fat_sdmmc_mount(SD_DIR, &host, &slot, &mc, &sd_card);
-#else
-	sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-	sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-
-	/* the other device must not answer on the bus (the LCD's driver
-	 * already keeps its chip select high)
-	 */
-#if CONFIG_ESH_LCD_ILI9341
-	if (CONFIG_ESH_SD_OTHER_CS >= 0 && CONFIG_ESH_SD_OTHER_CS != CONFIG_ESH_LCD_CS) {
-#else
-	if (CONFIG_ESH_SD_OTHER_CS >= 0) {
-#endif
-		gpio_reset_pin(CONFIG_ESH_SD_OTHER_CS);
-		gpio_set_direction(CONFIG_ESH_SD_OTHER_CS, GPIO_MODE_OUTPUT);
-		gpio_set_level(CONFIG_ESH_SD_OTHER_CS, 1);
-	}
-	if (spi_bus() < 0) {
-		esp_log_level_set("*", ESP_LOG_ERROR);
-		return -1;
-	}
-	slot.gpio_cs = CONFIG_ESH_SD_CS;
-	slot.host_id = spi_bus();
-	e = esp_vfs_fat_sdspi_mount(SD_DIR, &host, &slot, &mc, &sd_card);
-#endif
-	if (e == ESP_OK && sdmmc_read_sectors(sd_card, sd_sec0, 0, 1) != ESP_OK) {
-		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
-		e = ESP_FAIL;
-	}
-	esp_log_level_set("*", ESP_LOG_ERROR);
-	if (e != ESP_OK) {
-		sd_card = NULL;
-		return -1;
-	}
-	return 0;
-}
-
-/* 1 if the mounted card is still there and the same, with sd_lock held */
-static int sd_same(void)
-{
-	esp_err_t e;
-
-	esp_log_level_set("*", ESP_LOG_NONE);
-	e = sdmmc_read_sectors(sd_card, sd_buf, 0, 1);
-	esp_log_level_set("*", ESP_LOG_ERROR);
-	return e == ESP_OK && !memcmp(sd_buf, sd_sec0, 512);
+	return ux_sd_df(total, used) == UX_OK ? 0 : -1;
 }
 
 /* 0 if a card is mounted and still answers, after mounting it if needed */
 static int sd_check(void)
 {
-	int r;
-
-	xSemaphoreTake(sd_lock, portMAX_DELAY);
-	if (sd_card && !sd_same()) {
-		/* removed or swapped: the old card's state must go */
-		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
-		sd_card = NULL;
-	}
-	r = sd_card ? 0 : sd_mount();
-	xSemaphoreGive(sd_lock);
-	return r;
+	return ux_sd_check() == UX_OK ? 0 : -1;
 }
 
 static int sd_info(struct sh_ctx *c, int argc, char **argv)
 {
-	if (sd_check()) {
+	struct ux_sd_info i;
+
+	if (ux_sd_info(&i) != UX_OK) {
 		sh_puts(c, "no card\n");
 		return 1;
 	}
-	sh_printf(c, "%s, %s, %lu MB\n", sd_card->cid.name,
-	          sd_card->is_mmc ? "MMC" : (sd_card->ocr & (1 << 30)) ? "SDHC/SDXC" : "SDSC",
-	          (unsigned long)((uint64_t)sd_card->csd.capacity * sd_card->csd.sector_size >> 20));
+	sh_printf(c, "%s, %s, %lu MB\n", i.name, i.type, i.mb);
 	return 0;
 }
 
@@ -350,16 +221,7 @@ static int sd_cmd_mount(struct sh_ctx *c, int argc, char **argv)
 /* the card is mounted again when used next */
 static int sd_cmd_unmount(struct sh_ctx *c, int argc, char **argv)
 {
-	int r = 1;
-
-	xSemaphoreTake(sd_lock, portMAX_DELAY);
-	if (sd_card) {
-		esp_vfs_fat_sdcard_unmount(SD_DIR, sd_card);
-		sd_card = NULL;
-		r = 0;
-	}
-	xSemaphoreGive(sd_lock);
-	return r;
+	return ux_sd_unmount() == UX_OK ? 0 : 1;
 }
 
 static const struct sh_cmd sd_sub[] = {
@@ -380,51 +242,6 @@ SH_CMD_TABLE(sd_cmds,
 );
 #endif
 
-#if CONFIG_IDF_TARGET_ESP32
-#include "soc/dport_reg.h"
-
-/* What a previous firmware left in the SPI controllers and their DMA
- * survives a software restart, which older IDFs did not reset: the
- * ODROID-GO launcher, after flashing, restarts with its HSPI still in use
- * and connected to DMA channel 1. The driver only enables the clocks and
- * connects its host to a channel without disconnecting the others, so
- * that a host other than the launcher's would share its channel and no
- * transfer would work until a power cycle (as ebasic on VSPI saw). All of
- * it is reset before any use, as recent IDFs do when restarting.
- */
-static void spi_reset(void)
-{
-	DPORT_SET_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG,
-	                        DPORT_SPI2_RST | DPORT_SPI3_RST | DPORT_SPI_DMA_RST);
-	DPORT_CLEAR_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG,
-	                          DPORT_SPI2_RST | DPORT_SPI3_RST | DPORT_SPI_DMA_RST);
-	DPORT_REG_WRITE(DPORT_SPI_DMA_CHAN_SEL_REG, 0);
-}
-#else
-static void spi_reset(void)
-{
-}
-#endif
-
-#if CONFIG_ESH_SD_SPI || CONFIG_ESH_LCD_ILI9341
-int spi_bus(void)
-{
-	static int state;               /* 0: not tried, 1: ready, -1: failed */
-	spi_bus_config_t bc = {
-		.mosi_io_num = CONFIG_ESH_SD_MOSI,
-		.miso_io_num = CONFIG_ESH_SD_MISO,
-		.sclk_io_num = CONFIG_ESH_SD_SCK,
-		.quadwp_io_num = -1,
-		.quadhd_io_num = -1,
-		.max_transfer_sz = 4096,
-	};
-
-	if (!state)
-		state = spi_bus_initialize(SPI2_HOST, &bc, SPI_DMA_CH_AUTO) == ESP_OK ? 1 : -1;
-	return state > 0 ? SPI2_HOST : -1;
-}
-#endif
-
 #if UX_ESP_IDF
 /* "df" for the RAM disk: what its files hold, out of that plus the
  * memory left for them
@@ -441,39 +258,11 @@ static int ram_info(const char *path, long *total, long *used)
 }
 #endif
 
-#define BIT_IF(n) ((n) >= 0 && (n) < 64 ? 1ULL << (n) : 0)
-
-/* the pins of the board's devices, refused by the shell's hardware
- * commands (espux) so that they cannot break the application's display
- * or SD card; the backlight stays free, for "pwm" to dim it
- */
-static void pins_reserve(void)
-{
-	uint64_t r = 0;
-
-#if CONFIG_ESH_SD_SPI || CONFIG_ESH_LCD_ILI9341
-	r |= BIT_IF(CONFIG_ESH_SD_MOSI) | BIT_IF(CONFIG_ESH_SD_MISO) | BIT_IF(CONFIG_ESH_SD_SCK);
-#endif
-#if CONFIG_ESH_SD_SPI
-	r |= BIT_IF(CONFIG_ESH_SD_CS) | BIT_IF(CONFIG_ESH_SD_OTHER_CS);
-#elif CONFIG_ESH_SD_SDMMC && CONFIG_IDF_TARGET_ESP32
-	/* the SD/MMC host's fixed pins: CLK, CMD, D0, then D1-D3 */
-	r |= BIT_IF(14) | BIT_IF(15) | BIT_IF(2);
-	if (CONFIG_ESH_SD_WIDTH == 4)
-		r |= BIT_IF(4) | BIT_IF(12) | BIT_IF(13);
-#endif
-#if CONFIG_ESH_LCD_ILI9341
-	r |= BIT_IF(CONFIG_ESH_LCD_CS) | BIT_IF(CONFIG_ESH_LCD_DC);
-#endif
-	ux_pin_reserve(r);
-}
-
 void app_main(void)
 {
 	const char *err;
 
-	spi_reset();
-#if CONFIG_ESH_LCD_ILI9341
+#if CONFIG_UX_LCD_ILI9341
 	/* before the SD card, which it would disturb otherwise */
 	if (lcd_init())
 		printf("esh: the LCD cannot be set up\n");
@@ -487,13 +276,9 @@ void app_main(void)
 		printf("esh: the file system cannot be mounted\n");
 		break;
 	}
-#if CONFIG_ESH_SD_SDMMC || CONFIG_ESH_SD_SPI
-	sd_lock = xSemaphoreCreateMutex();
-	/* DMA capable, for the SD/MMC and SPI hosts */
-	sd_sec0 = heap_caps_malloc(512, MALLOC_CAP_DMA);
-	sd_buf = heap_caps_malloc(512, MALLOC_CAP_DMA);
-	if (!sd_lock || !sd_sec0 || !sd_buf)
-		printf("esh: out of memory for the SD card\n");
+#if HAVE_SD
+	if (ux_sd_init(SD_DIR, 5, NULL) != UX_OK)
+		printf("esh: the SD card cannot be set up\n");
 	else {
 		sh_register(&sd_cmds);
 		esh_mount("sd", SD_DIR, 0, sd_fs_info, sd_check);
@@ -514,6 +299,5 @@ void app_main(void)
 	struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
 	cfg.version = ESH_VERSION;
-	pins_reserve();
 	esh_start(&cfg);
 }

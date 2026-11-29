@@ -7,40 +7,21 @@
  *   pwm pin freq duty[%|us] | pwm pin off
  *
  * Bytes read are printed in hex on one line ("0x12 0x34"), which "set --
- * $(...)" splits and arithmetic reads back. I2C, ADC and PWM go through
- * espux's hardware layer (espux_hw.h), shared with ebasic, which refuses
- * the pins the board uses and lets several shells use them at once.
+ * $(...)" splits and arithmetic reads back. All of them go through espux
+ * (espux_hw.h, espux_spi.h), shared with ebasic, which refuses the pins
+ * the board uses and lets several shells use them at once.
  */
 #include "sdkconfig.h"
 
 #if !CONFIG_IDF_TARGET_ESP8266
 #include <string.h>
 #include <stdlib.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
-#include "driver/i2c_master.h"
-#include "driver/spi_master.h"
-#include "driver/ledc.h"
-#include "driver/gpio.h"
-#include "soc/soc_caps.h"
 #include "espux_hw.h"
+#include "espux_spi.h"
 #include "esh.h"
 #include "esh_priv.h"
 
 #define MAX_BYTES 64
-
-/* the shells may use the SPI commands at once (espux locks the others) */
-static SemaphoreHandle_t hw_lock;
-
-static void hw_take(void)
-{
-	xSemaphoreTake(hw_lock, portMAX_DELAY);
-}
-
-static void hw_give(void)
-{
-	xSemaphoreGive(hw_lock);
-}
 
 /* argv[i..argc-1] as bytes into buf, their number, -1 on error */
 static int get_bytes(struct sh_ctx *c, const char *cmd, int argc, char **argv, int i, uint8_t *buf)
@@ -226,47 +207,34 @@ static int c_i2c(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, i2c_sub, sizeof(i2c_sub) / sizeof(i2c_sub[0]));
 }
 
-/* ---- SPI, on SPI2 (shared with the SD card on SPI) ---- */
-
-#define SPI_HOST_ESH SPI2_HOST
+/* ---- SPI, espux's bus (shared with the display and the SD card) ---- */
 
 static int spi_c_pins(struct sh_ctx *c, int argc, char **argv)
 {
-	spi_bus_config_t bc = {
-		.quadwp_io_num = -1,
-		.quadhd_io_num = -1,
-		.max_transfer_sz = 4096,
-	};
-	esp_err_t e;
+	struct ux_spi_cfg bc;
+	int r;
 
 	if (argc != 4)
 		return sh_usage(c, "spi");
-	if (pin_arg(c, argv[1], &bc.mosi_io_num) || pin_arg(c, argv[2], &bc.miso_io_num) ||
-	    pin_arg(c, argv[3], &bc.sclk_io_num))
+	if (pin_arg(c, argv[1], &bc.mosi) || pin_arg(c, argv[2], &bc.miso) ||
+	    pin_arg(c, argv[3], &bc.sck))
 		return 1;
-	hw_take();
-	e = spi_bus_initialize(SPI_HOST_ESH, &bc, SPI_DMA_CH_AUTO);
-	hw_give();
-	if (e == ESP_ERR_INVALID_STATE) {
-		sh_eprintf(c, "spi: the bus is already set up (e.g. for the SD card)\n");
+	r = ux_spi_bus(&bc);
+	if (r == UX_EBUSY) {
+		sh_eprintf(c, "spi: the bus is already set up on other pins (e.g. for the SD card)\n");
 		return 1;
 	}
-	return e == ESP_OK ? 0 : 1;
+	return r < 0;
 }
 
 static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
 {
-	spi_device_interface_config_t dc = {
-		.clock_speed_hz = 1000000,
-		.queue_size = 1,
-	};
 	uint8_t tx[MAX_BYTES] __attribute__((aligned(4)));
 	uint8_t rx[MAX_BYTES] __attribute__((aligned(4)));
-	spi_transaction_t t = { 0 };
-	spi_device_handle_t dev;
+	long hz = 1000000;
+	int i = 2, n, cs, mode = 0;
+	ux_err_t e;
 	sh_int v;
-	esp_err_t e;
-	int i = 2, n;
 
 	if (argc < 3)
 		return sh_usage(c, "spi");
@@ -276,35 +244,26 @@ static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
 		sh_eprintf(c, "spi: invalid chip select %s (-1: none)\n", argv[1]);
 		return 1;
 	}
-	dc.spics_io_num = v < 0 ? -1 : v;
+	cs = v < 0 ? -1 : v;
 	for (; i + 1 < argc && argv[i][0] == '-' && argv[i][1] && !argv[i][2]; i += 2) {
 		if (sh_arg_int(c, argv[i + 1], &v))
 			return 1;
 		if (argv[i][1] == 'f' && v >= 1000 && v <= 80000000)
-			dc.clock_speed_hz = v;
+			hz = v;
 		else if (argv[i][1] == 'm' && v >= 0 && v <= 3)
-			dc.mode = v;
+			mode = v;
 		else
 			return sh_usage(c, "spi");
 	}
 	n = get_bytes(c, "spi", argc, argv, i, tx);
 	if (n <= 0)
 		return n ? 1 : sh_usage(c, "spi");
-	t.length = n * 8;
-	t.tx_buffer = tx;
-	t.rx_buffer = rx;
-	hw_take();
-	e = spi_bus_add_device(SPI_HOST_ESH, &dc, &dev);
-	if (e == ESP_OK) {
-		e = spi_device_polling_transmit(dev, &t);
-		spi_bus_remove_device(dev);
-	}
-	hw_give();
-	if (e == ESP_ERR_INVALID_STATE) {
+	e = ux_spi_xfer(cs, hz, mode, tx, rx, n);
+	if (e == UX_EBUSY) {
 		sh_eprintf(c, "spi: no bus, see \"spi pins mosi miso sck\"\n");
 		return 1;
 	}
-	if (e != ESP_OK) {
+	if (e != UX_OK) {
 		sh_eprintf(c, "spi: transfer failed\n");
 		return 1;
 	}
@@ -442,7 +401,6 @@ SH_CMD_TABLE(hw_cmds,
 
 void esh_hw_register(void)
 {
-	hw_lock = xSemaphoreCreateMutex();
 	sh_register(&hw_cmds);
 }
 

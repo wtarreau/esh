@@ -24,6 +24,7 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #endif
+#include "espux_console.h"
 #include "esh.h"
 #include "esh_priv.h"
 
@@ -34,50 +35,18 @@ static struct esh_config cfg;
  */
 #define STACK_RESERVE 4096
 
-/* ---- console ---- */
-
-#if SOC_USB_SERIAL_JTAG_SUPPORTED
-#include "driver/usb_serial_jtag.h"
-
-static int usb_getch(struct sh_stream *s, int to)
-{
-	uint8_t ch;
-
-	return usb_serial_jtag_read_bytes(&ch, 1, to < 0 ? portMAX_DELAY : pdMS_TO_TICKS(to)) == 1 ? ch : SH_TIMEOUT;
-}
-
-/* without a host reading, the output is dropped after a short wait */
-static int usb_write(struct sh_stream *s, const void *buf, int len)
-{
-	return usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(100));
-}
-
-static void usb_init(void)
-{
-	usb_serial_jtag_driver_config_t uc = {
-		.rx_buffer_size = 1024,
-		.tx_buffer_size = 1024,
-	};
-
-	if (!usb_serial_jtag_is_driver_installed())
-		usb_serial_jtag_driver_install(&uc);
-}
-#endif
-
-#include "driver/uart.h"
-
-#define CON_UART UART_NUM_0
+/* ---- console: UART0 or the USB Serial/JTAG port (espux) ---- */
 
 static int con_getch(struct sh_stream *s, int to)
 {
-	uint8_t ch;
+	int c = ux_console_getc(to);
 
-	return uart_read_bytes(CON_UART, &ch, 1, to < 0 ? portMAX_DELAY : pdMS_TO_TICKS(to)) == 1 ? ch : SH_TIMEOUT;
+	return c < 0 ? SH_TIMEOUT : c;
 }
 
 static int con_write(struct sh_stream *s, const void *buf, int len)
 {
-	return uart_write_bytes(CON_UART, buf, len);
+	return ux_console_write(buf, len);
 }
 
 /* stty speed */
@@ -92,44 +61,21 @@ static void banner(struct sh_ctx *c)
 
 static int con_ctl(struct sh_stream *s, int op, long *val)
 {
-	uint32_t baud;
+	long v;
 
 	/* the UART and the USB port never change the bytes */
 	if (op == SH_CTL_BINARY)
 		return 0;
 	if (op == SH_CTL_GET_SPEED) {
-		if (uart_get_baudrate(CON_UART, &baud) != ESP_OK)
+		v = ux_console_speed();
+		if (v < 0)
 			return -1;
-		/* the driver reports the speed it obtained, e.g. 115201 */
-		*val = (baud + 5) / 10 * 10;
+		*val = v;
 		return 0;
 	}
-	if (op != SH_CTL_SET_SPEED || *val < 300 || *val > 5000000)
+	if (op != SH_CTL_SET_SPEED)
 		return -1;
-	uart_wait_tx_done(CON_UART, portMAX_DELAY);
-	return uart_set_baudrate(CON_UART, *val) == ESP_OK ? 0 : -1;
-}
-
-static void uart_init(void)
-{
-	uart_config_t uc = {
-		.baud_rate = cfg.uart_baud,
-		.data_bits = UART_DATA_8_BITS,
-		.parity = UART_PARITY_DISABLE,
-		.stop_bits = UART_STOP_BITS_1,
-		.flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-#if !CONFIG_IDF_TARGET_ESP8266
-		.source_clk = UART_SCLK_DEFAULT,
-#endif
-	};
-
-	/* the application's settings stay if it installed the driver; a large
-	 * input buffer for pasted scripts otherwise
-	 */
-	if (uart_is_driver_installed(CON_UART))
-		return;
-	uart_driver_install(CON_UART, 2048, 1024, 0, NULL, 0);
-	uart_param_config(CON_UART, &uc);
+	return ux_console_set_speed(*val) == UX_OK ? 0 : -1;
 }
 
 static struct sh_stream con = {
@@ -473,17 +419,15 @@ int esh_start(const struct esh_config *conf)
 		sh_version = cfg.version;
 	esh_fs_init();
 	esp_cmds_register();
+	/* the application's settings stay if it installed the driver; a
+	 * large input buffer for pasted scripts otherwise
+	 */
 	if (cfg.console == ESH_CONSOLE_UART)
-		uart_init();
-#if SOC_USB_SERIAL_JTAG_SUPPORTED
+		ux_console_open(UX_CON_UART, cfg.uart_baud, 2048);
 	else if (cfg.console == ESH_CONSOLE_USB) {
-		usb_init();
-		con.getch = usb_getch;
-		con.write = usb_write;
-		con.ctl = NULL;
-	}
-#endif
-	else if (cfg.console != ESH_CONSOLE_NONE)
+		if (ux_console_open(UX_CON_USB, 0, 1024) != UX_OK)
+			return -1;
+	} else if (cfg.console != ESH_CONSOLE_NONE)
 		return -1;
 	if (cfg.telnet_port) {
 		/* the sockets need the IP stack, started once whoever asks */

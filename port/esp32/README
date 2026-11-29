@@ -13,15 +13,18 @@ This port needs ESP-IDF 5.x (tested with 5.4). From this directory:
 
 It also needs espux, the hardware and system layer shared with ebasic,
 in a repository next to esp32shell's (../espux from its top directory),
-or elsewhere given with "idf.py -DESPUX_PATH=dir build". The hardware
-commands (gpio, pulse, count, dht, adc, pwm, i2c) go through it, and
-refuse the pins the board uses: flash, PSRAM, console, SD card and
-display (not its backlight, which "pwm" may dim).
+or elsewhere given with "idf.py -DESPUX_PATH=dir build". It has the
+drivers: the console, the display and its font, the SD card, the flash's
+file system, the RAM disk, the SPI bus, the GPIO, ADC, PWM, I2C and the
+sensors. The hardware commands (gpio, pulse, count, dht, adc, pwm, i2c,
+spi) go through it, and refuse the pins the board uses: flash, PSRAM,
+console, SD card and display (not its backlight, which "pwm" may dim).
 
-The first build fetches the LittleFS component (joltwallet/littlefs)
-from the component registry. Any VT100 terminal works as well as "idf.py
-monitor", e.g. "picocom -b 115200 /dev/ttyUSB0". See ../../HOWTO-ESP.txt
-for the installation of ESP-IDF and the boards.
+The first build fetches the LittleFS component (joltwallet/littlefs),
+which espux requires, from the component registry. Any VT100 terminal
+works as well as "idf.py monitor", e.g. "picocom -b 115200
+/dev/ttyUSB0". See ../../HOWTO-ESP.txt for the installation of ESP-IDF
+and the boards.
 
 Always flash with "idf.py flash", which also writes the partition table:
 "app-flash", or a launcher that only installs applications, leaves the
@@ -42,8 +45,8 @@ after sdkconfig.defaults when the configuration (sdkconfig) is created:
   file                  board
   --------------------  ----------------------------------------------
   odroid-go.defaults    ODROID-GO: 16 MB of flash (14 MB of files, from
-                        partitions-16mb.csv), PSRAM, SD card on SPI,
-                        LCD
+                        partitions-16mb.csv), PSRAM, espux's ODROID-GO
+                        board (SD card on SPI, LCD)
   esp32-cam.defaults    AI-Thinker ESP32-CAM: PSRAM, SD card on the
                         SD/MMC slot with a 1-bit bus
 
@@ -276,14 +279,29 @@ Menu "esh firmware", what the firmware sets up for it:
                                up; empty: only with "ntp"
   Wi-Fi network       (none)   joined at startup until "wifi connect"
   Wi-Fi password               saves another one
+  QEMU Ethernet       no       QEMU's emulated Ethernet instead of Wi-Fi
+                               (ESP32 only, for testing without a board)
+
+Menu "espux board", the board's devices, which espux's drivers set up
+(shared with ebasic):
+
+  option              default  meaning
+  ------------------  -------  -------------------------------------------
+  board               generic  or ESP32-CAM, ODROID-GO: presets of the
+                               options below
   SD card             none     SD/MMC slot (1 or 4 bits), or SPI bus with
-                               its pins, and the chip select of another
-                               device on the bus to keep high
+                               its chip select, and the chip select of
+                               another device on the bus to keep high
   display             none     ILI9341 on the SPI bus of the SD card, with
                                its chip select, data/command and
                                backlight pins, clock and orientation
-  QEMU Ethernet       no       QEMU's emulated Ethernet instead of Wi-Fi
-                               (ESP32 only, for testing without a board)
+  SPI bus pins        23 19 18 MOSI, MISO, SCK of the card and display
+  ODROID-GO buttons            on the ODROID-GO (unused by esh for now)
+
+An sdkconfig from before espux keeps the SD card and the display in
+options named CONFIG_ESH_SD_... and CONFIG_ESH_LCD_..., which menuconfig
+drops: choose them again, or rename them as boards/*.defaults show
+(CONFIG_UX_SD_..., CONFIG_UX_LCD_..., the SPI pins CONFIG_UX_SPI_...).
 
 "sdkconfig.defaults" sets 1 ms FreeRTOS ticks, keeps only error messages
 from the system on the console, enables long file names on FAT and
@@ -378,9 +396,9 @@ Files of the port
                            reboot
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the
-                         component: network setup, file system of the
-                         flash, SD card and the "sd" command, the "esh
-                         firmware" menu
+                         component: network setup, mounts of espux's
+                         file systems, the "sd" and "lcd" commands, the
+                         "esh firmware" menu
     examples/thermostat/ an application embedding esh
 
 The ESP8266 project in ../esp8266 builds the same component and main
