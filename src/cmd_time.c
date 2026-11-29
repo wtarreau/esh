@@ -400,7 +400,7 @@ void sh_time_format(const char *tz, long long t, const char *fmt, char *buf, int
 static int c_date(struct sh_ctx *c, int argc, char **argv)
 {
 	const char *fmt = "%a %b %e %H:%M:%S %Z %Y", *when = NULL;
-	int i, utc = 0, set = 0;
+	int i, utc = 0, set = 0, vars = 0, shown = 1;
 	long long now = port_time(), t = now;
 	struct tm_ tm;
 	struct tz z;
@@ -409,14 +409,20 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
 		if (!strcmp(argv[i], "-u"))
 			utc = 1;
+		else if (!strcmp(argv[i], "-v"))
+			vars = 1;
 		else if ((!strcmp(argv[i], "-d") || !strcmp(argv[i], "-s")) && i + 1 < argc && !when) {
 			set = argv[i][1] == 's';
 			when = argv[++i];
 		} else
 			return sh_usage(c, argv[0]);
 	}
-	if (i < argc && argv[i][0] == '+')
+	if (vars)
+		shown = 0;
+	if (i < argc && argv[i][0] == '+') {
 		fmt = argv[i++] + 1;
+		shown = 1;
+	}
 	if (i < argc)
 		return sh_usage(c, argv[0]);
 	get_tz(c, &z, utc);
@@ -429,13 +435,30 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	local(&z, t, &tm);
-	fmt_time(buf, sizeof(buf), fmt, &tm, t);
-	sh_printf(c, "%s\n", buf);
+	/* -v: the fields as numbers (no leading 0, which $((..)) would read
+	 * as octal), without running "date +.." in "$(..)" for each
+	 */
+	if (vars) {
+		sh_setvar_int(c, "YEAR", tm.year);
+		sh_setvar_int(c, "MONTH", tm.mon);
+		sh_setvar_int(c, "DAY", tm.mday);
+		sh_setvar_int(c, "HOUR", tm.hour);
+		sh_setvar_int(c, "MIN", tm.min);
+		sh_setvar_int(c, "SEC", tm.sec);
+		sh_setvar_int(c, "WDAY", tm.wday);
+		sh_setvar_int(c, "YDAY", tm.yday + 1);
+		sh_setvar_int(c, "EPOCH", t);
+	}
+	if (shown) {
+		fmt_time(buf, sizeof(buf), fmt, &tm, t);
+		sh_printf(c, "%s\n", buf);
+	}
 	return 0;
 }
 
 SH_CMD_TABLE(sh_time_cmds,
-	{ "date", c_date, "date [-u] [-d time | -s time] [+format] - shows, converts or sets the time" },
+	{ "date", c_date, "date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time "
+	                "(-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH)" },
 );
 
 #endif

@@ -211,12 +211,15 @@ Other builtins
 
 "echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep 0.5",
 "set", "unset [-f]", "type" (shows function bodies), "history", "help
-[cmd]", "date [-u] [-d time | -s time] [+format]" (with $TZ). "stty [[speed]
-baud] [erase ^X] [echo|-echo]" shows or changes the console settings: the
-line speed (when the port supports it), an extra erase key (^H and ^? always
-work), and echo, e.g. "stty -echo; read pw; stty echo". The Unix port adds
-"mem read|write|dump|alloc|free", "peek", "poke" and "msr read|write" as
-examples of system-specific commands.
+[cmd]", "date [-u] [-v] [-d time | -s time] [+format]" (with $TZ).
+"date -v" sets "$YEAR", "$MONTH", "$DAY", "$HOUR", "$MIN", "$SEC",
+"$WDAY", "$YDAY" and "$EPOCH" to numbers without leading zeroes.
+"stty [[speed] baud] [erase ^X] [echo|-echo]" shows or changes the
+console settings: the line speed (when the port supports it), an extra
+erase key (^H and ^? always work), and echo, e.g. "stty -echo; read
+pw; stty echo". The Unix port adds "mem read|write|dump|alloc|free",
+"peek", "poke" and "msr read|write" as examples of system-specific
+commands.
 
 Differences from the Bourne shell
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

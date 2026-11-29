@@ -18,8 +18,12 @@ Thu Jan  1 05:30:00 +0530 1970
 1798729199
 Thu Jan  1 23:59:59 UTC 1970
 the clock runs
+2026-3-7 8:5:9 wday 6 yday 66 epoch 1772870709
+minutes 485
+2026-12-31
+365 23
 date: invalid time: 2026-02-30 (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
 date: invalid time: 24:00 (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
 date: invalid time: 2026-1-1x (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
-usage: date [-u] [-d time | -s time] [+format] - shows, converts or sets the time
+usage: date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time (-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH)
 [exit 2]

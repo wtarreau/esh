@@ -27,6 +27,12 @@ TZ=nonsense
 date -d @86399
 x=$(date +%s)
 [ "$x" -gt 1700000000 ] && echo the clock runs
+# -v: the fields as numbers, without leading zeros
+date -v -d "2026-03-07 08:05:09" -u
+echo "$YEAR-$MONTH-$DAY $HOUR:$MIN:$SEC wday $WDAY yday $YDAY epoch $EPOCH"
+echo "minutes $((HOUR * 60 + MIN))"
+date -u -v -d "2026-12-31 23:59" +%F
+echo "$YDAY $HOUR"
 date -d 2026-02-30
 date -d 24:00
 date -d 2026-1-1x
