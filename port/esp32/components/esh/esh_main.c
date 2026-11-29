@@ -37,19 +37,34 @@ static struct esh_config cfg;
 
 /* ---- console: UART0 or the USB Serial/JTAG port (espux) ---- */
 
-static int con_getch(struct sh_stream *s, int to)
+#if SH_DISP
+static volatile int con_lcd;    /* the console drawn on the display */
+static int typed_lcd;           /* the last key came from the BT keyboard */
+#endif
+
+/* a key from the console or the Bluetooth keyboard */
+static int con_key(int to)
 {
 #if CONFIG_ESH_BT_KEYBOARD
-	/* and what is typed on the Bluetooth keyboard, polled meanwhile */
+	/* the keyboard is polled meanwhile */
 	int c, slice;
 
 	for (;;) {
 		slice = to < 0 || to > 20 ? 20 : to;
 		c = ux_console_getc(slice);
-		if (c < 0)
-			c = esh_bt_key();
-		if (c >= 0)
+		if (c >= 0) {
+#if SH_DISP
+			typed_lcd = 0;
+#endif
 			return c;
+		}
+		c = esh_bt_key();
+		if (c >= 0) {
+#if SH_DISP
+			typed_lcd = 1;
+#endif
+			return c;
+		}
 		if (to >= 0) {
 			to -= slice;
 			if (to <= 0)
@@ -63,8 +78,41 @@ static int con_getch(struct sh_stream *s, int to)
 #endif
 }
 
+static int con_getch(struct sh_stream *s, int to)
+{
+#if SH_DISP
+	/* on the display: its answers first, then the keys, the cursor
+	 * blinking meanwhile
+	 */
+	int c, on = 0, slice;
+
+	if (!con_lcd)
+		return con_key(to);
+	if ((c = sh_disp_con_reply()) >= 0)
+		return c;
+	if (!to)
+		return con_key(0);
+	for (;;) {
+		sh_disp_con_cursor(on = !on);
+		slice = to < 0 || to > 400 ? 400 : to;
+		c = con_key(slice);
+		if (c != SH_TIMEOUT || (to >= 0 && (to -= slice) <= 0))
+			break;
+	}
+	if (on)
+		sh_disp_con_cursor(0);
+	return c;
+#else
+	return con_key(to);
+#endif
+}
+
 static int con_write(struct sh_stream *s, const void *buf, int len)
 {
+#if SH_DISP
+	if (con_lcd && sh_disp_con_write(buf, len) >= 0)
+		return len;
+#endif
 	return ux_console_write(buf, len);
 }
 
@@ -120,6 +168,48 @@ static void msg(const char *s)
 	if (*s)
 		con.write(&con, s, strlen(s));
 }
+
+#if SH_DISP
+/* ctty [lcd [8|16] | serial]: where the console's text goes, the keys
+ * coming from everywhere; alone: where the last key came from (the
+ * Bluetooth keyboard types on the display)
+ */
+static int c_ctty(struct sh_ctx *c, int argc, char **argv)
+{
+	int lcd, fh = 16;
+
+	if (argc == 1)
+		lcd = typed_lcd;
+	else if (!strcmp(argv[1], "lcd") && argc <= 3) {
+		lcd = 1;
+		if (argc == 3) {
+			if (strcmp(argv[2], "8") && strcmp(argv[2], "16"))
+				return sh_usage(c, argv[0]);
+			fh = argv[2][0] == '8' ? 8 : 16;
+		}
+	} else if (!strcmp(argv[1], "serial") && argc == 2)
+		lcd = 0;
+	else
+		return sh_usage(c, argv[0]);
+	if (lcd == con_lcd && argc < 3)
+		return 0;
+	if (lcd && sh_disp_con_open(fh) < 0) {
+		sh_eprintf(c, "ctty: no display\n");
+		return 1;
+	}
+	if (!lcd) {
+		con_lcd = 0;
+		sh_disp_con_close();
+		ux_console_write("\r\n", 2);
+	} else
+		con_lcd = 1;
+	return 0;
+}
+
+SH_CMD_TABLE(ctty_cmds,
+	{ "ctty", c_ctty, "ctty [lcd [8|16] | serial] - the console on the display or the serial port" },
+);
+#endif
 
 struct sh_stream *esh_console(void)
 {
@@ -438,6 +528,9 @@ int esh_start(const struct esh_config *conf)
 		sh_version = cfg.version;
 	esh_fs_init();
 	esp_cmds_register();
+#if SH_DISP
+	sh_register(&ctty_cmds);
+#endif
 	/* the application's settings stay if it installed the driver; a
 	 * large input buffer for pasted scripts otherwise
 	 */

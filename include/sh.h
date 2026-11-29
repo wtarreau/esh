@@ -139,12 +139,14 @@ int  sh_parse_int(const char *s, sh_int *v);          /* 0x.., 0b.., 0.., decima
 int  sh_eval(struct sh_ctx *c, const char *expr, sh_int *v);
 int  sh_arg_int(struct sh_ctx *c, const char *s, sh_int *v);  /* expression, prints errors */
 
-#if SH_LCD
-/* a display for "lcd" (cmd_lcd.c), w x h pixels: draw() sends a rectangle
- * of the framebuffer of palette indexes (bpp 4 or 8, fb_w pixels per
- * row, colors 0xRRGGBB), light() sets the backlight (0-100, NULL: none),
- * lock(1) / lock(0) around the drawing when several tasks may draw (NULL:
- * none). Without one, "lcd" draws in PNG files only.
+#if SH_DISP
+/* a display for "disp" (cmd_disp.c), w x h pixels: draw() sends a
+ * rectangle of the framebuffer of palette indexes (bpp 4 or 8, fb_w
+ * pixels per row, colors 0xRRGGBB), light() sets the backlight (0-100,
+ * NULL: none; turned on at the first drawing), lock(1) / lock(0) around
+ * the drawing when several tasks may draw (NULL: none), a recursive lock
+ * (a message of "disp" may go to a console on the display). Without one,
+ * "disp" draws in PNG pictures only.
  */
 struct sh_display {
 	int w, h;
@@ -153,7 +155,20 @@ struct sh_display {
 	void (*light)(int pct);
 	void (*lock)(int on);
 };
-void sh_lcd_display(const struct sh_display *d);
+void sh_disp_device(const struct sh_display *d);
+
+/* a console drawn on the display, in the pixels "disp" draws in, by
+ * espux's VT100 terminal with the 8x8 or 8x16 font (font_h): open
+ * clears it (<0 without display or memory), write takes UTF-8 or
+ * Latin-1 (<0 when closed), cursor shows or removes the cursor (to blink
+ * it while waiting for keys), reply gives the bytes of the answer to
+ * ESC[6n as if typed (<0: none)
+ */
+int  sh_disp_con_open(int font_h);
+void sh_disp_con_close(void);
+int  sh_disp_con_write(const void *buf, int len);
+void sh_disp_con_cursor(int on);
+int  sh_disp_con_reply(void);
 #endif
 
 #if SH_CLOCK

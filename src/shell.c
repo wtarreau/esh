@@ -76,8 +76,8 @@ static void core_init(void)
 #if SH_EDIT
 	sh_register(&sh_edit_cmds);
 #endif
-#if SH_LCD
-	sh_register(&sh_lcd_cmds);
+#if SH_DISP
+	sh_register(&sh_disp_cmds);
 #endif
 #if SH_CLOCK
 	sh_register(&sh_time_cmds);

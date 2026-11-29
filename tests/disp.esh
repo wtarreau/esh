@@ -1,0 +1,31 @@
+# drawing with "disp" in a PNG file (no display on Unix)
+disp; echo "status $?"
+disp clear; echo "status $?"
+disp output png pic.png 64 40
+disp
+disp color white 0x123456
+disp clear
+disp point 0 0
+disp boxf 10 10 30 30 red yellow
+disp point 20 20; disp point 10 10; disp point 31 31
+disp circle 50 20 8 green
+disp fill 50 20 blue green
+disp point 50 20; disp point 58 20
+disp line 0 39 63 39 orange
+disp point 32 39
+disp font 8; disp text 0 0 A
+disp point 2 0; disp point 0 0
+disp fill 0 32 4 4 cyan
+disp point 3 35
+disp pset 63 0 magenta; disp point 63 0
+disp point 64 0; echo "status $?"
+disp color navy; echo "status $?"
+disp size 9; echo "status $?"
+disp output close
+ls -l pic.png
+disp output close; echo "status $?"
+disp output; echo "status $?"
+disp output png a.png 8 8; disp output; disp output png b.png; disp output
+disp output lcd; echo "status $?"
+ls -l a.png
+disp output close; ls -l b.png
