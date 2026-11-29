@@ -14,17 +14,17 @@
  *   peek addr, poke addr value
  *   heap, reboot
  *
- * "wifi" takes over the station of the application: the network given
- * to "wifi connect" replaces the one it joined (and is kept for the next
- * boots if the application lets the Wi-Fi driver save its settings, which
- * is the default). Joining again after a disconnection is up to the
- * application, as is starting Wi-Fi at all.
+ * "wifi" takes over the station of the application, through espux (which
+ * may have started it or not): the network given to "wifi connect"
+ * replaces the one it joined (and is kept for the next boots if the
+ * application lets the Wi-Fi driver save its settings, which is the
+ * default), and is joined again after a disconnection. Starting Wi-Fi
+ * at all is up to the application.
  */
 #include <string.h>
 #include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/event_groups.h"
 #include "sdkconfig.h"
 #include "esp_system.h"
 #include "esp_event.h"
@@ -41,14 +41,6 @@
 #include "esp_rom_sys.h"
 #endif
 #if CONFIG_IDF_TARGET_ESP8266
-#include "lwip/apps/sntp.h"
-#else
-#include "esp_sntp.h"
-#endif
-#if CONFIG_ESH_CMD_WIFI
-#include "esp_wifi.h"
-#endif
-#if CONFIG_IDF_TARGET_ESP8266
 #include "tcpip_adapter.h"
 #include "esp8266/eagle_soc.h"
 #else
@@ -61,53 +53,26 @@
 #include "soc/uart_pins.h"
 #endif
 #include "espux_hw.h"
+#include "espux_net.h"
 #include "esh.h"
 #include "esh_priv.h"
 #include "sh_port.h"
 
 /* ---- network ---- */
 
-static void ip_str(char *buf, int len, uint32_t a)
+/* the break of the waiting espux calls: ^C in the shell */
+static int brk(void *arg)
 {
-	sh_snprintf(buf, len, "%u.%u.%u.%u", (unsigned)(a & 255), (unsigned)(a >> 8 & 255),
-	            (unsigned)(a >> 16 & 255), (unsigned)(a >> 24));
-}
-
-/* address of the station interface (sta) or of the first interface with
- * one, in network order; 0 without
- */
-static uint32_t net_ip(int sta)
-{
-#if CONFIG_IDF_TARGET_ESP8266
-	static const tcpip_adapter_if_t ifs[] = { TCPIP_ADAPTER_IF_STA, TCPIP_ADAPTER_IF_AP };
-	tcpip_adapter_ip_info_t ii;
-#else
-	static const char *const ifs[] = { "WIFI_STA_DEF", "ETH_DEF", "WIFI_AP_DEF" };
-	esp_netif_ip_info_t ii;
-	esp_netif_t *nif;
-#endif
-	unsigned i;
-
-	for (i = 0; i < (sta ? 1 : sizeof(ifs) / sizeof(ifs[0])); i++) {
-#if CONFIG_IDF_TARGET_ESP8266
-		if (tcpip_adapter_get_ip_info(ifs[i], &ii) == ESP_OK && ii.ip.addr)
-			return ii.ip.addr;
-#else
-		nif = esp_netif_get_handle_from_ifkey(ifs[i]);
-		if (nif && esp_netif_get_ip_info(nif, &ii) == ESP_OK && ii.ip.addr)
-			return ii.ip.addr;
-#endif
-	}
-	return 0;
+	return sh_break(arg);
 }
 
 /* ip: the address, also in $IP; status 1 without */
 static int c_ip(struct sh_ctx *c, int argc, char **argv)
 {
-	uint32_t a = net_ip(0);
+	uint32_t a = ux_net_ip(0);
 	char ip[16];
 
-	ip_str(ip, sizeof(ip), a);
+	ux_ip_str(ip, a);
 	sh_setvar(c, "IP", a ? ip : "");
 	if (a)
 		sh_printf(c, "%s\n", ip);
@@ -116,86 +81,27 @@ static int c_ip(struct sh_ctx *c, int argc, char **argv)
 
 #if CONFIG_ESH_CMD_WIFI
 
-#define GOT_IP BIT0
-
-static EventGroupHandle_t wifi_ev;
-
-static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-	xEventGroupSetBits(wifi_ev, GOT_IP);
-}
-
-/* 0 if the application initialized Wi-Fi, which needs the default event
- * loop, where an address is then expected
- */
-static int wifi_ready(struct sh_ctx *c)
-{
-	wifi_mode_t m;
-
-	if (esp_wifi_get_mode(&m) != ESP_OK) {
-		sh_eprintf(c, "wifi: not started by the application\n");
-		return -1;
-	}
-	if (!wifi_ev) {
-		wifi_ev = xEventGroupCreate();
-		if (!wifi_ev || esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL) != ESP_OK) {
-			sh_eprintf(c, "wifi: no event loop\n");
-			return -1;
-		}
-	}
-	return 0;
-}
-
-/* waits for an address, ^C stops */
-static int wait_ip(struct sh_ctx *c, int ms)
-{
-	for (; ms > 0; ms -= 100) {
-		if (xEventGroupWaitBits(wifi_ev, GOT_IP, pdFALSE, pdTRUE, pdMS_TO_TICKS(100)) & GOT_IP)
-			return 0;
-		if (sh_break(c))
-			return -1;
-	}
-	return -1;
-}
-
 static int w_connect(struct sh_ctx *c, int argc, char **argv)
 {
-	wifi_config_t wc;
-	wifi_mode_t m;
-	esp_err_t e;
 	char ip[16];
-	int i;
+	ux_err_t e;
 
-	if (argc < 2 || argc > 3 || strlen(argv[1]) >= sizeof(wc.sta.ssid) ||
-	    (argc == 3 && strlen(argv[2]) >= sizeof(wc.sta.password)))
+	if (argc < 2 || argc > 3)
 		return sh_usage(c, "wifi");
-	memset(&wc, 0, sizeof(wc));
-	strcpy((char *)wc.sta.ssid, argv[1]);
-	if (argc == 3)
-		strcpy((char *)wc.sta.password, argv[2]);
-	/* an access point of the application stays up */
-	if (esp_wifi_get_mode(&m) == ESP_OK && m != WIFI_MODE_STA && m != WIFI_MODE_APSTA)
-		esp_wifi_set_mode(m == WIFI_MODE_AP ? WIFI_MODE_APSTA : WIFI_MODE_STA);
-	/* the application may be joining its network again meanwhile */
-	for (i = 0; (e = esp_wifi_set_config(WIFI_IF_STA, &wc)) != ESP_OK && i < 20; i++) {
-		esp_wifi_disconnect();
-		vTaskDelay(pdMS_TO_TICKS(100));
+	e = ux_wifi_join(argv[1], argc == 3 ? argv[2] : NULL);
+	if (e == UX_EBUSY) {
+		sh_eprintf(c, "wifi: not started by the application\n");
+		return 1;
 	}
-	if (e != ESP_OK) {
+	if (e != UX_OK) {
 		sh_eprintf(c, "wifi: invalid settings\n");
 		return 1;
 	}
-	xEventGroupClearBits(wifi_ev, GOT_IP);
-	esp_wifi_disconnect();
-	if (esp_wifi_connect() == ESP_ERR_WIFI_NOT_STARTED) {
-		esp_wifi_start();
-		esp_wifi_connect();
-	}
-	if (wait_ip(c, 20000)) {
+	if (ux_net_wait(20000, brk, c) != UX_OK || !ux_net_ip(1)) {
 		sh_eprintf(c, "wifi: no address yet\n");
 		return 1;
 	}
-	ip_str(ip, sizeof(ip), net_ip(1));
+	ux_ip_str(ip, ux_net_ip(1));
 	sh_printf(c, "connected, ip %s\n", ip);
 	sh_setvar(c, "WIFI_IP", ip);
 	return 0;
@@ -203,56 +109,43 @@ static int w_connect(struct sh_ctx *c, int argc, char **argv)
 
 static int w_status(struct sh_ctx *c, int argc, char **argv)
 {
-	uint32_t a = net_ip(1);
-	wifi_ap_record_t ap;
-	wifi_config_t wc;
+	uint32_t a = ux_net_ip(1);
+	struct ux_wifi_info i;
 	char ip[16];
 
-	ip_str(ip, sizeof(ip), a);
-	if (esp_wifi_get_config(WIFI_IF_STA, &wc) != ESP_OK || !wc.sta.ssid[0])
+	ux_ip_str(ip, a);
+	if (ux_wifi_info(&i) != UX_OK || !i.ssid[0])
 		sh_printf(c, "no network\n");
-	else if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
+	else if (i.connected)
 		sh_printf(c, "connected to %s, channel %d, rssi %d dBm, ip %s\n",
-		          (char *)ap.ssid, ap.primary, ap.rssi, ip);
+		          i.ssid, i.channel, i.rssi, ip);
 	else
-		sh_printf(c, "joining %s\n", (char *)wc.sta.ssid);
+		sh_printf(c, "joining %s\n", i.ssid);
 	sh_setvar(c, "WIFI_IP", a ? ip : "");
 	return a ? 0 : 1;
 }
 
 static int w_scan(struct sh_ctx *c, int argc, char **argv)
 {
-	static const char *const auth[] = { "open", "wep", "wpa", "wpa2", "wpa/wpa2", "wpa2-ent", "wpa3", "wpa2/wpa3" };
-	wifi_ap_record_t *ap;
-	uint16_t n = 0, i;
+	struct ux_wifi_ap *ap = calloc(32, sizeof(*ap));
+	int n, i;
 
-	if (esp_wifi_scan_start(NULL, true) != ESP_OK) {
-		sh_eprintf(c, "wifi: scan failed (no station started?)\n");
-		return 1;
-	}
-	esp_wifi_scan_get_ap_num(&n);
-	if (n > 32)
-		n = 32;
-	ap = calloc(n ? n : 1, sizeof(*ap));
 	if (!ap)
 		return 1;
-	esp_wifi_scan_get_ap_records(&n, ap);
+	n = ux_wifi_scan(ap, 32);
+	if (n < 0)
+		sh_eprintf(c, "wifi: scan failed (no station started?)\n");
 	for (i = 0; i < n; i++)
-		sh_printf(c, "%4d dBm  ch %2d  %-9s  %s\n", ap[i].rssi, ap[i].primary,
-		          ap[i].authmode < sizeof(auth) / sizeof(auth[0]) ? auth[ap[i].authmode] : "?",
-		          (char *)ap[i].ssid);
+		sh_printf(c, "%4d dBm  ch %2d  %-9s  %s\n", ap[i].rssi, ap[i].channel,
+		          ap[i].auth, ap[i].ssid);
 	free(ap);
-	return 0;
+	return n < 0;
 }
 
 /* leaves the network and forgets it */
 static int w_off(struct sh_ctx *c, int argc, char **argv)
 {
-	wifi_config_t wc;
-
-	memset(&wc, 0, sizeof(wc));
-	esp_wifi_set_config(WIFI_IF_STA, &wc);
-	esp_wifi_disconnect();
+	ux_wifi_leave(1);
 	return 0;
 }
 
@@ -265,84 +158,40 @@ static const struct sh_cmd wifi_sub[] = {
 
 static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 {
-	if (argc > 1 && wifi_ready(c))
-		return 1;
 	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
 }
 #endif
 
 /* ---- NTP ---- */
 
-#define CLOCK_SET 1704067200LL          /* 2024-01-01: the clock was set */
-
-static char ntp_name[64];               /* lwIP keeps the pointer */
-
-static int ntp_on(void)
-{
-#if CONFIG_IDF_TARGET_ESP8266
-	return sntp_enabled();
-#else
-	return esp_sntp_enabled();
-#endif
-}
-
-static void ntp_start(const char *server)
-{
-	strncpy(ntp_name, server, sizeof(ntp_name) - 1);
-#if CONFIG_IDF_TARGET_ESP8266
-	if (sntp_enabled())
-		sntp_stop();
-	sntp_setoperatingmode(SNTP_OPMODE_POLL);
-	sntp_setservername(0, ntp_name);
-	sntp_init();
-#else
-	if (esp_sntp_enabled())
-		esp_sntp_stop();
-	esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-	esp_sntp_setservername(0, ntp_name);
-	esp_sntp_init();
-#endif
-}
-
 /* ntp [server | off]: starting waits up to 15 s for the clock to be set */
 static int c_ntp(struct sh_ctx *c, int argc, char **argv)
 {
 	const char *name;
-	unsigned long start;
 
 	if (argc > 2)
 		return sh_usage(c, argv[0]);
 	if (argc == 2 && !strcmp(argv[1], "off")) {
-#if CONFIG_IDF_TARGET_ESP8266
-		sntp_stop();
-#else
-		esp_sntp_stop();
-#endif
+		ux_ntp_stop();
 		return 0;
 	}
 	if (argc == 2) {
-		ntp_start(argv[1]);
-		start = port_ms();
-		while (port_time() < CLOCK_SET && port_ms() - start < 15000 && !sh_break(c))
-			port_sleep_ms(100);
-		if (port_time() < CLOCK_SET) {
+		if (ux_ntp_start(argv[1]) != UX_OK)
+			return sh_usage(c, argv[0]);
+		if (ux_time_wait(15000, brk, c) != UX_OK) {
 			sh_eprintf(c, "ntp: no answer yet, still trying\n");
 			return 1;
 		}
 		return 0;
 	}
-	if (!ntp_on()) {
+	name = ux_ntp_server();
+	if (!name) {
 		sh_puts(c, "ntp: off\n");
 		return 1;
 	}
-#if CONFIG_IDF_TARGET_ESP8266
-	name = sntp_getservername(0);
-#else
-	name = esp_sntp_getservername(0);
-#endif
-	sh_printf(c, "ntp: %s, %s\n", name ? name : "?",
-		  port_time() >= CLOCK_SET ? "the clock is set" : "the clock is not set yet");
-	return port_time() < CLOCK_SET;
+	sh_printf(c, "ntp: %s, %s\n", name,
+		  ux_time_set() ? "the clock is set" : "the clock is not set yet");
+	return !ux_time_set();
 }
 
 /* ---- telnet password ---- */
@@ -440,12 +289,6 @@ static int g_mode(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	return 0;
-}
-
-/* the break of the waiting espux calls: ^C in the shell */
-static int brk(void *arg)
-{
-	return sh_break(arg);
 }
 
 /* waits for an edge or a level on one of the pins (n,n,...), by interrupt

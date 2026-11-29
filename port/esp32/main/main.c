@@ -4,9 +4,10 @@
  * file system of the flash, SD card), shows it to the shell and starts it
  * (see components/esh/include/esh.h).
  *
- *   - Wi-Fi joins the network saved by "wifi connect" or, the first time,
- *     the one of the configuration, and joins it again after losing it.
- *     With CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
+ *   - Wi-Fi (espux's station) joins the network saved by "wifi connect"
+ *     or, the first time, the one of the configuration, and joins it
+ *     again after losing it; SNTP sets the clock. With
+ *     CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
  *   - LittleFS (ESP32) or SPIFFS (ESP8266) on the "storage" partition is
  *     the root of the shell's files, the SD card its directory "sd" and
  *     the RAM disk "ram", all of them espux's, as is the display.
@@ -18,22 +19,10 @@
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 #include "esp_err.h"
-#include "esp_event.h"
 #include "esp_log.h"
-#include "esp_wifi.h"
-#include "nvs_flash.h"
-#if CONFIG_IDF_TARGET_ESP8266
-#include "tcpip_adapter.h"
-#include "lwip/apps/sntp.h"
-#else
-#include "esp_netif.h"
-#include "esp_sntp.h"
-#if CONFIG_ESH_QEMU_ETH
-#include "esp_eth.h"
-#endif
-#endif
 #include "espux_hw.h"
 #include "espux_storage.h"
+#include "espux_net.h"
 #include "espux_ramfs.h"
 #include "esh.h"
 #include "board.h"
@@ -45,113 +34,35 @@
 
 /* ---- network ---- */
 
-#if !CONFIG_ESH_QEMU_ETH
-/* joins the configured network at startup and after losing it; none
- * after "wifi off"
- */
-static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-	wifi_config_t wc;
-
-	if ((id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) &&
-	    esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && wc.sta.ssid[0])
-		esp_wifi_connect();
-}
-#endif
-
-/* asks the time server again as soon as there is an address, instead of
- * at SNTP's next retry, up to 15 seconds later
- */
-static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-#if CONFIG_IDF_TARGET_ESP8266
-	if (id == IP_EVENT_STA_GOT_IP && sntp_enabled()) {
-		sntp_stop();
-		sntp_init();
-	}
-#else
-	if (id == IP_EVENT_STA_GOT_IP || id == IP_EVENT_ETH_GOT_IP)
-		sntp_restart();
-#endif
-}
-
-/* NULL if the network is set up, otherwise what failed */
+/* NULL if the network is set up (espux's), otherwise what failed */
 static const char *net_init(void)
 {
-	esp_err_t e;
+	ux_err_t e = ux_nvs_init(1);
 
-#if CONFIG_IDF_TARGET_ESP8266
-	tcpip_adapter_init();
-#else
-	esp_netif_init();
-#endif
-	e = nvs_flash_init();
-	if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-		nvs_flash_erase();
-		e = nvs_flash_init();
-	}
 	/* Wi-Fi keeps its calibration and settings there */
-	if (e == ESP_ERR_NOT_FOUND)
+	if (e == UX_ENOENT)
 		return "no \"nvs\" partition";
-	esp_event_loop_create_default();
-	esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, ip_event, NULL);
+	if (e != UX_OK)
+		return "NVS cannot be used";
 #if CONFIG_ESH_QEMU_ETH
-	{
-		esp_netif_config_t ncfg = ESP_NETIF_DEFAULT_ETH();
-		eth_mac_config_t mcfg = ETH_MAC_DEFAULT_CONFIG();
-		eth_phy_config_t pcfg = ETH_PHY_DEFAULT_CONFIG();
-		esp_eth_handle_t eth;
-		esp_netif_t *nif;
-		esp_eth_config_t ecfg;
-
-		nif = esp_netif_new(&ncfg);
-		pcfg.autonego_timeout_ms = 100;
-		ecfg = (esp_eth_config_t)ETH_DEFAULT_CONFIG(esp_eth_mac_new_openeth(&mcfg), esp_eth_phy_new_dp83848(&pcfg));
-		if (esp_eth_driver_install(&ecfg, &eth) != ESP_OK)
-			return "no Ethernet";
-		esp_netif_attach(nif, esp_eth_new_netif_glue(eth));
-		esp_eth_start(eth);
-	}
+	if (ux_eth_qemu_start() != UX_OK)
+		return "no Ethernet";
 #else
-	{
-		wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-		wifi_config_t wc;
-
-#if !CONFIG_IDF_TARGET_ESP8266
-		esp_netif_create_default_wifi_sta();
-#endif
-		esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL);
-		e = esp_wifi_init(&cfg);
-		if (e != ESP_OK)
-			return esp_err_to_name(e);
-		esp_wifi_set_mode(WIFI_MODE_STA);
-		/* the network saved by "wifi connect", or the configured one */
-		if (esp_wifi_get_config(WIFI_IF_STA, &wc) == ESP_OK && !wc.sta.ssid[0] &&
-		    CONFIG_ESH_WIFI_SSID[0]) {
-			memset(&wc, 0, sizeof(wc));
-			strncpy((char *)wc.sta.ssid, CONFIG_ESH_WIFI_SSID, sizeof(wc.sta.ssid) - 1);
+	e = ux_wifi_start();
+	if (e != UX_OK)
+		return e == UX_ENOMEM ? "out of memory" : "Wi-Fi cannot start";
+	/* the network saved by "wifi connect", or the configured one */
+	if (ux_wifi_join(NULL, NULL) == UX_ENOENT && CONFIG_ESH_WIFI_SSID[0]) {
 #ifdef CONFIG_ESH_WIFI_PASSWORD
-			strncpy((char *)wc.sta.password, CONFIG_ESH_WIFI_PASSWORD, sizeof(wc.sta.password) - 1);
+		ux_wifi_join(CONFIG_ESH_WIFI_SSID, CONFIG_ESH_WIFI_PASSWORD);
+#else
+		ux_wifi_join(CONFIG_ESH_WIFI_SSID, NULL);
 #endif
-			esp_wifi_set_config(WIFI_IF_STA, &wc);
-		}
-		e = esp_wifi_start();
-		if (e != ESP_OK)
-			return esp_err_to_name(e);
 	}
 #endif
 	/* the clock, once the network is up (SNTP retries meanwhile) */
-	if (*CONFIG_ESH_NTP_SERVER) {
-#if CONFIG_IDF_TARGET_ESP8266
-		sntp_setoperatingmode(SNTP_OPMODE_POLL);
-		sntp_setservername(0, CONFIG_ESH_NTP_SERVER);
-		sntp_init();
-#else
-		esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-		esp_sntp_setservername(0, CONFIG_ESH_NTP_SERVER);
-		esp_sntp_init();
-#endif
-	}
+	if (*CONFIG_ESH_NTP_SERVER)
+		ux_ntp_start(CONFIG_ESH_NTP_SERVER);
 	return NULL;
 }
 
