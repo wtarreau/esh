@@ -198,8 +198,9 @@ static int c_passwd(struct sh_ctx *c, int argc, char **argv)
 		sh_eprintf(c, "passwd: no telnet password\n");
 		return 1;
 	}
+	/* the password alone, for "$(passwd)" */
 	if (argc == 1) {
-		sh_printf(c, "telnet password: %s\n", pw);
+		sh_printf(c, "%s\n", pw);
 		return 0;
 	}
 	if (argc != 2)
@@ -210,7 +211,9 @@ static int c_passwd(struct sh_ctx *c, int argc, char **argv)
 		sh_eprintf(c, "passwd: 1 to 31 characters, without spaces\n");
 		return 1;
 	}
-	sh_printf(c, "telnet password: %s%s\n", pw, r ? " (until the restart: no NVS)" : "");
+	sh_printf(c, "%s\n", pw);
+	if (r)
+		sh_eprintf(c, "passwd: kept until the restart only (no NVS)\n");
 	return 0;
 }
 

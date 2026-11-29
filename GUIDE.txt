@@ -1181,9 +1181,9 @@ ntp [server | sync | off]   (board)
         every 24h ntp sync
 
 passwd [-r | password]   (board)
-    Shows the telnet password, sets a new one (1 to 31 characters, no
-    spaces), or draws a new one at random with -r. Kept across restarts.
-    Sessions already open stay open.
+    Prints the telnet password alone, sets a new one (1 to 31
+    characters, no spaces), or draws a new one at random with -r, and
+    prints it. Kept across restarts. Sessions already open stay open.
         passwd
         passwd -r
         disp text 0 0 "$(passwd)"       # on the display
