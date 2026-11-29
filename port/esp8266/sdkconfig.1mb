@@ -1,0 +1,16 @@
+# ESP8285 and other ESP8266 with 1 MB of flash: 704 kB for the
+# application, 256 kB of files. The SDK takes one defaults file, so
+# this one repeats sdkconfig.defaults:
+#   idf.py -B build-1mb -D SDKCONFIG=build-1mb/sdkconfig \
+#          -D SDKCONFIG_DEFAULTS=sdkconfig.1mb build
+# 1 ms ticks for sleep, timeouts and ^C polling
+CONFIG_FREERTOS_HZ=1000
+CONFIG_PARTITION_TABLE_CUSTOM=y
+# the console belongs to the shell: only errors from the system
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
+CONFIG_LOG_BOOTLOADER_LEVEL_ERROR=y
+CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-1mb.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y
+# the ESP8285's flash is wired for two data lines
+CONFIG_ESPTOOLPY_FLASHMODE_DOUT=y

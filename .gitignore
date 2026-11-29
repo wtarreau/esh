@@ -20,3 +20,4 @@ __pycache__/
 /port/esp32/examples/*/managed_components/
 .version.h
 /port/wio/.version/
+/port/*/build-1mb/
