@@ -109,7 +109,8 @@ struct sh_ctx {
 	char *arg0;
 	int status, flow, flow_n, err, depth, nest, loops;
 	char *exec_s;            /* FL_EXEC: the script's text, exec_len bytes, */
-	int exec_len, exec_argc; /* and its arguments (one block), or NULL */
+	struct sh_func *exec_fn; /* or the function (referenced) to call, */
+	int exec_len, exec_argc; /* and the arguments (one block), or NULL */
 	char **exec_argv;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
 	char *cin;               /* line being read by a command on the console */
@@ -132,12 +133,16 @@ struct sh_ctx {
 /* exec.c */
 int  stack_low(struct sh_ctx *c);
 
+/* exec.c: a function called (argv[0] its name) */
+void sh_call_func(struct sh_ctx *c, struct sh_func *fn, int argc, char **argv);
+
 /* shell.c: a script file loaded, and its syntax checked if asked (0,
- * else the status after telling why); "exec"'s script run in place of
- * the text which ended
+ * else the status after telling why); "exec"'s script (b's text) or
+ * function (fn, argv[0] its name) made pending, then run in place of the
+ * text which ended
  */
 int  sh_load_script(struct sh_ctx *c, const char *name, struct sh_strbuf *b, int check);
-int  sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv);
+int  sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, struct sh_func *fn, int argc, char **argv);
 void sh_run_exec(struct sh_ctx *c);
 
 /* util.c */

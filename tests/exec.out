@@ -13,5 +13,12 @@ cap2 runs]
 before
 syntax error: unexpected end of file
 bad.esh: status 2
+f 2 [9] [8 7]
+local 1
+after fn.esh: status 4
+h runs, unset meanwhile
+h is gone
+nofunc.esh: cannot open
+neither a function nor a file: status 1
 redirections still work
 [exit 0]

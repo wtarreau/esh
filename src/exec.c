@@ -433,7 +433,7 @@ static void redir_free(struct redir *r, int nr)
 
 /* ---- running commands ---- */
 
-static void call_func(struct sh_ctx *c, struct sh_func *fn, int argc, char **argv)
+void sh_call_func(struct sh_ctx *c, struct sh_func *fn, int argc, char **argv)
 {
 	struct sh_frame fr;
 	int loops = c->loops;
@@ -473,7 +473,7 @@ static void run_command(struct sh_ctx *c, int argc, char **argv)
 		sh_write(c, 2, "\n", 1);
 	}
 	if ((fn = func_find(c, argv[0], strlen(argv[0]))))
-		call_func(c, fn, argc, argv);
+		sh_call_func(c, fn, argc, argv);
 	else if ((cmd = sh_find_cmd(argv[0])))
 		c->status = cmd->fn(c, argc, argv);
 	else if (!c->notfound || (c->status = c->notfound(c, argc, argv)) < 0) {

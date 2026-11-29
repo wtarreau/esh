@@ -26,4 +26,14 @@ exec 2>&1
 echo 'echo before; if true; then echo x' > bad.esh
 echo 'exec bad.esh; echo "not reached: bad.esh replaced it"' > b.esh
 . b.esh; echo "bad.esh: status $?"
+
+# a function: called in place of the script, at its level (a tail call)
+echo 'f() { echo "f $# [$1] [$2]"; local l=1; echo "local $l"; return 4; echo "not reached f"; }
+g() { exec f 9 "8 7"; echo "not reached g"; }
+g
+echo "not reached fn.esh"' > fn.esh
+. fn.esh a1 a2; echo "after fn.esh: status $?"
+echo 'h() { unset -f h; echo "h runs, unset meanwhile"; }; exec h' > fn2.esh
+. fn2.esh; type h >/dev/null 2>&1 || echo "h is gone"
+exec nofunc.esh; echo "neither a function nor a file: status $?"
 exec 3>out.txt; echo "redirections still work" >&3; exec 3>&-; cat out.txt

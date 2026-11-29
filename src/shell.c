@@ -119,6 +119,8 @@ struct sh_ctx *sh_new(struct sh_stream *con)
 	return c;
 }
 
+static void exec_drop(struct sh_ctx *c);
+
 void sh_destroy(struct sh_ctx *c)
 {
 	int i;
@@ -129,8 +131,7 @@ void sh_destroy(struct sh_ctx *c)
 		sh_fd_set(c, i, NULL);
 	vars_free(c);
 	sh_free(c->cin);
-	sh_free(c->exec_s);
-	sh_free(c->exec_argv);
+	exec_drop(c);
 	sh_free(c->root.owned);
 	sh_free(c->arg0);
 	sh_free(c);
@@ -207,7 +208,10 @@ static void exec_drop(struct sh_ctx *c)
 {
 	sh_free(c->exec_s);
 	sh_free(c->exec_argv);
+	if (c->exec_fn)
+		func_release(c, c->exec_fn);
 	c->exec_s = NULL;
+	c->exec_fn = NULL;
 	c->exec_argv = NULL;
 	if (c->flow == FL_EXEC)
 		c->flow = FL_NONE;
@@ -286,11 +290,11 @@ int sh_load_script(struct sh_ctx *c, const char *name, struct sh_strbuf *b, int 
 }
 
 
-/* b's text (taken over) and a copy of the arguments made the pending
- * "exec", which unwinds functions and loops (FL_EXEC); 0, or 1 out of
- * memory
+/* b's text (taken over) or the function fn, and a copy of the
+ * arguments, made the pending "exec", which unwinds functions and loops
+ * (FL_EXEC); 0, or 1 out of memory
  */
-int sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv)
+int sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, struct sh_func *fn, int argc, char **argv)
 {
 	int i, n = (argc + 1) * sizeof(char *);
 	char *p;
@@ -300,7 +304,8 @@ int sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv)
 	exec_drop(c);
 	c->exec_argv = argc ? sh_malloc(n) : NULL;
 	if (argc && !c->exec_argv) {
-		sb_free(b);
+		if (b)
+			sb_free(b);
 		return 1;
 	}
 	p = (char *)(c->exec_argv + argc + 1);
@@ -312,8 +317,13 @@ int sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv)
 	if (argc)
 		c->exec_argv[argc] = NULL;
 	c->exec_argc = argc;
-	c->exec_s = sb_str(b);
-	c->exec_len = b->len;
+	if (fn) {
+		fn->refs++;
+		c->exec_fn = fn;
+	} else {
+		c->exec_s = sb_str(b);
+		c->exec_len = b->len;
+	}
 	c->flow = FL_EXEC;
 	return 0;
 }
@@ -322,10 +332,25 @@ void sh_run_exec(struct sh_ctx *c)
 {
 	int sargc = c->argc;
 	char **sargv = c->argv, **argv, **held = NULL;
+	struct sh_func *fn;
 	char *text;
 
 	/* the script may itself "exec" another one */
 	while (c->flow == FL_EXEC && !c->err) {
+		fn = c->exec_fn;
+		if (fn) {
+			/* a function: called as usual (its own arguments and
+			 * locals), at the level of the text which ended
+			 */
+			argv = c->exec_argv;
+			c->exec_fn = NULL;
+			c->exec_argv = NULL;
+			c->flow = FL_NONE;
+			sh_call_func(c, fn, c->exec_argc, argv);
+			func_release(c, fn);
+			sh_free(argv);
+			continue;
+		}
 		text = c->exec_s;
 		argv = c->exec_argv;
 		c->exec_s = NULL;
