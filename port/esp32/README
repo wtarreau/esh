@@ -202,6 +202,10 @@ Commands of this port
     mem dump addr [len]
     peek addr, poke addr value  a byte
     passwd [-r|password]        shows or sets the telnet password
+    kv get ns key [var]         strings kept in NVS (names of 15
+    kv set ns key value...      characters at most): prints it or sets
+    kv del ns [key]             var; saves it; removes it or all of ns;
+    kv list ns                  key=value lines
     ntp [server | off]          time server: state, another one, stop
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
@@ -431,8 +435,8 @@ Files of the port
       (disp: ../../src/cmd_disp.c, portable; main/lcd.c gives it the
       display and has "lcd", main/oled.c the OLED and "oled"; ctty is in
       esh_main.c)
-      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, free,
-                           reboot
+      cmds_esp.c           wifi, ip, passwd, kv, gpio, mem, peek, poke,
+                           free, reboot
       buttons.c            button: buttons polled by a FreeRTOS timer
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the

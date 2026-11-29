@@ -1084,6 +1084,17 @@ jobs   (board)
     command.
         jobs
 
+kv get ns key [var] | set ns key value... | del ns [key] | list ns   (board)
+    Strings kept across restarts (NVS on ESP, a hidden file on the Wio),
+    by namespace and key of 1 to 15 characters each, for settings which
+    every shell, telnet included, reads and changes. "get" prints the
+    value or puts it in var (status 1 if not set); "set" saves the
+    words joined by spaces; "del" removes a key, or all of ns; "list"
+    prints key=value lines.
+        kv set alarm time 7:30
+        kv get alarm time T || T=7:00
+        kv list alarm
+
 lcd [on | off | bright pct]   (board)
     The display itself, on boards which have one: alone, its size and
     its backlight; on, off, or a brightness from 0 to 100. The
@@ -1153,6 +1164,7 @@ passwd [-r | password]   (board)
     Sessions already open stay open.
         passwd
         passwd -r
+        disp text 0 0 "$(passwd)"       # on the display
 
 peek addr   (board)
     Prints the byte at an address, in decimal.
