@@ -944,6 +944,7 @@ for name [in words...]; do list; done
 
 gpio read n | write n value | mode n in|out|od|up|down|float   (board)
 gpio wait n[,n...] rise|fall|any|0|1 [ms]   (board)
+gpio button n[,n...] [ms]   (board)
     Reads or drives a pin. "mode" sets it as input, output, open drain
     output, or enables a pull-up, pull-down or no pull resistor. "wait"
     waits until a pin rises, falls, changes, or is at 0 or 1, with status
@@ -954,6 +955,27 @@ gpio wait n[,n...] rise|fall|any|0|1 [ms]   (board)
         level=$(gpio read 0)
         gpio mode 0 up; gpio wait 0 fall && echo pressed
         gpio wait 32,33 0 60000 && [ $PIN = 32 ] && echo snooze
+    "button" gives the next event of push buttons wired from the pins
+    to the ground (a pull-up is enabled the first time), debounced:
+    $PIN and $EVENT, which is "press", "release" (after a short press),
+    "long" (held for 1 s), "repeat" (every 200 ms after "long") or
+    "stop" (released after "long"), so that "release" always means a
+    short press. Status 1 when ms pass without any event, 130 on ^C.
+    The buttons' states are kept between two calls, so that calling it
+    in a loop follows a button held through several of them; a press
+    shorter than the time spent elsewhere in the loop may be missed.
+    Up to 8 buttons.
+        while true; do
+            if ! gpio button 12,13 1000; then
+                disp seg7 0 5 "$(date +%H:%M)"
+                continue
+            fi
+            case $PIN:$EVENT in
+            12:release) echo "next menu" ;;
+            13:long)    echo "settings" ;;
+            13:press|13:repeat) echo "+1" ;;
+            esac
+        done
 
 free   (board)
     Shows the memory of each pool in kB (the internal RAM, PSRAM when
