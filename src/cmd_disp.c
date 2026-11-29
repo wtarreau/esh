@@ -565,8 +565,28 @@ int sh_disp_con_cols(void)
 }
 
 SH_CMD_TABLE(sh_disp_cmds,
-	{ "disp", c_disp, "disp [output|clear|color|size|font|pset|line|box|boxf|circle|fill|"
-	                  "text|seg7|point|save] ... - drawing on the display or in a PNG file" },
+	{ "disp", c_disp, "disp [sub-command] - drawing on the display or in a PNG file:\n"
+	  "  disp                          width and height of the output\n"
+	  "  disp output                   prints it: lcd, png file WxH, none\n"
+	  "  disp output lcd               the display (the default if any)\n"
+	  "  disp output png file [w [h]]  a picture (320x240)...\n"
+	  "  disp output close             ...written to the file then\n"
+	  "  disp clear [color]            all, in the background color by default\n"
+	  "  disp color fg [bg]            drawing and text colors (bg none: clear)\n"
+	  "  disp size n                   text size times n (1-8)\n"
+	  "  disp font 8|16                text in 8x8 or 8x16 pixels\n"
+	  "  disp pset x y [color]         a pixel\n"
+	  "  disp line x1 y1 x2 y2 [color]\n"
+	  "  disp box x1 y1 x2 y2 [color]\n"
+	  "  disp boxf x1 y1 x2 y2 [color [border]]   filled\n"
+	  "  disp circle x y r [color]\n"
+	  "  disp fill x y [color [border]]   paints up to the border color\n"
+	  "  disp fill x y w h [color]     a filled rectangle\n"
+	  "  disp text x y text...         in fg on bg\n"
+	  "  disp seg7 [-u n] x y text...  7-segment digits, character n underlined\n"
+	  "  disp point x y                the color of a pixel, as 0xRRGGBB\n"
+	  "  disp save file.png            the drawing as a picture\n"
+	  "Colors: names or 0xRRGGBB." },
 );
 
 #endif
