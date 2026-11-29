@@ -1,5 +1,7 @@
 /*
- * esh - hardware commands of the ESP32 family (not the ESP8266):
+ * esh - hardware commands, on what espux has on the platform (I2C and
+ * PWM where UX_HAVE_I2C and UX_HAVE_PWM, SPI where UX_HAVE_SPI, the ADC
+ * everywhere):
  *
  *   i2c pins sda scl [hz] | scan | read addr n [byte...] | write addr byte...
  *   spi pins mosi miso sck | xfer cs [-f hz] [-m mode] byte...
@@ -11,9 +13,6 @@
  * (espux_hw.h, espux_spi.h), shared with ebasic, which refuses the pins
  * the board uses and lets several shells use them at once.
  */
-#include "sdkconfig.h"
-
-#if !CONFIG_IDF_TARGET_ESP8266
 #include <string.h>
 #include <stdlib.h>
 #include "espux_hw.h"
@@ -22,6 +21,8 @@
 #include "esh_priv.h"
 
 #define MAX_BYTES 64
+
+#if UX_HAVE_I2C || UX_HAVE_SPI
 
 /* argv[i..argc-1] as bytes into buf, their number, -1 on error */
 static int get_bytes(struct sh_ctx *c, const char *cmd, int argc, char **argv, int i, uint8_t *buf)
@@ -54,6 +55,8 @@ static void put_bytes(struct sh_ctx *c, const uint8_t *buf, int n)
 	sh_puts(c, "\n");
 }
 
+#endif
+
 static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 {
 	sh_int v;
@@ -71,6 +74,7 @@ static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 /* ---- I2C ---- */
 
 /* the bus, set up with the default pins the first time */
+#if UX_HAVE_I2C
 static int i2c_ready(struct sh_ctx *c)
 {
 	int sda, scl;
@@ -209,6 +213,9 @@ static int c_i2c(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- SPI, espux's bus (shared with the display and the SD card) ---- */
 
+#endif
+
+#if UX_HAVE_SPI
 static int spi_c_pins(struct sh_ctx *c, int argc, char **argv)
 {
 	struct ux_spi_cfg bc;
@@ -281,6 +288,8 @@ static int c_spi(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, spi_sub, sizeof(spi_sub) / sizeof(spi_sub[0]));
 }
 
+#endif
+
 /* ---- ADC (one-shot reads, 0 to about 3.1 V) ---- */
 
 /* the reading of pin, raw or in millivolts; -1 on error, reported */
@@ -342,6 +351,7 @@ static int c_adc(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- PWM (LEDC, low speed mode) ---- */
 
+#if UX_HAVE_PWM
 static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 {
 	sh_int freq, d;
@@ -392,22 +402,33 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+#endif
+
+/* the commands of what the platform has (no #if inside the macro) */
+#if UX_HAVE_I2C
+#define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus" },
+#else
+#define I2C_CMD
+#endif
+#if UX_HAVE_SPI
+#define SPI_CMD { "spi", c_spi, "spi pins|xfer ... - SPI bus" },
+#else
+#define SPI_CMD
+#endif
+#if UX_HAVE_PWM
+#define PWM_CMD { "pwm", c_pwm, "pwm pin freq duty[%|us] | pwm pin off - square wave, e.g. pwm 2 1000 25" },
+#else
+#define PWM_CMD
+#endif
+
 SH_CMD_TABLE(hw_cmds,
-	{ "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus" },
-	{ "spi", c_spi, "spi pins|xfer ... - SPI bus" },
+	I2C_CMD
+	SPI_CMD
 	{ "adc", c_adc, "adc read|mv pin - analog input" },
-	{ "pwm", c_pwm, "pwm pin freq duty[%|us] | pwm pin off - square wave, e.g. pwm 2 1000 25" },
+	PWM_CMD
 );
 
 void esh_hw_register(void)
 {
 	sh_register(&hw_cmds);
 }
-
-#else
-
-void esh_hw_register(void)
-{
-}
-
-#endif

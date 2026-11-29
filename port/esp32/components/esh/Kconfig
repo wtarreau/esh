@@ -66,16 +66,18 @@ config ESH_TZ
 
 config ESH_I2C_SDA
 	int "Default I2C SDA pin (-1: none)"
-	depends on !IDF_TARGET_ESP8266
 	default 21 if IDF_TARGET_ESP32
+	default 4 if IDF_TARGET_ESP8266
 	default -1
 	help
-	  Used by the "i2c" command until "i2c pins" gives others.
+	  Used by the "i2c" command until "i2c pins" gives others. On the
+	  ESP8266, GPIO4 and 5 are the usual ones (D2 and D1 on a Wemos D1
+	  mini).
 
 config ESH_I2C_SCL
 	int "Default I2C SCL pin (-1: none)"
-	depends on !IDF_TARGET_ESP8266
 	default 22 if IDF_TARGET_ESP32
+	default 5 if IDF_TARGET_ESP8266
 	default -1
 
 config ESH_BT_KEYBOARD
