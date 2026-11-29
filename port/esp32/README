@@ -212,7 +212,9 @@ Commands of this port
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
     lcd [on|off|bright pct]     the display's backlight, when configured
-    oled [on|off|contrast n|invert on|off]  an OLED panel, when configured
+    oled [on|off|contrast n|invert on|off|addr a]  an OLED panel, when
+                                configured; looked for again at each
+                                use if it did not answer at boot
     ctty [lcd [8|16] | serial]  the console on the display or back
     free                        memory of each pool: size, free, lowest
                                 since boot, largest block

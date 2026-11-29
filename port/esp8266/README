@@ -77,8 +77,12 @@ An SSD1306 OLED on I2C (menu "espux board": its size, address and pins,
 black and white display and the "oled" command. Both defaults files
 enable it; "disp" is only built in with it, for about 1.2 kB of static
 RAM (its fonts stay in flash, its picture of 512 bytes is taken from
-the heap at the first drawing). Without a panel, the boot says "no
-OLED" and GPIO4 and 5 stay free. For a clock:
+the heap at the first drawing). The boot waits up to half a second for
+a panel, as modules powered with the board start slower than the
+ESP8266. Without one it says "no OLED" and GPIO4 and 5 stay free; the
+"oled" command is there anyway and looks for it again at each use
+("oled addr a" at another address), so a late panel is found then.
+For a clock:
 
     disp size 1; disp seg7 0 5 "$(date +%H:%M)"
 
