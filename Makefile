@@ -13,7 +13,7 @@ UNIX_SRC = $(ESPUX_SRC) port/unix/port_unix.c port/unix/cmds_unix.c port/unix/ma
 # graphics, fonts, PNG), compiled here (nolibc)
 ESPUX    ?= ../espux
 CPPFLAGS += -I$(ESPUX)/include
-ESPUX_SRC = $(ESPUX)/lib/url.c $(ESPUX)/lib/httpd.c $(ESPUX)/lib/gfx_fb.c $(ESPUX)/lib/png.c \
+ESPUX_SRC = $(ESPUX)/lib/url.c $(ESPUX)/lib/http.c $(ESPUX)/lib/httpd.c $(ESPUX)/lib/gfx_fb.c $(ESPUX)/lib/png.c \
             $(ESPUX)/lib/cp437.c $(ESPUX)/lib/font8x8.c $(ESPUX)/lib/font8x16.c \
             $(ESPUX)/lib/vt.c
 

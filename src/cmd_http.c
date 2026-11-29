@@ -23,208 +23,134 @@
 #define HTTP_HDRS    4                  /* -H at most */
 
 struct http {
+	struct ux_http u;               /* espux's client (lib/http.c) */
 	struct sh_ctx *c;
-	int s;                          /* socket, -1 when closed */
-	int status;
-	long clen;                      /* Content-Length, -1 if none */
-	int rpos, rlen;
-	unsigned char rb[256];
-	char reason[40];
 	int verbose;                    /* recv -v: progress dots */
 	int dots;
 	unsigned long t0;
 };
 
-static int lower(int c)
+static int hc_connect(void *a, const char *host, int port)
 {
-	return c >= 'A' && c <= 'Z' ? c + 32 : c;
+	(void)a;
+	return port_tcp_connect(host, port);
 }
 
-/* 1 if s starts with pfx (in lower case), whatever the case */
-static int prefix(const char *s, const char *pfx)
+static int hc_recv(void *a, int s, void *buf, int len, int ms)
 {
-	while (*pfx && lower(*s) == *pfx)
-		s++, pfx++;
-	return !*pfx;
+	int n = port_sock_recv(s, buf, len, ms);
+
+	(void)a;
+	return n == SH_TIMEOUT ? UX_ETIMEOUT : n;
+}
+
+static int hc_send(void *a, int s, const void *buf, int len)
+{
+	(void)a;
+	return port_sock_send(s, buf, len);
+}
+
+static void hc_close(void *a, int s)
+{
+	(void)a;
+	port_sock_close(s);
+}
+
+static int hc_break(void *a)
+{
+	return sh_break(((struct http *)a)->c);
+}
+
+static void h_init(struct http *h, struct sh_ctx *c)
+{
+	static char agent[40];
+
+	memset(h, 0, sizeof(*h));
+	ux_http_init(&h->u);
+	h->c = c;
+	h->u.connect = hc_connect;
+	h->u.recv = hc_recv;
+	h->u.send = hc_send;
+	h->u.close = hc_close;
+	h->u.brk = hc_break;
+	h->u.arg = h;
+	h->u.idle_ms = HTTP_IDLE_MS;
+	sh_snprintf(agent, sizeof(agent), "esh%s%s", sh_version ? "/" : "",
+	            sh_version ? sh_version : "");
+	h->u.agent = agent;
 }
 
 static void h_close(struct http *h)
 {
-	if (h->s >= 0)
-		port_sock_close(h->s);
-	h->s = -1;
+	ux_http_close(&h->u);
 }
 
-/* up to len bytes of the reply: their number, 0 at its end, -1 on timeout
- * (reported), -130 on ^C
- */
-static int h_read(struct http *h, void *buf, int len)
+/* a failure of the client told, as the command's status: 130 on ^C */
+static int h_err(struct http *h, int e, const char *url)
 {
-	int n, t;
+	const char *p, *q;
 
-	if (h->rpos < h->rlen) {
-		n = h->rlen - h->rpos;
-		if (n > len)
-			n = len;
-		memcpy(buf, h->rb + h->rpos, n);
-		h->rpos += n;
-		return n;
+	switch (e) {
+	case UX_EINTR:
+		return 130;
+	case UX_ENOTSUP:
+		sh_eprintf(h->c, "http: no HTTPS, only http:// URLs\n");
+		break;
+	case UX_EINVAL:
+		sh_eprintf(h->c, "http: bad URL: %s\n", url);
+		break;
+	case UX_E2BIG:
+		sh_eprintf(h->c, "http: request too long\n");
+		break;
+	case UX_ENOENT:
+		/* the host of the URL */
+		for (p = q = url + 7; *q && *q != '/' && *q != ':' && *q != '?'; q++)
+			;
+		sh_eprintf(h->c, "http: cannot connect to %.*s\n", (int)(q - p), p);
+		break;
+	case UX_ETIMEOUT:
+		sh_eprintf(h->c, "http: no answer from the server\n");
+		break;
+	default:
+		sh_eprintf(h->c, "http: the connection was lost\n");
 	}
-	for (t = 0;; t += 100) {
-		n = port_sock_recv(h->s, buf, len, 100);
-		if (n != SH_TIMEOUT)
-			return n < 0 ? 0 : n;
-		if (sh_break(h->c))
-			return -130;
-		if (t >= HTTP_IDLE_MS) {
-			sh_eprintf(h->c, "http: no answer from the server\n");
-			return -1;
-		}
-	}
-}
-
-static int h_getc(struct http *h)
-{
-	int n;
-
-	if (h->rpos >= h->rlen) {
-		n = h_read(h, h->rb, sizeof(h->rb));
-		if (n <= 0)
-			return n < 0 ? n : SH_EOF;
-		h->rpos = 0;
-		h->rlen = n;
-	}
-	return h->rb[h->rpos++];
+	return 1;
 }
 
 static int h_send(struct http *h, const void *buf, int len)
 {
-	if (len > 0 && port_sock_send(h->s, buf, len) != len) {
-		sh_eprintf(h->c, "http: the connection was lost\n");
-		return -1;
-	}
-	return 0;
+	return ux_http_send(&h->u, buf, len) ? h_err(h, UX_EIO, NULL) : 0;
 }
 
-/* connects to the server of "http://host[:port][/path]" and sends the
- * request, with a body of blen bytes to follow if blen >= 0
- */
 static int h_request(struct http *h, const char *method, const char *url, const char *type,
                      long blen, char **hdrs, int nhdrs)
 {
-	char req[640], host[64];
-	const char *p, *e, *path;
-	long port = 80;
-	int n, i;
+	int e;
 
 	sh_setvar_int(h->c, "HTTPSTS", 0);
-	if (prefix(url, "https://")) {
-		sh_eprintf(h->c, "http: no HTTPS, only http:// URLs\n");
-		return -1;
-	}
-	if (!prefix(url, "http://"))
-		goto bad;
-	p = url + 7;
-	for (e = p; *e && *e != '/' && *e != ':' && *e != '?'; e++)
-		;
-	n = e - p;
-	if (!n || n >= (int)sizeof(host))
-		goto bad;
-	memcpy(host, p, n);
-	host[n] = 0;
-	if (*e == ':') {
-		for (port = 0, e++; *e >= '0' && *e <= '9' && port <= 65535; e++)
-			port = port * 10 + *e - '0';
-		if (port < 1 || port > 65535)
-			goto bad;
-	}
-	if (*e && *e != '/' && *e != '?')
-		goto bad;
-	path = *e == '/' ? e : "/";
-	n = sh_snprintf(req, sizeof(req), "%s %s%s HTTP/1.0\r\nHost: %.*s\r\n"
-	                "User-Agent: esh%s%s\r\nConnection: close\r\n",
-	                method, path, *e == '?' ? e : "", (int)(e - p), p,
-	                sh_version ? "/" : "", sh_version ? sh_version : "");
-	if (type)
-		n += sh_snprintf(req + n, n < (int)sizeof(req) ? sizeof(req) - n : 0,
-		                 "Content-Type: %s\r\n", type);
-	if (blen >= 0)
-		n += sh_snprintf(req + n, n < (int)sizeof(req) ? sizeof(req) - n : 0,
-		                 "Content-Length: %ld\r\n", blen);
-	for (i = 0; i < nhdrs; i++)
-		n += sh_snprintf(req + n, n < (int)sizeof(req) ? sizeof(req) - n : 0,
-		                 "%s\r\n", hdrs[i]);
-	n += sh_snprintf(req + n, n < (int)sizeof(req) ? sizeof(req) - n : 0, "\r\n");
-	if (n >= (int)sizeof(req)) {
-		sh_eprintf(h->c, "http: request too long\n");
-		return -1;
-	}
-	h->s = port_tcp_connect(host, port);
-	if (h->s < 0) {
-		sh_eprintf(h->c, "http: cannot connect to %s\n", host);
-		return -1;
-	}
-	return h_send(h, req, n);
-bad:
-	sh_eprintf(h->c, "http: bad URL: %s\n", url);
-	return -1;
+	e = ux_http_request(&h->u, method, url, type, blen, (const char *const *)hdrs, nhdrs);
+	return e ? h_err(h, e, url) : 0;
 }
 
-/* the status line and the headers, into h->status and h->clen: 0 if
- * the status is 2xx, 1 if not (reported), <0 on errors (-130 on ^C)
+/* the status line and the headers: 0 if the status is 2xx, 1 if not
+ * (reported) or on errors, 130 on ^C
  */
 static int h_reply(struct http *h)
 {
-	char line[128];
-	const char *p;
-	int n, ch, first = 1;
+	int e = ux_http_reply(&h->u);
 
-	h->clen = -1;
-	for (;;) {
-		for (n = 0;;) {
-			ch = h_getc(h);
-			if (ch == SH_EOF)
-				goto lost;
-			if (ch < 0)
-				return ch;
-			if (ch == '\n')
-				break;
-			if (ch != '\r' && n < (int)sizeof(line) - 1)
-				line[n++] = ch;
-		}
-		line[n] = 0;
-		if (first) {
-			p = strchr(line, ' ');
-			if (!prefix(line, "http/") || !p)
-				goto lost;
-			while (*p == ' ')
-				p++;
-			for (h->status = 0; *p >= '0' && *p <= '9'; p++)
-				h->status = h->status * 10 + *p - '0';
-			while (*p == ' ')
-				p++;
-			sh_snprintf(h->reason, sizeof(h->reason), "%s", p);
-			first = 0;
-			continue;
-		}
-		if (!n)
-			break;
-		if (prefix(line, "content-length:")) {
-			for (p = line + 15; *p == ' '; p++)
-				;
-			for (h->clen = 0; *p >= '0' && *p <= '9'; p++)
-				h->clen = h->clen * 10 + *p - '0';
-		}
+	if (e == UX_EIO) {
+		sh_eprintf(h->c, "http: not an HTTP answer\n");
+		return 1;
 	}
-	sh_setvar_int(h->c, "HTTPSTS", h->status);
-	if (h->status < 200 || h->status > 299) {
-		sh_eprintf(h->c, "http: %d %s\n", h->status, h->reason);
+	if (e)
+		return h_err(h, e, NULL);
+	sh_setvar_int(h->c, "HTTPSTS", h->u.status);
+	if (h->u.status < 200 || h->u.status > 299) {
+		sh_eprintf(h->c, "http: %d %s\n", h->u.status, h->u.reason);
 		return 1;
 	}
 	return 0;
-lost:
-	sh_eprintf(h->c, "http: not an HTTP answer\n");
-	return -1;
 }
 
 /* the body, to fd or to the file f: 0, or 1 on errors (130 on ^C). It
@@ -238,9 +164,11 @@ lost:
  */
 static void h_dots(struct http *h, long n)
 {
-	while (h->clen < 0 ? n >= (h->dots + 1) * 32768L :
-	       h->clen >= 65536 && h->dots < 32 &&
-	       n >= (long)((long long)h->clen * (h->dots + 1) / 32)) {
+	long clen = h->u.clen;
+
+	while (clen < 0 ? n >= (h->dots + 1) * 32768L :
+	       clen >= 65536 && h->dots < 32 &&
+	       n >= (long)((long long)clen * (h->dots + 1) / 32)) {
 		sh_write(h->c, 1, ".", 1);
 		h->dots++;
 	}
@@ -250,7 +178,7 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 {
 	char small[256], *buf;
 	int size = SH_XFER_BUF, len = 0, r = 0, w;
-	long n = 0, want;
+	long n = 0;
 
 	buf = sh_malloc_xfer(size);
 	if (!buf && size > 4096)
@@ -260,9 +188,8 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 		size = sizeof(small);
 	}
 	for (;;) {
-		if (len < size && (h->clen < 0 || n + len < h->clen)) {
-			want = h->clen < 0 ? size - len : h->clen - n - len;
-			r = h_read(h, buf + len, want < size - len ? (int)want : size - len);
+		if (len < size) {
+			r = ux_http_read(&h->u, buf + len, size - len);
 			if (r > 0) {
 				len += r;
 				continue;
@@ -273,7 +200,7 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 			w = f ? f->ops->write(f, buf, len) : sh_write(h->c, fd, buf, len);
 			if (w != len) {
 				sh_eprintf(h->c, "http: cannot write the body\n");
-				r = -1;
+				r = -1000;
 				break;
 			}
 			n += len;
@@ -281,19 +208,21 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 			if (h->verbose)
 				h_dots(h, n);
 		}
-		if (r <= 0 || (h->clen >= 0 && n >= h->clen))
+		if (r <= 0)
 			break;
 	}
 	if (buf != small)
 		sh_free(buf);
-	if (r < 0)
-		return r == -130 ? 130 : 1;
-	if (h->verbose && h->dots)
-		sh_write(h->c, 1, "\n", 1);
-	if (h->clen >= 0 && n < h->clen) {
+	if (r == UX_EIO) {
 		sh_eprintf(h->c, "http: the answer is truncated\n");
 		return 1;
 	}
+	if (r == -1000)
+		return 1;
+	if (r < 0)
+		return h_err(h, r, NULL);
+	if (h->verbose && h->dots)
+		sh_write(h->c, 1, "\n", 1);
 	if (h->verbose)
 		sh_printf(h->c, "%ld bytes received in %lu s\n", n,
 		          (port_ms() - h->t0 + 500) / 1000);
@@ -308,7 +237,7 @@ static int h_finish(struct http *h)
 	if (!r)
 		r = h_body(h, 1, NULL);
 	h_close(h);
-	return r == -130 ? 130 : r < 0 ? 1 : r;
+	return r;
 }
 
 /* options -t type and -H header before the URL: the index of the URL */
@@ -331,11 +260,12 @@ static int h_opts(int argc, char **argv, const char **type,
 
 static int h_get(struct sh_ctx *c, int argc, char **argv)
 {
-	struct http h = { .c = c, .s = -1 };
+	struct http h;
 	const char *type = NULL;
 	char *hdrs[HTTP_HDRS];
 	int n, i = h_opts(argc, argv, &type, hdrs, &n);
 
+	h_init(&h, c);
 	if (i < 0 || i + 1 != argc)
 		return sh_usage(c, "http");
 	if (h_request(&h, "GET", argv[i], NULL, -1, hdrs, n)) {
@@ -350,7 +280,7 @@ static int h_get(struct sh_ctx *c, int argc, char **argv)
  */
 static int h_post(struct sh_ctx *c, int argc, char **argv)
 {
-	struct http h = { .c = c, .s = -1 };
+	struct http h;
 	int put = argv[0][1] == 'u';
 	const char *type = put ? "application/octet-stream" : "application/x-www-form-urlencoded";
 	char *hdrs[HTTP_HDRS], *data = NULL, buf[256];
@@ -358,6 +288,7 @@ static int h_post(struct sh_ctx *c, int argc, char **argv)
 	long len, cur, n;
 	int nh, i = h_opts(argc, argv, &type, hdrs, &nh), r = 1, k, ch;
 
+	h_init(&h, c);
 	if (i < 0 || argc - i > 2)
 		return sh_usage(c, "http");
 	if (argc - i == 2) {
@@ -414,12 +345,13 @@ out:
  */
 static int h_recv(struct sh_ctx *c, int argc, char **argv)
 {
-	struct http h = { .c = c, .s = -1 };
+	struct http h;
 	char name[SH_PATH_MAX];
 	const char *url, *b, *e;
 	struct sh_io *f;
 	int nl = 0, r = 1;
 
+	h_init(&h, c);
 	if (argc > 1 && !strcmp(argv[1], "-v")) {
 		h.verbose = 1;
 		argc--, argv++;
@@ -443,9 +375,9 @@ static int h_recv(struct sh_ctx *c, int argc, char **argv)
 		name[nl + (e - b)] = 0;
 	}
 	h.t0 = port_ms();
-	if (h_request(&h, "GET", url, NULL, -1, NULL, 0) || (r = h_reply(&h))) {
+	if ((r = h_request(&h, "GET", url, NULL, -1, NULL, 0)) || (r = h_reply(&h))) {
 		h_close(&h);
-		return r == -130 ? 130 : 1;
+		return r;
 	}
 	f = sh_file_open(c, name, "w");
 	if (!f) {
@@ -462,12 +394,13 @@ static int h_recv(struct sh_ctx *c, int argc, char **argv)
 /* http send url file: PUT */
 static int h_sendf(struct sh_ctx *c, int argc, char **argv)
 {
-	struct http h = { .c = c, .s = -1 };
+	struct http h;
 	char buf[256];
 	struct sh_io *f;
 	long len, n;
 	int k, ch, r = 1;
 
+	h_init(&h, c);
 	if (argc != 3)
 		return sh_usage(c, "http");
 	f = sh_file_open(c, argv[2], "r");
@@ -491,7 +424,6 @@ static int h_sendf(struct sh_ctx *c, int argc, char **argv)
 		}
 	}
 	r = h_reply(&h);
-	r = r == -130 ? 130 : r < 0 ? 1 : r;
 out:
 	h_close(&h);
 	sh_io_unref(f);
