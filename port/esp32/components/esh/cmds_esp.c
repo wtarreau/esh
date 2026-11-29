@@ -3,7 +3,7 @@
  * application set up:
  *
  *   wifi connect ssid [password] | status | scan | off
- *   ip, ntp [server | off]
+ *   ip, ntp [server | sync | off]
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
@@ -140,7 +140,9 @@ static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- NTP ---- */
 
-/* ntp [server | off]: starting waits up to 15 s for the clock to be set */
+/* ntp [server | sync | off]: starting waits up to 15 s for the clock to
+ * be set, sync as long for a new answer
+ */
 static int c_ntp(struct sh_ctx *c, int argc, char **argv)
 {
 	const char *name;
@@ -150,6 +152,20 @@ static int c_ntp(struct sh_ctx *c, int argc, char **argv)
 	if (argc == 2 && !strcmp(argv[1], "off")) {
 		ux_ntp_stop();
 		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "sync")) {
+		switch (ux_ntp_sync(15000, brk, c)) {
+		case UX_OK:
+			return 0;
+		case UX_EBUSY:
+			sh_eprintf(c, "ntp: %s\n", ux_ntp_server() ? "no network" : "off");
+			return 1;
+		case UX_EINTR:
+			return 1;
+		default:
+			sh_eprintf(c, "ntp: no answer\n");
+			return 1;
+		}
 	}
 	if (argc == 2) {
 		if (ux_ntp_start(argv[1]) != UX_OK)
@@ -639,7 +655,8 @@ SH_CMD_TABLE(esp_cmds,
 	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
-	{ "ntp",    c_ntp,    "ntp [server | off] - sets the clock from a time server, shows its state" },
+	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
+	                      "asks it now), shows its state" },
 	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
