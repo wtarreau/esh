@@ -1,0 +1,73 @@
+esh for the RP2040
+==================
+
+The RP2040 (Raspberry Pi: two Cortex-M0+ at 133 MHz, 264 kB of RAM, the
+flash outside) runs the same esh as the ESP boards, without a network:
+this port compiles the ESP firmware's sources (../esp32/main) and the
+esh component (../esp32/components/esh) as they are, over espux's
+drivers for the chip (its platform/rp2040). The only files here are the
+Makefile, which gives the settings menuconfig gives on ESP, and a sketch
+whose files include the sources.
+
+The default board is 01Space's RP2040-0.42LCD: 2 MB of flash, a 0.42"
+72x40 OLED (SSD1306) on I2C1 (GPIO 22 SDA, 23 SCL), a WS2812 LED on
+GPIO 12. A plain Raspberry Pi Pico works with OLED=0.
+
+Tools
+-----
+
+arduino-cli with Earle Philhower's core (arduino-pico, tested with
+6.4.0), from the same installation as the Wio's (~/arduino, see ebasic's
+port/wio/README):
+
+    . ~/arduino/env.sh
+    arduino-cli config add board_manager.additional_urls \
+      https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+    arduino-cli core update-index
+    arduino-cli core install rp2040:rp2040
+
+Building and flashing
+---------------------
+
+    make
+    make upload PORT=/dev/ttyACM0
+
+The first time (or when the board does not answer), hold BOOT while
+plugging the board in (or while pressing RESET): it shows up as a USB
+drive, RPI-RP2, onto which build/esh.ino.uf2 is copied. Later uploads
+reset it through its USB serial port.
+
+The console is the USB serial port (any speed): "screen /dev/ttyACM0" or
+"picocom /dev/ttyACM0". What is printed before a terminal opens it is
+lost: press Enter for a prompt.
+
+Options of the Makefile:
+
+    OLED             1: the 72x40 OLED on GPIO 22 and 23 (the default),
+                     0: none
+    TZ               the shells' initial $TZ, for example
+                     CET-1CEST,M3.5.0,M10.5.0/3
+    STACK            the shell task's stack (8192 bytes)
+    FQBN             the board for arduino-cli; the default is a Pico
+                     with 2 MB of flash, 512 kB of them for the files,
+                     and FreeRTOS (os=freertos), which esh needs
+
+What differs from ../esp32/README
+---------------------------------
+
+  - no network: no wifi, ip, ntp, tcp, udp, http nor telnet; the clock
+    starts at 1970 at each boot, "date" sets it
+  - files: the flash's last 512 kB are the root (LittleFS, formatted
+    the first time); no SD card, no RAM disk
+  - pins are the GPIO numbers 0 to 29; "adc" on 26 to 29 (0 to 3300
+    mV); "pwm" on any pin, but the two pins of a slice (n and n ^ 1)
+    share one frequency, and n and n + 16 cannot both run; "i2c" on any
+    pair of one controller: SDA on 0, 4, 8... (I2C0) or 2, 6, 10...
+    (I2C1), SCL the next pin; no "spi" nor "deepsleep"
+  - "disp" draws on the OLED (9x5 characters of 8x8), "oled on|off|
+    contrast|invert" as on the ESP8285 boards
+  - "free" shows the C library's heap, where the tasks' stacks are too
+  - "kv" is kept in a hidden file of the flash (/.espux_kv)
+  - "bootreason": poweron, reset (the RUN pin), software, watchdog
+
+The build takes about 200 kB of flash and 27 kB of static RAM.

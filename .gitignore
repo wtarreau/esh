@@ -21,3 +21,4 @@ __pycache__/
 .version.h
 /port/wio/.version/
 /port/*/build-1mb/
+/port/rp2040/.version/

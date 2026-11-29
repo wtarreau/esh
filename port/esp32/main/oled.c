@@ -113,9 +113,13 @@ int oled_init(void)
 	cfg.addr = CONFIG_UX_OLED_ADDR;
 	cfg.w = CONFIG_UX_OLED_W;
 	cfg.h = CONFIG_UX_OLED_H;
-	cfg.col_ofs = CONFIG_UX_OLED_W == 64 ? 32 : 0;
+	/* narrow panels are centred on the controller's 128 columns */
+	cfg.col_ofs = (128 - CONFIG_UX_OLED_W) / 2;
 #if CONFIG_UX_OLED_FLIP
 	cfg.flip = 1;
+#endif
+#if CONFIG_UX_OLED_IREF
+	cfg.iref = 1;
 #endif
 	if (ux_i2c_open(CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL, 400000) != UX_OK ||
 	    ux_oled_open(&oled, &cfg) != UX_OK)
