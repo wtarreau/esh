@@ -33,6 +33,8 @@ echo "$YEAR-$MONTH-$DAY $HOUR:$MIN:$SEC wday $WDAY yday $YDAY epoch $EPOCH"
 echo "minutes $((HOUR * 60 + MIN))"
 date -u -v -d "2026-12-31 23:59" +%F
 echo "$YDAY $HOUR"
+TZ=CET-1CEST,M3.5.0,M10.5.0/3 date -v -d "2026-07-01 12:00"; echo "offset $TZOFF"
+TZ=IST-5:30 date -v; echo "offset $TZOFF"
 date -d 2026-02-30
 date -d 24:00
 date -d 2026-1-1x

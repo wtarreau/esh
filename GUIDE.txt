@@ -853,7 +853,8 @@ date [-u] [-v] [-d time | -s time] [+format]
     to 7), %w (0 = Sunday to 6), %Z, %z (zone), %s (seconds since 1970),
     %F (%Y-%m-%d), %T (%H:%M:%S), %R (%H:%M), %n, %t and %%. -v sets
     $YEAR, $MONTH, $DAY, $HOUR, $MIN, $SEC, $WDAY (0 = Sunday), $YDAY
-    (1 to 366) and $EPOCH (seconds since 1970) instead of printing
+    (1 to 366), $EPOCH (seconds since 1970) and $TZOFF (the zone's
+    offset in seconds east of UTC, e.g. 3600 for CET) instead of printing
     (unless a format is given too): numbers without leading zeros, which
     arithmetic would read as octal, and faster than several "$(date
     +..)" in a loop.

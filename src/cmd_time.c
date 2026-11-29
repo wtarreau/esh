@@ -448,6 +448,7 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 		sh_setvar_int(c, "WDAY", tm.wday);
 		sh_setvar_int(c, "YDAY", tm.yday + 1);
 		sh_setvar_int(c, "EPOCH", t);
+		sh_setvar_int(c, "TZOFF", tm.off);
 	}
 	if (shown) {
 		fmt_time(buf, sizeof(buf), fmt, &tm, t);
@@ -458,7 +459,7 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 
 SH_CMD_TABLE(sh_time_cmds,
 	{ "date", c_date, "date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time "
-	                "(-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH)" },
+	                "(-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH $TZOFF)" },
 );
 
 #endif

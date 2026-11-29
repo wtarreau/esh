@@ -22,8 +22,10 @@ the clock runs
 minutes 485
 2026-12-31
 365 23
+offset 7200
+offset 19800
 date: invalid time: 2026-02-30 (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
 date: invalid time: 24:00 (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
 date: invalid time: 2026-1-1x (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)
-usage: date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time (-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH)
+usage: date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time (-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH $TZOFF)
 [exit 2]
