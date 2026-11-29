@@ -138,6 +138,8 @@ Set these with "-D..." or in a header named by
   "SH_CLOCK"           1        as needed           "date", with its own
                                                     calendar and $TZ rules
   "SH_XMODEM"          1        as needed           xrecv, xsend, ysend
+  "SH_JSON"            1        as needed           "json", over espux's
+                                                    lib/json.c
   "SH_XFER_BUF"        4096     4096                buffer of "http recv",
                                                     from SH_XFER_MALLOC()
                                                     when defined (e.g. DMA

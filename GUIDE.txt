@@ -1092,6 +1092,19 @@ jobs   (board)
     command.
         jobs
 
+json path [file] | json -e words...
+    Prints the value at path in a JSON document read from the file or
+    from its input (e.g. "http get ... |"): members by name and array
+    elements from 0, as in "rooms[1].temp", "" for the whole document. A
+    string is printed unescaped, a number, true, false and null as their
+    text, an object or an array as compact JSON. Status 1 if the path is
+    not there, 2 if the document or the path is malformed. The document
+    is read as it comes, only the value is kept (1 kB at most). "json
+    -e" prints the words, joined by spaces, as a quoted JSON string.
+        http get http://host/api | json "rooms[1].temp"
+        json wifi.ssid config.json || echo "no ssid"
+        echo "{\"msg\": $(json -e "$msg")}"
+
 kv get ns key [var] | set ns key value... | del ns [key] | list ns   (board)
     Strings kept across restarts (NVS on ESP, a hidden file on the Wio),
     by namespace and key of 1 to 15 characters each, for settings which

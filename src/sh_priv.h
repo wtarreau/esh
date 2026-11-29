@@ -219,5 +219,8 @@ extern struct sh_cmd_table sh_time_cmds;
 #if SH_XMODEM
 extern struct sh_cmd_table sh_xmodem_cmds;
 #endif
+#if SH_JSON
+extern struct sh_cmd_table sh_json_cmds;
+#endif
 
 #endif

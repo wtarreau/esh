@@ -1,0 +1,22 @@
+# values picked from a JSON document, from a file or the input
+echo '{"name": "esh", "ver": [0, 1], "cfg": {"tz": "CET-1", "on": true},' > doc.json
+echo ' "list": [{"id": 1}, {"id": 2, "tag": "caf\u00e9 \"x\""}], "n": null}' >> doc.json
+json name doc.json
+json "ver[1]" doc.json
+json cfg.on doc.json
+json "list[1].tag" doc.json
+json "list[1]" doc.json
+json n doc.json
+cat doc.json | json cfg.tz
+tz=$(json cfg.tz doc.json); echo "tz is $tz"
+
+# missing values and errors
+json nope doc.json; echo "status $?"
+json "list[5].id" doc.json; echo "status $?"
+json "ver[" doc.json 2>&1; echo "status $?"
+json x missing.json 2>&1; echo "status $?"
+
+# strings encoded for JSON
+json -e hello world
+json -e 'quote " and \ back'
+echo "{\"msg\": $(json -e "a b")}" | json msg

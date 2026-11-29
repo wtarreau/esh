@@ -1,0 +1,18 @@
+esh
+1
+true
+café "x"
+{"id":2,"tag":"caf\u00e9 \"x\""}
+null
+CET-1
+tz is CET-1
+status 1
+status 1
+json: malformed document or path
+status 2
+missing.json: cannot open
+status 1
+"hello world"
+"quote \" and \\ back"
+a b
+[exit 0]

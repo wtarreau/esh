@@ -85,6 +85,9 @@ static void core_init(void)
 #if SH_XMODEM
 	sh_register(&sh_xmodem_cmds);
 #endif
+#if SH_JSON
+	sh_register(&sh_json_cmds);
+#endif
 	sh_register(&sh_file_cmds);
 	sh_register(&sh_core_cmds);
 }

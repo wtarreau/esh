@@ -56,6 +56,9 @@
 #ifndef SH_CLOCK
 #define SH_CLOCK          1      /* 'date', needs port_time() / port_settime() */
 #endif
+#ifndef SH_JSON
+#define SH_JSON           1      /* 'json', needs espux's lib (json.c) */
+#endif
 
 /* memory allocator */
 #ifndef sh_malloc

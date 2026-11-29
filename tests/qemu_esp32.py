@@ -89,7 +89,12 @@ class Board:
 
 
 def clean(b):
-    s = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", b.decode("latin1")).replace("\r", "")
+    # UTF-8 as the board prints it (e.g. "json"), Latin-1 if it is not
+    try:
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:
+        t = b.decode("latin1")
+    s = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", t).replace("\r", "")
     # the final prompt is not part of the output
     return s[:-2] if s.endswith("$ ") else s
 
