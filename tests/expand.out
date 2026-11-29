@@ -32,4 +32,5 @@ f=a
 f=b
 f=c
 done
+version ok
 [exit 0]

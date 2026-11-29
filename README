@@ -216,7 +216,8 @@ Other builtins
 
 "echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep 0.5",
 "set", "unset [-f]", "type" (shows function bodies), "history", "help
-[cmd]", "date [-u] [-v] [-d time | -s time] [+format]" (with $TZ).
+[cmd]", "version" (also in $VERSION), "date [-u] [-v] [-d time | -s
+time] [+format]" (with $TZ).
 "date -v" sets "$YEAR", "$MONTH", "$DAY", "$HOUR", "$MIN", "$SEC",
 "$WDAY", "$YDAY", "$EPOCH" and "$TZOFF" to numbers without leading zeroes.
 "kv get|set|del|list" keeps strings across restarts (NVS on ESP, a file on

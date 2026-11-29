@@ -44,3 +44,6 @@ for f in $data; do echo "f=$f"; done
 IFS="
 "
 echo done
+# version: printed and in $VERSION, the same string
+v=$(version)
+test "$v" = "esh $VERSION" && test -n "$VERSION" && echo version ok

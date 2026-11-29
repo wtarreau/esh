@@ -701,11 +701,24 @@ static int c_history(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* version: esh's (e.g. 0.1-40-cc1c8f4), also in $VERSION */
+static int c_version(struct sh_ctx *c, int argc, char **argv)
+{
+	const char *v = sh_version && *sh_version ? sh_version : "unknown";
+
+	(void)argc;
+	(void)argv;
+	sh_setvar(c, "VERSION", v);
+	sh_printf(c, "esh %s\n", v);
+	return 0;
+}
+
 SH_CMD_TABLE(sh_core_cmds,
 	{ ":",        c_true,    ": - do nothing, succeed" },
 	{ "true",     c_true,    "true - succeed" },
 	{ "false",    c_false,   "false - fail" },
 	{ "echo",     c_echo,    "echo [-n] [-e] args... - print arguments" },
+	{ "version",  c_version, "version - esh's version, also in $VERSION" },
 	{ "printf",   c_printf,  "printf format [args...] - formatted output (%d %x %s %c %b ...)" },
 	{ "test",     c_test,    "test expr - evaluate condition (-z -n -e -f -s -v = != < > -eq -lt ... ! -a -o)" },
 	{ "[",        c_test,    "[ expr ] - same as test" },
