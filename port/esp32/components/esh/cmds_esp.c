@@ -755,4 +755,5 @@ void esp_cmds_register(void)
 	esh_fs_register();
 	esh_hw_register();
 	esh_jobs_register();
+	esh_bt_register();
 }

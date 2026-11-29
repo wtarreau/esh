@@ -46,7 +46,7 @@ after sdkconfig.defaults when the configuration (sdkconfig) is created:
   --------------------  ----------------------------------------------
   odroid-go.defaults    ODROID-GO: 16 MB of flash (14 MB of files, from
                         partitions-16mb.csv), PSRAM, espux's ODROID-GO
-                        board (SD card on SPI, LCD)
+                        board (SD card on SPI, LCD), Bluetooth keyboard
   esp32-cam.defaults    AI-Thinker ESP32-CAM: PSRAM, SD card on the
                         SD/MMC slot with a 1-bit bus
 
@@ -244,6 +244,21 @@ and "lcd on" brings it back to full.
     lcd text 0 0 "21.5 C"
     lcd fill 0 100 200 20 green     # a bar
 
+A Bluetooth keyboard types on the console as the serial terminal does
+(the odroid-go preset enables Bluetooth Classic for it; elsewhere, the
+"Bluetooth keyboard on the console" option of the "esh" menu appears
+once Bluetooth is set up as its help says). The output still goes to
+the serial terminal and telnet. Put the keyboard in pairing mode, then:
+
+    bt pair                         # then type the digits shown on it
+    bt                              # keyboard connected, layout us
+    bt layout fr                    # AZERTY
+    bt unload                       # Bluetooth's RAM back until reboot
+
+The keyboard paired reconnects by itself at startup, or when a key is
+pressed on it; "bt forget" forgets it. QEMU builds do not start
+Bluetooth, which QEMU lacks.
+
 "mem", "peek" and "poke" accept the internal RAM and the flash-mapped
 data with any width, and the peripheral registers with 32-bit aligned
 accesses only (other accesses would crash the chip), e.g. "mem read
@@ -266,6 +281,8 @@ Menu "esh", the shell itself:
   telnet sessions     2        at once
   telnet password     yes      required from telnet clients
   wifi command        yes      (not with the QEMU Ethernet)
+  Bluetooth keyboard  yes      "bt", once Bluetooth Classic and its HID
+                               host are on; layout US or French
   time zone           (UTC)    initial $TZ of the shells, e.g.
                                CET-1CEST,M3.5.0,M10.5.0/3
   I2C SDA, SCL pins   21, 22   default pins of "i2c" (-1 on the other
@@ -392,6 +409,7 @@ Files of the port
       include/esh.h        its interface: esh_start(), esh_mount()
       esh_main.c           console, telnet server and sessions, password
       port_esp.c           time, the mounts seen as one tree, lwIP sockets
+      cmds_bt.c            bt: the Bluetooth keyboard
       cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, heap,
                            reboot
       Kconfig              the "esh" menu

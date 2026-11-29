@@ -78,6 +78,31 @@ config ESH_I2C_SCL
 	default 22 if IDF_TARGET_ESP32
 	default -1
 
+config ESH_BT_KEYBOARD
+	bool "Bluetooth keyboard on the console"
+	depends on BT_CLASSIC_ENABLED && BT_HID_HOST_ENABLED
+	default y
+	help
+	  A Bluetooth Classic keyboard types on the console, paired with
+	  "bt pair". This option only appears once Bluetooth is set up in
+	  "Component config / Bluetooth": Bluetooth on, controller mode
+	  "BR/EDR Only", and in Bluedroid Options "Classic Bluetooth",
+	  "Classic BT HID" and "Classic BT HID Host" on, "Bluetooth Low
+	  Energy" off (the ODROID-GO preset does it). This adds about
+	  400 kB to the application and takes about 60 kB of RAM.
+
+choice ESH_BT_LAYOUT
+	prompt "Keyboard layout at startup"
+	depends on ESH_BT_KEYBOARD
+	default ESH_BT_LAYOUT_US
+
+config ESH_BT_LAYOUT_US
+	bool "US (QWERTY)"
+
+config ESH_BT_LAYOUT_FR
+	bool "French (AZERTY)"
+endchoice
+
 config ESH_CMD_WIFI
 	bool "wifi command"
 	depends on !ESH_QEMU_ETH

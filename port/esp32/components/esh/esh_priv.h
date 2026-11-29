@@ -7,6 +7,8 @@ void esh_fs_init(void);
 void esh_fs_register(void);
 void esh_hw_register(void);
 void esh_jobs_register(void);
+void esh_bt_register(void);
+int esh_bt_key(void);
 
 /* the console stream, NULL without console; a shell with the settings
  * of esh_start(); the stack of a shell task

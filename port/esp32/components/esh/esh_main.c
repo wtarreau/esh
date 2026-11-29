@@ -39,9 +39,28 @@ static struct esh_config cfg;
 
 static int con_getch(struct sh_stream *s, int to)
 {
+#if CONFIG_ESH_BT_KEYBOARD
+	/* and what is typed on the Bluetooth keyboard, polled meanwhile */
+	int c, slice;
+
+	for (;;) {
+		slice = to < 0 || to > 20 ? 20 : to;
+		c = ux_console_getc(slice);
+		if (c < 0)
+			c = esh_bt_key();
+		if (c >= 0)
+			return c;
+		if (to >= 0) {
+			to -= slice;
+			if (to <= 0)
+				return SH_TIMEOUT;
+		}
+	}
+#else
 	int c = ux_console_getc(to);
 
 	return c < 0 ? SH_TIMEOUT : c;
+#endif
 }
 
 static int con_write(struct sh_stream *s, const void *buf, int len)
