@@ -6,7 +6,8 @@
  *   i2c pins sda scl [hz] | scan | read addr n [byte...] | write addr byte...
  *   spi pins mosi miso sck | xfer cs [-f hz] [-m mode] byte...
  *   adc read pin | mv pin
- *   pwm pin freq duty[%|us] | pwm pin off
+ *   pwm pin freq duty[%|us] | pwm pin off | pwm pin
+ *   pwm fade [-q] pin ms duty[%|us]
  *
  * Bytes read are printed in hex on one line ("0x12 0x34"), which "set --
  * $(...)" splits and arithmetic reads back. All of them go through espux
@@ -15,6 +16,7 @@
  */
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include "espux_hw.h"
 #include "espux_spi.h"
 #include "esh.h"
@@ -349,48 +351,245 @@ static int c_adc(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, adc_sub, sizeof(adc_sub) / sizeof(adc_sub[0]));
 }
 
-/* ---- PWM (LEDC, low speed mode) ---- */
+/* ---- PWM, and fades in the background ---- */
 
 #if UX_HAVE_PWM
+#include "espux_rtos.h"
+#include "espux_sys.h"
+
+#define PWM_PINS 8
+#define FADE_MS  20             /* between two steps of a fade */
+
+/* no fades on the Wio: its ux_pwm() restarts the timer at each call
+ * and blocks, and FreeRTOS's timer task has 80 words of stack there
+ */
+#ifdef __SAMD51__
+#define PWM_FADE 0
+#else
+#define PWM_FADE 1
+#endif
+
+/* the pins set by "pwm", and their fades, stepped by a FreeRTOS timer
+ * so that a script goes on meanwhile
+ */
+static struct pwm_pin {
+	int pin;                /* -1: free */
+	unsigned long freq;
+	float duty;             /* now, % */
+	float from, to;         /* the fade, % */
+	unsigned long t0, ms;   /* its start (ux_ms()) and length, 0: none */
+	int square;             /* along a square law (light) */
+} pwms[PWM_PINS] = { [0 ... PWM_PINS - 1] = { .pin = -1 } };
+
+static SemaphoreHandle_t pwm_lock;
+#if PWM_FADE
+static TimerHandle_t fade_timer;
+#endif
+
+static struct pwm_pin *pwm_find(int pin)
+{
+	int i;
+
+	for (i = 0; i < PWM_PINS; i++)
+		if (pwms[i].pin == pin)
+			return &pwms[i];
+	return NULL;
+}
+
+#if PWM_FADE
+/* the timer: one step of each fade, never blocking (a step is skipped
+ * while a shell holds the lock)
+ */
+static void fade_step(TimerHandle_t t)
+{
+	unsigned long now = ux_ms(), dt;
+	struct pwm_pin *p;
+	int i, busy = 0;
+	float k, a, b;
+
+	(void)t;
+	if (xSemaphoreTake(pwm_lock, 0) != pdTRUE)
+		return;
+	for (i = 0; i < PWM_PINS; i++) {
+		p = &pwms[i];
+		if (p->pin < 0 || !p->ms)
+			continue;
+		dt = now - p->t0;
+		k = dt >= p->ms ? 1 : (float)dt / p->ms;
+		if (p->square) {
+			/* evenly in the square root of the duty: what the eye
+			 * sees of a light grows like it
+			 */
+			a = sqrtf(p->from);
+			b = sqrtf(p->to);
+			a = a + (b - a) * k;
+			p->duty = a * a > 100 ? 100 : a * a;
+		} else
+			p->duty = p->from + (p->to - p->from) * k;
+		if (k >= 1) {
+			p->duty = p->to;
+			p->ms = 0;
+		} else
+			busy = 1;
+		ux_pwm(p->pin, p->freq, p->duty);
+	}
+	xSemaphoreGive(pwm_lock);
+	if (!busy)
+		xTimerStop(fade_timer, 0);
+}
+
+#endif
+
+static int pwm_ready(void)
+{
+	if (!pwm_lock)
+		pwm_lock = xSemaphoreCreateMutex();
+#if PWM_FADE
+	if (pwm_lock && !fade_timer) {
+		TickType_t t = pdMS_TO_TICKS(FADE_MS);
+
+		fade_timer = xTimerCreate("esh-fade", t ? t : 1, pdTRUE, NULL, fade_step);
+	}
+	return pwm_lock && fade_timer ? 0 : -1;
+#else
+	return pwm_lock ? 0 : -1;
+#endif
+}
+
+/* a duty: "50" or "50%" of the period, or "1500us" at freq; -1 if bad */
+static float pwm_duty(struct sh_ctx *c, const char *s, unsigned long freq)
+{
+	char *unit;
+	float d;
+	sh_int v;
+
+	v = strtol(s, &unit, 10);
+	if (unit == s || *s == '-' || *s == '+' ||
+	    (*unit && strcmp(unit, "%") && strcmp(unit, "us"))) {
+		sh_eprintf(c, "pwm: duty in %% (0 to 100) or in us, e.g. 1500us\n");
+		return -1;
+	}
+	d = !strcmp(unit, "us") ? (float)v * freq / 10000 : v;
+	if (d > 100) {
+		sh_eprintf(c, "pwm: duty above the period\n");
+		return -1;
+	}
+	return d;
+}
+
+#if PWM_FADE
+/* pwm fade [-q] pin ms duty: from the current duty to this one in ms,
+ * in the background; -q along a square law
+ */
+static int pwm_fade(struct sh_ctx *c, int argc, char **argv)
+{
+	struct pwm_pin *p;
+	int pin, sq = 0, a = 2;
+	sh_int ms;
+	float d;
+
+	if (argc > 2 && !strcmp(argv[2], "-q"))
+		sq = 1, a = 3;
+	if (argc != a + 3)
+		return sh_usage(c, argv[0]);
+	if (pin_arg(c, argv[a], &pin) || sh_arg_int(c, argv[a + 1], &ms))
+		return 1;
+	if (ms < 0 || ms > 86400000) {
+		sh_eprintf(c, "pwm: fade of 0 to 86400000 ms\n");
+		return 1;
+	}
+	xSemaphoreTake(pwm_lock, portMAX_DELAY);
+	p = pwm_find(pin);
+	if (!p) {
+		xSemaphoreGive(pwm_lock);
+		sh_eprintf(c, "pwm: start pin %d first (pwm %d freq duty)\n", pin, pin);
+		return 1;
+	}
+	d = pwm_duty(c, argv[a + 2], p->freq);
+	if (d >= 0) {
+		p->from = p->duty;
+		p->to = d;
+		p->square = sq;
+		p->t0 = ux_ms();
+		p->ms = ms ? ms : 1;
+		xTimerStart(fade_timer, 0);
+	}
+	xSemaphoreGive(pwm_lock);
+	return d < 0;
+}
+#endif
+
 static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 {
-	sh_int freq, d;
-	char *unit, *s;
+	struct pwm_pin *p;
+	sh_int freq;
 	float duty;
 	ux_err_t e;
 	int pin;
 
-	if (argc != 3 && argc != 4)
+	if (pwm_ready()) {
+		sh_eprintf(c, "pwm: out of memory\n");
+		return 1;
+	}
+	if (argc >= 2 && !strcmp(argv[1], "fade")) {
+#if PWM_FADE
+		return pwm_fade(c, argc, argv);
+#else
+		sh_eprintf(c, "pwm: no fades on this board\n");
+		return 1;
+#endif
+	}
+	if (argc < 2 || argc > 4)
 		return sh_usage(c, argv[0]);
 	if (pin_arg(c, argv[1], &pin))
 		return 1;
+	xSemaphoreTake(pwm_lock, portMAX_DELAY);
+	p = pwm_find(pin);
+	if (argc == 2) {
+		/* the state of the pin, the duty a fade has reached */
+		if (p)
+			sh_printf(c, "%lu Hz, %d.%d%%%s\n", p->freq, (int)p->duty,
+			          (int)(p->duty * 10) % 10, p->ms ? ", fading" : "");
+		xSemaphoreGive(pwm_lock);
+		if (!p)
+			sh_printf(c, "off\n");
+		return !p;
+	}
 	if (argc == 3) {
+		xSemaphoreGive(pwm_lock);
 		if (strcmp(argv[2], "off"))
 			return sh_usage(c, argv[0]);
+		xSemaphoreTake(pwm_lock, portMAX_DELAY);
+		if (p)
+			p->pin = -1;
 		/* back to a GPIO input, not left on the LEDC driving it low */
 		ux_pwm(pin, 0, 0);
+		xSemaphoreGive(pwm_lock);
 		return 0;
 	}
-	/* duty: "50" or "50%" of the period, or "1500us" */
-	s = argv[3];
-	d = strtol(s, &unit, 10);
-	if (unit == s || *s == '-' || *s == '+' ||
-	    (*unit && strcmp(unit, "%") && strcmp(unit, "us"))) {
-		sh_eprintf(c, "pwm: duty in %% (0 to 100) or in us, e.g. 1500us\n");
-		return 1;
-	}
+	xSemaphoreGive(pwm_lock);
 	if (sh_arg_int(c, argv[2], &freq))
 		return 1;
 	if (freq < 1 || freq > 40000000) {
 		sh_eprintf(c, "pwm: frequency 1 to 40000000 Hz\n");
 		return 1;
 	}
-	duty = !strcmp(unit, "us") ? (float)d * freq / 10000 : d;
-	if (duty > 100) {
-		sh_eprintf(c, "pwm: duty above the period\n");
+	duty = pwm_duty(c, argv[3], freq);
+	if (duty < 0)
 		return 1;
-	}
+	xSemaphoreTake(pwm_lock, portMAX_DELAY);
 	e = ux_pwm(pin, freq, duty);
+	p = pwm_find(pin);
+	if (e == UX_OK && !p)
+		p = pwm_find(-1);
+	if (e == UX_OK && p) {
+		/* a fade going on stops there */
+		p->pin = pin;
+		p->freq = freq;
+		p->duty = duty;
+		p->ms = 0;
+	}
+	xSemaphoreGive(pwm_lock);
 	if (e == UX_EBUSY) {
 		sh_eprintf(c, "pwm: no channel or timer left (one per frequency)\n");
 		return 1;
@@ -416,7 +615,9 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 #define SPI_CMD
 #endif
 #if UX_HAVE_PWM
-#define PWM_CMD { "pwm", c_pwm, "pwm pin freq duty[%|us] | pwm pin off - square wave, e.g. pwm 2 1000 25" },
+#define PWM_CMD { "pwm", c_pwm, "pwm pin freq duty[%|us] | pin off | pin | fade [-q] pin ms duty - "\
+                        "square wave, e.g. pwm 2 1000 25; fade: to that duty in the background "\
+                        "(-q: square law, for a light)" },
 #else
 #define PWM_CMD
 #endif

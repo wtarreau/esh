@@ -185,7 +185,9 @@ Commands of this port
     spi xfer cs [-f hz] [-m mode] byte...   prints the bytes received
     adc read pin, adc mv pin    raw value or millivolts
     pwm pin freq duty[%|us]     square wave; duty in % or in us
-    pwm pin off
+    pwm pin off, pwm pin        stops it, shows it
+    pwm fade [-q] pin ms duty   to that duty in the background (-q:
+                                square law, for a light)
     pulse pin 0|1 [ms]          length in us of the next pulse at that
                                 level (1 s at most by default)
     count pin ms [rise|fall|any]   edges seen during ms milliseconds

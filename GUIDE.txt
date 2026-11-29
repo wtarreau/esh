@@ -1205,13 +1205,20 @@ pwd
     Prints the current directory.
         pwd
 
-pwm pin freq duty[%|us] | pwm pin off   (board)
+pwm pin freq duty[%|us] | pwm pin off | pwm pin   (board)
+pwm fade [-q] pin ms duty[%|us]   (board)
     Outputs a square wave on a pin: freq in Hz, duty in % of the period
     (0 to 100) or as a pulse length in microseconds (servos). Up to 8 pins
-    at once, with up to 4 different frequencies.
+    at once, with up to 4 different frequencies. "pwm pin" prints the
+    frequency and duty (status 1 if off). "pwm fade" goes from the
+    current duty to the new one in ms milliseconds, in the background
+    (steps of 20 ms) while the script goes on; -q along a square law, so
+    that a light seems to brighten evenly. Another "pwm" on the pin stops
+    the fade. Not on the Wio Terminal.
         pwm 2 1000 25             # an LED at a quarter of its brightness
         pwm 13 50 1500us          # a servo in its middle position
         pwm 2 off
+        pwm 12 1000 0; pwm fade -q 12 1800000 100   # a 30 min sunrise
 
 read [-F sep] [-p prompt] [-t ms] [var...]
     Reads a line from its input and splits it into words, one per
