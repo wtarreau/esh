@@ -2,6 +2,7 @@
 i=1; while test $i -le 15; do echo "line $i"; i+=1; done > f.txt
 head f.txt
 head -n 3 f.txt
+head -n3 f.txt
 head -2 f.txt
 head -n 0 f.txt; echo "status $?"
 echo -n "a

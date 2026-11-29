@@ -1,0 +1,60 @@
+line 141
+line 142
+line 143
+line 144
+line 145
+line 146
+line 147
+line 148
+line 149
+line 150
+line 149
+line 150
+line 150
+line 148
+line 149
+line 150
+status 0
+line 1
+line 2
+b
+a
+b
+empty 0
+1
+==> f.txt <==
+line 150
+
+==> g.txt <==
+b
+line 149
+line 150
+line 148
+line 149
+line 150
+line 141
+line 142
+line 143
+line 144
+line 145
+line 146
+line 147
+line 148
+line 149
+line 150
+line 140
+line 141
+line 142
+line 143
+line 144
+line 145
+line 146
+line 147
+line 148
+line 149
+line 150
+status 0
+100
+line 1
+line 2
+[exit 0]

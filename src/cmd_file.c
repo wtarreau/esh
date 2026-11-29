@@ -568,30 +568,37 @@ static int head_io(struct sh_ctx *c, struct sh_io *io, long n)
 	return len && sh_write(c, 1, buf, len) < 0 ? -1 : 0;
 }
 
-/* head [-n lines | -lines] [file|-...]: 10 lines by default, each file
- * under a "==> name <==" line when there are several
+/* the line count of head and tail: "-n 5", "-n5" or "-5" (10 by
+ * default); the index of the first file, -1 if wrong
  */
-static int c_head(struct sh_ctx *c, int argc, char **argv)
+static int lines_opt(struct sh_ctx *c, int argc, char **argv, sh_int *n)
+{
+	const char *v = NULL;
+	int i = 1;
+
+	*n = 10;
+	if (i < argc && !strcmp(argv[i], "-n") && i + 1 < argc)
+		v = argv[i + 1], i += 2;
+	else if (i < argc && !strncmp(argv[i], "-n", 2) && argv[i][2])
+		v = argv[i++] + 2;
+	else if (i < argc && argv[i][0] == '-' && argv[i][1] >= '0' && argv[i][1] <= '9')
+		v = argv[i++] + 1;
+	if (v && sh_arg_int(c, v, n))
+		return -1;
+	return *n < 0 ? -1 : i;
+}
+
+/* head or tail's files (or stdin), each under a "==> name <==" line when
+ * there are several
+ */
+static int lines_files(struct sh_ctx *c, int argc, char **argv, int i, long n,
+                       int (*fn)(struct sh_ctx *c, struct sh_io *io, long n))
 {
 	struct sh_io *io;
-	sh_int n = 10;
-	int i = 1, r = 0, first, many;
+	int first = i, many = argc - i > 1, r = 0;
 
-	if (i < argc && !strcmp(argv[i], "-n") && i + 1 < argc) {
-		if (sh_arg_int(c, argv[i + 1], &n))
-			return 2;
-		i += 2;
-	} else if (i < argc && argv[i][0] == '-' && argv[i][1] >= '0' && argv[i][1] <= '9') {
-		if (sh_arg_int(c, argv[i] + 1, &n))
-			return 2;
-		i++;
-	}
-	if (n < 0)
-		return sh_usage(c, argv[0]);
 	if (i == argc)
-		return c->fd[0] && head_io(c, c->fd[0], n) < 0;
-	first = i;
-	many = argc - i > 1;
+		return c->fd[0] && fn(c, c->fd[0], n) < 0;
 	for (; i < argc; i++) {
 		if (!strcmp(argv[i], "-"))
 			io = c->fd[0] ? sh_io_ref(c->fd[0]) : NULL;
@@ -602,7 +609,7 @@ static int c_head(struct sh_ctx *c, int argc, char **argv)
 		}
 		if (many)
 			sh_printf(c, "%s==> %s <==\n", i > first ? "\n" : "", argv[i]);
-		if (io && head_io(c, io, n) < 0) {
+		if (io && fn(c, io, n) < 0) {
 			sh_io_unref(io);
 			return 1;
 		}
@@ -610,6 +617,125 @@ static int c_head(struct sh_ctx *c, int argc, char **argv)
 			sh_io_unref(io);
 	}
 	return r;
+}
+
+/* head [-n lines | -lines] [file|-...]: 10 lines by default */
+static int c_head(struct sh_ctx *c, int argc, char **argv)
+{
+	sh_int n;
+	int i = lines_opt(c, argc, argv, &n);
+
+	if (i < 0)
+		return sh_usage(c, argv[0]);
+	return lines_files(c, argc, argv, i, n, head_io);
+}
+
+/* ---- tail: the last lines ---- */
+
+#define TAIL_PIPE 10    /* lines kept from the console or a socket... */
+#define TAIL_W    80    /* ...of up to that many bytes */
+
+/* from a file: read backwards up to the n-th last line feed, then
+ * copied from there, whatever the length of the lines
+ */
+static int tail_seek(struct sh_ctx *c, struct sh_io *io, long n)
+{
+	char buf[64];
+	long size, pos, start = 0;
+	int len, k;
+
+	io->unget = -1;
+	size = pos = io->ops->seek(io, 0, SH_SEEK_END);
+	if (size < 0)
+		return -1;
+	if (!n)
+		return 0;
+	/* a line feed ending the file only ends the last line */
+	if (size > 0 && io->ops->seek(io, size - 1, SH_SEEK_SET) >= 0 &&
+	    sh_io_getc(io, -1) == '\n')
+		pos = size - 1;
+	while (pos > 0) {
+		len = pos > (long)sizeof(buf) ? (int)sizeof(buf) : (int)pos;
+		pos -= len;
+		if (io->ops->seek(io, pos, SH_SEEK_SET) < 0)
+			return -1;
+		for (k = 0; k < len; k++)
+			buf[k] = sh_io_getc(io, -1);
+		for (k = len - 1; k >= 0; k--)
+			if (buf[k] == '\n' && --n == 0)
+				break;
+		if (k >= 0) {
+			start = pos + k + 1;
+			break;
+		}
+	}
+	if (io->ops->seek(io, start, SH_SEEK_SET) < 0)
+		return -1;
+	return copy_io(c, io, 1);
+}
+
+/* from what cannot seek (the console, a socket; pipes are buffers which
+ * can): the last TAIL_PIPE lines at most, cut at TAIL_W bytes
+ */
+static int tail_ring(struct sh_ctx *c, struct sh_io *io, long n)
+{
+	char *ring;
+	short *lens;
+	long lines = 0, i;
+	int ch, len = 0, cur, r = 0;
+
+	if (n > TAIL_PIPE) {
+		sh_eprintf(c, "tail: %d lines at most from the console or a socket\n", TAIL_PIPE);
+		return -1;
+	}
+	if (!n)
+		return 0;
+	ring = sh_malloc(n * TAIL_W + n * sizeof(*lens));
+	if (!ring)
+		return -1;
+	lens = (short *)(ring + n * TAIL_W);
+	for (;;) {
+		ch = sh_io_getc(io, -1);
+		if (ch < 0 && !len)
+			break;
+		cur = lines % n;
+		if (ch >= 0 && ch != '\n') {
+			if (len < TAIL_W)
+				ring[cur * TAIL_W + len] = ch;
+			len++;
+			continue;
+		}
+		lens[cur] = len < TAIL_W ? len : TAIL_W;
+		lines++;
+		len = 0;
+		if (ch < 0)
+			break;
+	}
+	for (i = lines > n ? lines - n : 0; i < lines && r >= 0; i++) {
+		cur = i % n;
+		r = sh_write(c, 1, ring + cur * TAIL_W, lens[cur]);
+		if (r >= 0)
+			r = sh_write(c, 1, "\n", 1);
+	}
+	sh_free(ring);
+	return r < 0 ? -1 : 0;
+}
+
+static int tail_io(struct sh_ctx *c, struct sh_io *io, long n)
+{
+	return io->ops->seek && io->ops->seek(io, 0, SH_SEEK_CUR) >= 0 ? tail_seek(c, io, n) :
+	       tail_ring(c, io, n);
+}
+
+/* tail [-n lines | -lines] [file|-...]: 10 lines by default */
+static int c_tail(struct sh_ctx *c, int argc, char **argv)
+{
+	sh_int n;
+	int i = lines_opt(c, argc, argv, &n);
+
+	if (i < 0)
+		return sh_usage(c, argv[0]);
+	return lines_files(c, argc, argv, i, n, tail_io);
 }
 
 /* ---- fgrep: lines holding a fixed string ---- */
@@ -775,6 +901,8 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
 	{ "head",     c_head,     "head [-n lines | -lines] [file|-...] - the first lines (10)" },
+	{ "tail",     c_tail,     "tail [-n lines | -lines] [file|-...] - the last lines (10; "
+	                          "from the console 10 at most, cut at 80 bytes)" },
 	{ "fgrep",    c_fgrep,    "fgrep [-vwcnih] string [file|-...] - lines holding the "
 	                          "string (-v without, -w as a word, -c count, -n numbers, "
 	                          "-i any case, -h no file names)" },

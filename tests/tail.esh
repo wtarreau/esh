@@ -1,0 +1,22 @@
+# tail: the last lines of files (read backwards) or of a pipe
+i=1; while test $i -le 150; do echo "line $i"; i+=1; done > f.txt
+tail f.txt
+tail -n 2 f.txt
+tail -n1 f.txt
+tail -3 f.txt
+tail -n 0 f.txt; echo "status $?"
+tail -n 500 f.txt | head -n2
+echo -n "a
+b" > g.txt
+tail -1 g.txt; echo
+tail -5 g.txt; echo
+echo -n > e.txt; tail e.txt; echo "empty $?"
+printf '\n\n' > nl.txt; tail -1 nl.txt | wc
+tail -1 f.txt g.txt; echo
+tail -2 < f.txt
+cat f.txt | tail -n 3
+cat f.txt | tail
+cat f.txt | tail -11; echo "status $?"
+i=0; while test $i -lt 100; do echo -n x; i+=1; done | tail -1 | wc
+head -n1 f.txt
+head -n2 f.txt | tail -n1

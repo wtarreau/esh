@@ -177,14 +177,16 @@ from to|dir", "rm", "df [dir]" (in kB), "size file..." and "wc [file...]"
 as a whole word, -c their count, -n with line numbers, -i in any case;
 status 1 if none), the file names first when there are several (not
 with -h):
-"fgrep -n alarm *.esh" finds a variable in the scripts. "head [-n
-lines | -lines] [file|-...]" prints the first 10 lines, or that many.
-File names may be paths: "docs/a.txt", "../b", "/c" (from the root). A
-port whose file system is flat (SPIFFS on ESP8266) refuses "mkdir". On
-boards with an SD card, the card is "/sd". "xrecv [file | dir/]"
-receives a file over the console with XMODEM or YMODEM, "xsend file" and
-"ysend file" send one, from a terminal program such as Tera Term,
-minicom or picocom with lrzsz.
+"fgrep -n alarm *.esh" finds a variable in the scripts. "head [-n lines
+| -lines] [file|-...]" prints the first 10 lines, or that many, and
+"tail" the last ones: files and pipes are read backwards, so their lines
+may be of any number and length; from the console or a socket, 10 lines
+at most are kept, cut at 80 bytes. File names may be paths:
+"docs/a.txt", "../b", "/c" (from the root). A port whose file system is
+flat (SPIFFS on ESP8266) refuses "mkdir". On boards with an SD card, the
+card is "/sd". "xrecv [file | dir/]" receives a file over the console
+with XMODEM or YMODEM, "xsend file" and "ysend file" send one, from a
+terminal program such as Tera Term, minicom or picocom with lrzsz.
 
 Networking
 ~~~~~~~~~~
