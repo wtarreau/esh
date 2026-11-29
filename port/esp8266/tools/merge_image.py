@@ -16,3 +16,10 @@ for off, name in sorted((int(o, 16), f) for o, f in files.items()):
         sys.exit("merge_image: %s at 0x%x overlaps the previous part" % (name, off))
     img += b"\xff" * (off - len(img)) + data
 open(out, "wb").write(img)
+# the flash mode and size of the bootloader's header, which the flashing
+# options must match ("-fm", "-fs")
+modes = {0: "qio", 1: "qout", 2: "dio", 3: "dout"}
+sizes = {0: "512KB", 1: "256KB", 2: "1MB", 3: "2MB", 4: "4MB"}
+if len(img) > 3 and img[0] == 0xe9:
+    print("%s: -fm %s -fs %s" % (os.path.basename(out), modes.get(img[2], "?"),
+                                 sizes.get(img[3] >> 4, "?")))

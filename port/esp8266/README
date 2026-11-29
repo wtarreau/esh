@@ -38,10 +38,16 @@ device 4016), fine in DIO. If a board still prints nothing, "-fm dout"
 is the mode every flash chip accepts, but the image must then be built
 with it too (menuconfig, Serial flasher config, Flash SPI mode), since
 esptool only changes the bootloader's header. The ROM prints why it
-stops at 74880 bauds just after reset. For the 1 MB build (sdkconfig.1mb),
-the image is build-1mb/esh-full.bin, with "-fm dout -fs 1MB" ("-fs
-8m"). The first boot formats the file system, which
-takes a few seconds before the banner.
+stops at 74880 bauds just after reset. The build prints the "-fm" and
+"-fs" its image was made for. For the 1 MB build (ESP8285, below) the
+image is build-1mb/esh-1mb-full.bin, written with "-fm dout -fs 1MB"
+("-fs 8m" for an esptool before 2.0), not dio:
+
+    esptool.py --port /dev/ttyUSB0 --baud 115200 write_flash \
+        -fm dout -ff 40m -fs 1MB 0x0 build-1mb/esh-1mb-full.bin
+
+The first boot formats the file system, which takes a few seconds
+before the banner.
 
 Everything described in ../esp32/README applies, except:
 
@@ -89,13 +95,12 @@ For a clock:
 ESP8285 and other modules with 1 MB of flash: sdkconfig.1mb is a
 complete defaults file for them (partitions-1mb.csv: 704 kB for the
 application, 256 kB of files, the flash in DOUT mode), used in a build
-directory of its own whose sdkconfig must exist first (the SDK refuses
-to create it):
+directory of its own, build-1mb/, so that it never mixes with the 4 MB
+build of build/. tools/build-1mb.sh does it (its arguments go to
+idf.py), and names the image esh-1mb-full.bin:
 
-    mkdir -p build-1mb; touch build-1mb/sdkconfig
-    idf.py -B build-1mb -D SDKCONFIG=build-1mb/sdkconfig \
-           -D SDKCONFIG_DEFAULTS=sdkconfig.1mb menuconfig build
-    idf.py -B build-1mb -p /dev/ttyUSB0 flash monitor
+    tools/build-1mb.sh                 # or "menuconfig build"
+    tools/build-1mb.sh -p /dev/ttyUSB0 flash monitor
 
 The application is about 575 kB (510 kB without "disp" and the OLED).
 With Wi-Fi running, the RAM is the limit: "free" shows what remains.

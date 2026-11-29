@@ -10,10 +10,16 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esh)
 
 # esh-full.bin: the whole flash content in one file, to write at 0x0
-# (see README)
+# (see README); esh-1mb-full.bin for 1 MB of flash (ESP8285), so that the
+# two images cannot be taken one for the other
+if(CONFIG_ESPTOOLPY_FLASHSIZE_1MB)
+	set(full esh-1mb-full.bin)
+else()
+	set(full esh-full.bin)
+endif()
 idf_build_get_property(python PYTHON)
 add_custom_target(full_image ALL
 	COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/tools/merge_image.py
-		${CMAKE_BINARY_DIR} ${CMAKE_BINARY_DIR}/esh-full.bin
+		${CMAKE_BINARY_DIR} ${CMAKE_BINARY_DIR}/${full}
 	DEPENDS gen_project_binary bootloader partition_table
 	VERBATIM)
