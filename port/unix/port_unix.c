@@ -31,6 +31,13 @@ void port_yield(void)
 {
 }
 
+/* no threads in this port (it also builds with nolibc) */
+int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+{
+	(void)name, (void)fn, (void)arg, (void)stack;
+	return -1;
+}
+
 long long port_time(void)
 {
 	struct timespec ts;

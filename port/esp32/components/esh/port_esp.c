@@ -47,6 +47,35 @@ int port_settime(long long t)
 	return settimeofday(&tv, NULL);
 }
 
+struct spawn {
+	void (*fn)(void *arg);
+	void *arg;
+};
+
+static void spawn_task(void *arg)
+{
+	struct spawn sp = *(struct spawn *)arg;
+
+	free(arg);
+	sp.fn(sp.arg);
+	vTaskDelete(NULL);
+}
+
+int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+{
+	struct spawn *sp = malloc(sizeof(*sp));
+
+	if (!sp)
+		return -1;
+	sp->fn = fn;
+	sp->arg = arg;
+	if (xTaskCreate(spawn_task, name, stack, sp, 4, NULL) != pdPASS) {
+		free(sp);
+		return -1;
+	}
+	return 0;
+}
+
 /* lets the idle task run now and then for the task watchdog */
 void port_yield(void)
 {

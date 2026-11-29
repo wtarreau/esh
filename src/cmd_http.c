@@ -15,6 +15,7 @@
  */
 #include "sh_priv.h"
 #include "espux_url.h"
+#include "espux_http.h"
 
 #if SH_NET
 
@@ -536,10 +537,160 @@ static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+/* ---- file server (espux's lib/httpd.c) ---- */
+
+#define HTTPD_STACK 6144
+
+static int hd_recv(void *a, int s, void *buf, int len, int ms)
+{
+	int r = port_sock_recv(s, buf, len, ms);
+
+	(void)a;
+	return r == SH_TIMEOUT ? -1 : r;
+}
+
+static int hd_send(void *a, int s, const void *buf, int len)
+{
+	(void)a;
+	return port_sock_send(s, buf, len);
+}
+
+static void *hd_open(void *a, const char *path, long *size)
+{
+	(void)a;
+	return port_fs_stat(path, size) == 0 ? port_fs_open(path, "r") : NULL;
+}
+
+static int hd_read(void *a, void *f, void *buf, int len)
+{
+	(void)a;
+	return port_fs_read(f, buf, len);
+}
+
+static void hd_close(void *a, void *f)
+{
+	(void)a;
+	port_fs_close(f);
+}
+
+struct httpd {
+	int lsock;
+	volatile int stop;
+	char root[SH_PATH_MAX];
+};
+
+static struct httpd *bg;                /* the one in the background */
+
+/* serves until stop is set or ^C on c (when given); each request is
+ * logged on c if log
+ */
+static void httpd_loop(struct httpd *d, struct sh_ctx *c, int log)
+{
+	struct ux_httpd h = { hd_recv, hd_send, hd_open, hd_read, hd_close, NULL, d->root };
+	char peer[48], req[64];
+	int s, st;
+
+	while (!d->stop && !(c && sh_break(c))) {
+		s = port_tcp_accept(d->lsock, 200, peer, sizeof(peer));
+		if (s == SH_TIMEOUT)
+			continue;
+		if (s < 0)
+			break;
+		st = ux_httpd_serve(&h, s, req, sizeof(req));
+		port_sock_close(s);
+		if (c && log)
+			sh_printf(c, "%s %s %d\n", peer, req, st);
+	}
+	port_sock_close(d->lsock);
+}
+
+static void httpd_task(void *arg)
+{
+	struct httpd *d = arg;
+
+	httpd_loop(d, NULL, 0);
+	if (bg == d)
+		bg = NULL;
+	sh_free(d);
+}
+
+/* httpd [-b] [-q] [-p port] [dir]: serves the files of dir (the current
+ * directory) over HTTP, until ^C, or in the background (-b); httpd -k
+ * stops the one in the background
+ */
+static int c_httpd(struct sh_ctx *c, int argc, char **argv)
+{
+	int i, port = 80, back = 0, quiet = 0;
+	const char *dir = ".";
+	struct httpd *d;
+	long size;
+	sh_int v;
+
+	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+		if (!strcmp(argv[i], "-b"))
+			back = 1;
+		else if (!strcmp(argv[i], "-q"))
+			quiet = 1;
+		else if (!strcmp(argv[i], "-k")) {
+			if (!bg) {
+				sh_eprintf(c, "httpd: none in the background\n");
+				return 1;
+			}
+			bg->stop = 1;
+			return 0;
+		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
+			if (sh_arg_int(c, argv[++i], &v) || v < 1 || v > 65535)
+				return sh_usage(c, argv[0]);
+			port = v;
+		} else
+			return sh_usage(c, argv[0]);
+	}
+	if (i < argc)
+		dir = argv[i++];
+	if (i < argc)
+		return sh_usage(c, argv[0]);
+	if (back && bg) {
+		sh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
+		return 1;
+	}
+	d = sh_malloc(sizeof(*d));
+	if (!d)
+		return 1;
+	d->stop = 0;
+	if (!sh_path(c, dir, d->root, sizeof(d->root)) || port_fs_stat(d->root, &size) != 1) {
+		sh_eprintf(c, "httpd: not a directory: %s\n", dir);
+		sh_free(d);
+		return 1;
+	}
+	d->lsock = port_tcp_listen(port);
+	if (d->lsock < 0) {
+		sh_eprintf(c, "httpd: cannot listen on port %d\n", port);
+		sh_free(d);
+		return 1;
+	}
+	if (back) {
+		bg = d;
+		if (port_spawn("httpd", httpd_task, d, HTTPD_STACK) < 0) {
+			bg = NULL;
+			port_sock_close(d->lsock);
+			sh_free(d);
+			sh_eprintf(c, "httpd: no background here\n");
+			return 1;
+		}
+		return 0;
+	}
+	if (!quiet)
+		sh_printf(c, "serving %s on port %d, ^C stops\n", d->root, port);
+	httpd_loop(d, c, !quiet);
+	sh_free(d);
+	return 0;
+}
+
 SH_CMD_TABLE(sh_http_cmds,
 	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS" },
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
+	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [dir] | -k - serves files over HTTP" },
 );
 
 #endif

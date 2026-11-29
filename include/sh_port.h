@@ -50,6 +50,10 @@ struct sh_stream {
 };
 
 /* time */
+/* runs fn(arg) in a task (thread) of its own named name, with stack
+ * bytes of stack; <0 where the port has none
+ */
+int  port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack);
 unsigned long port_ms(void);              /* monotonic milliseconds */
 void port_sleep_ms(unsigned long ms);
 void port_yield(void);                    /* feed watchdogs, let other tasks run */

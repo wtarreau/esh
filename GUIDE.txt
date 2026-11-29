@@ -956,6 +956,19 @@ if list; then list; [elif list; then list;]... [else list;] fi
         if (( t > 30 )); then echo hot; elif (( t < 10 )); then echo cold;
         else echo fine; fi
 
+httpd [-b] [-q] [-p port] [dir]
+httpd -k
+    Serves the files of dir (the current directory) over HTTP on port
+    80 (or -p), to browsers, curl or wget: GET and HEAD, the type from
+    the file's extension, a directory giving its index.html, no caching
+    so that a picture drawn again shows anew. Without -b it serves
+    until ^C, writing a line per request (client, path, status; -q:
+    none); -b (board) serves in the background while the shell goes
+    on, until "httpd -k". One request at a time; no listing of
+    directories, no uploads ("http send" from the board does those).
+        httpd -b /ram
+        httpd -p 8080 www
+
 inkey var [timeout_ms]
     Reads a single key, without waiting for Enter, into var. Fails
     (status 1) if no key came within the timeout.
@@ -1331,6 +1344,22 @@ the degree sign whatever the terminal sends:
 
 "if" rather than "exit" when there is nothing to show yet: "exit" would
 end the shell of the jobs, and its variables with it.
+
+The same values as a picture, drawn every minute in the RAM disk and
+served over HTTP, which a browser shows at http://<board>/temp.png
+(also on boards without display, and on Unix, where "lcd" only draws
+pictures):
+
+    httpd -b /ram
+    every 60 '
+    dht 15 >/dev/null
+    lcd output /ram/temp.png 240 80
+    lcd clear 0x102030; lcd color white 0x102030; lcd size 2
+    lcd text 8 8 "$(date "+%d/%m %H:%M")"
+    lcd color yellow 0x102030; lcd size 3
+    lcd text 8 40 "$((TEMP/10)).$((TEMP%10))$(printf "\xb0")C"
+    lcd boxf 160 40 $((160 + HUMIDITY / 13)) 63 cyan
+    lcd close'
 
 Reading a settings file of "name=value" lines:
 
