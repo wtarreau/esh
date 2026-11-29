@@ -1,0 +1,34 @@
+alarm=450
+echo $alarm_on
+  set alarm 7:30
+no newline alarm
+status 0
+alarm=450
+  set alarm 7:30
+no newline alarm
+4
+3:ALARM off
+alarm=450
+ALARM off
+  set alarm 7:30
+no newline alarm
+0
+status 1
+status 1
+s.esh:1:alarm=450
+s.esh:2:echo $alarm_on
+s.esh:4:  set alarm 7:30
+s.esh:5:no newline alarm
+t.txt:1:other alarm
+s.esh:3
+t.txt:1
+a.b
+x -v y
+missing: cannot open
+status 2
+usage: fgrep [-vwcni] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case)
+status 2
+usage: fgrep [-vwcni] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case)
+status 2
+n=4
+[exit 0]

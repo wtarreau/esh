@@ -547,6 +547,150 @@ out:
 	return 0;
 }
 
+/* ---- fgrep: lines holding a fixed string ---- */
+
+#define FG_V 1          /* the lines without it */
+#define FG_W 2          /* as a whole word */
+#define FG_C 4          /* only the count */
+#define FG_N 8          /* line numbers */
+#define FG_I 16         /* any case */
+
+static int fg_word(int ch)
+{
+	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+	       (ch >= '0' && ch <= '9') || ch == '_';
+}
+
+static int fg_lower(int ch)
+{
+	return ch >= 'A' && ch <= 'Z' ? ch + 'a' - 'A' : ch;
+}
+
+/* the line l (len bytes) holds the string p (plen bytes) */
+static int fg_match(const char *l, int len, const char *p, int plen, int flags)
+{
+	int i, k;
+
+	for (i = 0; i + plen <= len; i++) {
+		for (k = 0; k < plen; k++)
+			if (flags & FG_I ? fg_lower((unsigned char)l[i + k]) !=
+			                   fg_lower((unsigned char)p[k]) : l[i + k] != p[k])
+				break;
+		if (k < plen)
+			continue;
+		if (!(flags & FG_W) ||
+		    ((!i || !fg_word((unsigned char)l[i - 1])) &&
+		     (i + plen == len || !fg_word((unsigned char)l[i + plen]))))
+			return 1;
+	}
+	return 0;
+}
+
+/* the matching lines of io, prefixed by name if not NULL: their number,
+ * -1 on a write error or a break
+ */
+static long fg_io(struct sh_ctx *c, struct sh_io *io, const char *name, const char *p,
+                  int flags)
+{
+	struct sh_strbuf b = { NULL, 0, 0 };
+	long n = 0, line = 0;
+	int ch, eof = 0;
+
+	while (!eof) {
+		b.len = 0;
+		while ((ch = sh_io_getc(io, -1)) >= 0 && ch != '\n')
+			if (sb_addc(&b, ch) < 0)
+				break;
+		if (ch < 0) {
+			eof = 1;
+			if (!b.len)
+				break;
+		}
+		line++;
+		if (fg_match(b.s ? b.s : "", b.len, p, strlen(p), flags) == !(flags & FG_V)) {
+			n++;
+			if (!(flags & FG_C)) {
+				if (name)
+					sh_printf(c, "%s:", name);
+				if (flags & FG_N)
+					sh_printf(c, "%ld:", line);
+				if ((b.len && sh_write(c, 1, b.s, b.len) < 0) ||
+				    sh_write(c, 1, "\n", 1) < 0) {
+					n = -1;
+					break;
+				}
+			}
+		}
+		if (sh_break(c)) {
+			n = -1;
+			break;
+		}
+	}
+	sb_free(&b);
+	return n;
+}
+
+/* one file of fgrep (name as typed, "-": stdin), its name printed first
+ * if named: 0, 1 if it cannot be read, -1 to stop
+ */
+static int fg_file(struct sh_ctx *c, const char *f, const char *p, int flags, int named,
+                   long *total)
+{
+	struct sh_io *io;
+	long n;
+
+	if (!strcmp(f, "-"))
+		io = c->fd[0] ? sh_io_ref(c->fd[0]) : NULL;
+	else if (!(io = sh_file_open(c, f, "r"))) {
+		sh_eprintf(c, "%s: cannot open\n", f);
+		return 1;
+	}
+	n = io ? fg_io(c, io, named ? f : NULL, p, flags) : 0;
+	if (io)
+		sh_io_unref(io);
+	if (n < 0)
+		return -1;
+	if ((flags & FG_C) && named)
+		sh_printf(c, "%s:%ld\n", f, n);
+	else if (flags & FG_C)
+		sh_printf(c, "%ld\n", n);
+	*total += n;
+	return 0;
+}
+
+/* fgrep [-vwcni] string [file|-...]: status 0 if a line matched, 1 if
+ * none, 2 on an error
+ */
+static int c_fgrep(struct sh_ctx *c, int argc, char **argv)
+{
+	static const char opts[] = "vwcni";
+	const char *p, *o;
+	int i, flags = 0, r = 0, named;
+	long total = 0;
+
+	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+		if (!strcmp(argv[i], "--")) {
+			i++;
+			break;
+		}
+		for (o = argv[i] + 1; *o; o++) {
+			p = strchr(opts, *o);
+			if (!p)
+				return sh_usage(c, argv[0]);
+			flags |= 1 << (p - opts);
+		}
+	}
+	if (i >= argc)
+		return sh_usage(c, argv[0]);
+	p = argv[i++];
+	if (i == argc)
+		return fg_file(c, "-", p, flags, 0, &total) < 0 ? 2 : !total;
+	named = argc - i > 1;
+	for (; i < argc && r >= 0; i++)
+		r |= fg_file(c, argv[i], p, flags, named, &total);
+	return r ? 2 : !total;
+}
+
 SH_CMD_TABLE(sh_file_cmds,
 	{ "readline", c_readline, "readline var - read a whole line from stdin" },
 	{ "eof",      c_eof,      "eof - succeed if stdin is at its end" },
@@ -564,5 +708,8 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "df",       c_df,       "df [dir] - size and use of the file system (in kB)" },
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
+	{ "fgrep",    c_fgrep,    "fgrep [-vwcni] string [file|-...] - lines holding the "
+	                          "string (-v without, -w as a word, -c count, -n numbers, "
+	                          "-i any case)" },
 	{ "hexdump",  c_hexdump,  "hexdump [file|-] [offset [len]] - hex dump (default: stdin)" },
 );

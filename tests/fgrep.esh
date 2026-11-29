@@ -1,0 +1,25 @@
+# fgrep: lines holding a fixed string
+exec 3>s.esh
+echo 'alarm=450' >&3
+echo 'echo $alarm_on' >&3
+echo 'ALARM off' >&3
+echo '  set alarm 7:30' >&3
+echo -n 'no newline alarm' >&3
+exec 3>&-
+fgrep alarm s.esh; echo "status $?"
+fgrep -w alarm s.esh
+fgrep -c alarm s.esh
+fgrep -vn alarm s.esh
+fgrep -i -w alarm s.esh
+fgrep -c -v -i alarm s.esh; echo "status $?"
+fgrep nothing s.esh; echo "status $?"
+echo 'other alarm' > t.txt
+fgrep -n alarm s.esh t.txt
+fgrep -c -w alarm s.esh t.txt
+echo "a.b
+a*b" | fgrep '.'
+echo "x -v y" | fgrep -- -v
+fgrep alarm missing; echo "status $?"
+fgrep 2>&1; echo "status $?"
+fgrep -q x s.esh 2>&1; echo "status $?"
+n=$(fgrep -c alarm s.esh); echo "n=$n"
