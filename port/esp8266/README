@@ -29,9 +29,11 @@ printed then. With the 4 MB of the D1 mini:
     esptool.py --port /dev/ttyUSB0 --baud 115200 write_flash \
         -fm dio -ff 40m -fs 4MB 0x0 build/esh-full.bin
 
-Older esptools count the size in megabits: "-fs 32m". For the
-1 MB build (sdkconfig.1mb), the image is build-1mb/esh-full.bin, with
-"-fm dout -fs 1MB". The first boot formats the file system, which
+Esptools before 2.0 count the size in megabits: "-fs 32m" for 4 MB,
+"-fs 8m" for 1 MB; the SDK's own (components/esptool_py/esptool, 2.4)
+takes both forms. For the 1 MB build (sdkconfig.1mb),
+the image is build-1mb/esh-full.bin, with "-fm dout -fs 1MB" ("-fs
+8m"). The first boot formats the file system, which
 takes a few seconds before the banner.
 
 Everything described in ../esp32/README applies, except:
