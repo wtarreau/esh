@@ -639,7 +639,8 @@ static int c_stty(struct sh_ctx *c, int argc, char **argv)
 static int c_help(struct sh_ctx *c, int argc, char **argv)
 {
 	struct sh_cmd_table *t;
-	int i, col = 0;
+	const char *last = NULL, *next;
+	int i, w, col = 0;
 
 	if (argc > 1) {
 		const struct sh_cmd *cmd = sh_find_cmd(argv[1]);
@@ -651,14 +652,27 @@ static int c_help(struct sh_ctx *c, int argc, char **argv)
 		sh_printf(c, "%s\n", cmd->help ? cmd->help : cmd->name);
 		return 0;
 	}
-	for (t = sh_tables; t; t = t->next) {
-		for (i = 0; i < t->count; i++) {
-			sh_printf(c, "%-10s", t->cmds[i].name);
-			if (++col == 7) {
-				sh_write(c, 1, "\n", 1);
-				col = 0;
-			}
+	/* in alphabetical order, 7 columns of 10: each pass prints the
+	 * smallest name after the last one, so no list is needed; a longer
+	 * name takes two columns
+	 */
+	for (;;) {
+		next = NULL;
+		for (t = sh_tables; t; t = t->next)
+			for (i = 0; i < t->count; i++)
+				if ((!last || strcmp(t->cmds[i].name, last) > 0) &&
+				    (!next || strcmp(t->cmds[i].name, next) < 0))
+					next = t->cmds[i].name;
+		if (!next)
+			break;
+		w = strlen(next) < 10 ? 1 : 2;
+		if (col + w > 7) {
+			sh_write(c, 1, "\n", 1);
+			col = 0;
 		}
+		sh_printf(c, "%-*s", w * 10, next);
+		col += w;
+		last = next;
 	}
 	if (col)
 		sh_write(c, 1, "\n", 1);
