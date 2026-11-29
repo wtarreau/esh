@@ -172,11 +172,12 @@ edited lines, "^D" ends the input and "^C" interrupts them. File commands:
 from to|dir", "rm", "df [dir]" (in kB), "size file..." and "wc [file...]"
 (byte counts, alone for a single file so that "n=$(size f)" works), "hexdump
 [file|-] [off [len]]", "test -e/-f/-d/-s file", and for directories "cd
-[dir]", "pwd", "mkdir dir..." and "rmdir dir...". "fgrep [-vwcni] string
+[dir]", "pwd", "mkdir dir..." and "rmdir dir...". "fgrep [-vwcnih] string
 [file|-...]" prints the lines holding a fixed string (-v the others, -w
 as a whole word, -c their count, -n with line numbers, -i in any case;
-status 1 if none), the file names first when there are several:
-"fgrep -n alarm a.esh b.esh" finds a variable in the scripts. "head [-n
+status 1 if none), the file names first when there are several (not
+with -h):
+"fgrep -n alarm *.esh" finds a variable in the scripts. "head [-n
 lines | -lines] [file|-...]" prints the first 10 lines, or that many.
 File names may be paths: "docs/a.txt", "../b", "/c" (from the root). A
 port whose file system is flat (SPIFFS on ESP8266) refuses "mkdir". On

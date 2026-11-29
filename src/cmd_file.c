@@ -619,6 +619,7 @@ static int c_head(struct sh_ctx *c, int argc, char **argv)
 #define FG_C 4          /* only the count */
 #define FG_N 8          /* line numbers */
 #define FG_I 16         /* any case */
+#define FG_H 32         /* no file names */
 
 static int fg_word(int ch)
 {
@@ -723,12 +724,12 @@ static int fg_file(struct sh_ctx *c, const char *f, const char *p, int flags, in
 	return 0;
 }
 
-/* fgrep [-vwcni] string [file|-...]: status 0 if a line matched, 1 if
+/* fgrep [-vwcnih] string [file|-...]: status 0 if a line matched, 1 if
  * none, 2 on an error
  */
 static int c_fgrep(struct sh_ctx *c, int argc, char **argv)
 {
-	static const char opts[] = "vwcni";
+	static const char opts[] = "vwcnih";
 	const char *p, *o;
 	int i, flags = 0, r = 0, named;
 	long total = 0;
@@ -750,7 +751,7 @@ static int c_fgrep(struct sh_ctx *c, int argc, char **argv)
 	p = argv[i++];
 	if (i == argc)
 		return fg_file(c, "-", p, flags, 0, &total) < 0 ? 2 : !total;
-	named = argc - i > 1;
+	named = argc - i > 1 && !(flags & FG_H);
 	for (; i < argc && r >= 0; i++)
 		r |= fg_file(c, argv[i], p, flags, named, &total);
 	return r ? 2 : !total;
@@ -774,8 +775,8 @@ SH_CMD_TABLE(sh_file_cmds,
 	{ "size",     c_size,     "size file... - file sizes in bytes" },
 	{ "wc",       c_size,     "wc [file...] - count the bytes of files or stdin" },
 	{ "head",     c_head,     "head [-n lines | -lines] [file|-...] - the first lines (10)" },
-	{ "fgrep",    c_fgrep,    "fgrep [-vwcni] string [file|-...] - lines holding the "
+	{ "fgrep",    c_fgrep,    "fgrep [-vwcnih] string [file|-...] - lines holding the "
 	                          "string (-v without, -w as a word, -c count, -n numbers, "
-	                          "-i any case)" },
+	                          "-i any case, -h no file names)" },
 	{ "hexdump",  c_hexdump,  "hexdump [file|-] [offset [len]] - hex dump (default: stdin)" },
 );

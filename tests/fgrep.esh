@@ -23,3 +23,5 @@ fgrep alarm missing; echo "status $?"
 fgrep 2>&1; echo "status $?"
 fgrep -q x s.esh 2>&1; echo "status $?"
 n=$(fgrep -c alarm s.esh); echo "n=$n"
+fgrep -h alarm s.esh t.txt
+fgrep -hc alarm s.esh t.txt

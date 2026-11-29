@@ -26,9 +26,16 @@ a.b
 x -v y
 missing: cannot open
 status 2
-usage: fgrep [-vwcni] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case)
+usage: fgrep [-vwcnih] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case, -h no file names)
 status 2
-usage: fgrep [-vwcni] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case)
+usage: fgrep [-vwcnih] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case, -h no file names)
 status 2
 n=4
+alarm=450
+echo $alarm_on
+  set alarm 7:30
+no newline alarm
+other alarm
+4
+1
 [exit 0]
