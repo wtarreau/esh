@@ -17,8 +17,9 @@ machine, and
 deep.esh since it nests deeper than the stack of a shell task allows. The
 results that differ only because "long" has 32 bits, or by the RAM disk
 in listings of the root, are accepted. The
-pseudo-test "telnet" checks "ping" to QEMU's gateway, the telnet
-password (printed at startup), a telnet session, its own current directory, and HTTP requests from the
+pseudo-test "telnet" checks "ping" to QEMU's gateway, "httpd -e" from
+the PC (port 2380), the telnet password (printed at startup), a telnet
+session, its own current directory, and HTTP requests from the
 board to a server on the PC, by hand and with "http get".
 """
 import os, re, select, shutil, subprocess, sys, tempfile, time
@@ -45,7 +46,7 @@ def qemu_cmd(flash, efuse):
             "-drive", "file=%s,if=none,format=raw,id=efuse" % efuse,
             "-global", "driver=nvram.esp32.efuse,property=drive,value=efuse",
             "-global", "driver=timer.esp32.timg,property=wdt_disable,value=true",
-            "-nic", "user,model=open_eth,hostfwd=tcp::2323-:23",
+            "-nic", "user,model=open_eth,hostfwd=tcp::2323-:23,hostfwd=tcp::2380-:80",
             "-display", "none", "-monitor", "none", "-serial", "stdio"]
 
 
@@ -184,6 +185,19 @@ def run_net(flash, efuse):
         if not re.search(r"reply from 10.0.2.2: \d+\.\d{3} ms\ns=0 ms=\d+\n", got) or \
                 "no reply from 10.0.2.99\ns=1" not in got:
             return "ping: " + got
+        # pages made by a command, fetched from the PC, then ^C
+        b.out = b""
+        b.send("httpd -q -e 'echo \"page $HTTP_PATH $HTTP_QUERY\"; HTTP_STATUS=201'\r")
+        time.sleep(1)
+        import urllib.request
+        try:
+            r = urllib.request.urlopen("http://127.0.0.1:2380/t?a=1", timeout=10)
+            page = (r.status, r.read())
+        except Exception as e:
+            page = repr(e)
+        b.send("\x03")
+        if not b.wait_prompt(15) or page != (201, b"page /t a=1\n"):
+            return "httpd -e: %r %s" % (page, clean(b.out))
         t = socket.create_connection(("127.0.0.1", 2323), 10)
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "

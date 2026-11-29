@@ -509,7 +509,45 @@ struct httpd {
 	int lsock;
 	volatile int stop;
 	char root[SH_PATH_MAX];
+	/* -e: the command making the pages, run in the shell c */
+	struct sh_ctx *c;
+	const char *cmd;
+	char *body;             /* its output, kept for ux_httpd_serve() */
 };
+
+/* -e: every request runs the command with $HTTP_PATH (decoded) and
+ * $HTTP_QUERY (as sent), whose output is the page; it may set
+ * $HTTP_TYPE (text/plain) and $HTTP_STATUS (200, 500 if it failed).
+ * Nothing of the request is parsed as shell, only given in variables.
+ */
+static const char *hd_page(void *a, const char *path, const char *query, int *status,
+                           const char **type, int *len)
+{
+	static const char nomem[] = "out of memory\n";
+	struct httpd *d = a;
+	const char *v;
+	sh_int st;
+
+	sh_setvar(d->c, "HTTP_PATH", path);
+	sh_setvar(d->c, "HTTP_QUERY", query);
+	sh_unsetvar(d->c, "HTTP_TYPE");
+	sh_unsetvar(d->c, "HTTP_STATUS");
+	d->body = sh_capture(d->c, d->cmd, strlen(d->cmd), len);
+	if (!d->body) {
+		*status = 500;
+		*len = sizeof(nomem) - 1;
+		return nomem;
+	}
+	if (sh_status(d->c))
+		*status = 500;
+	v = sh_getvar(d->c, "HTTP_STATUS");
+	if (v && *v && !sh_eval(d->c, v, &st) && st >= 100 && st <= 599)
+		*status = st;
+	v = sh_getvar(d->c, "HTTP_TYPE");
+	if (v && *v)
+		*type = v;
+	return d->body;
+}
 
 static struct httpd *bg;                /* the one in the background */
 
@@ -518,7 +556,8 @@ static struct httpd *bg;                /* the one in the background */
  */
 static void httpd_loop(struct httpd *d, struct sh_ctx *c, int log)
 {
-	struct ux_httpd h = { hd_recv, hd_send, hd_open, hd_read, hd_close, NULL, d->root };
+	struct ux_httpd h = { hd_recv, hd_send, hd_open, hd_read, hd_close, d, d->root,
+	                      d->cmd ? hd_page : NULL };
 	char peer[48], req[64];
 	int s, st;
 
@@ -530,6 +569,8 @@ static void httpd_loop(struct httpd *d, struct sh_ctx *c, int log)
 			break;
 		st = ux_httpd_serve(&h, s, req, sizeof(req));
 		port_sock_close(s);
+		sh_free(d->body);
+		d->body = NULL;
 		if (c && log)
 			sh_printf(c, "%s %s %d\n", peer, req, st);
 	}
@@ -546,14 +587,16 @@ static void httpd_task(void *arg)
 	sh_free(d);
 }
 
-/* httpd [-b] [-q] [-p port] [dir]: serves the files of dir (the current
- * directory) over HTTP, until ^C, or in the background (-b); httpd -k
- * stops the one in the background
+/* httpd [-b] [-q] [-p port] [-e cmd] [dir]: serves the files of dir (the
+ * current directory) over HTTP, or the output of cmd (in the foreground
+ * only, in this shell), until ^C, or in the background (-b); httpd -k
+ * stops the one in the background. Connections are served one after the
+ * other, each given 5 s for its request, a few waiting (2 on the ESP).
  */
 static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 {
 	int i, port = 80, back = 0, quiet = 0;
-	const char *dir = ".";
+	const char *dir = ".", *cmd = NULL;
 	struct httpd *d;
 	long size;
 	sh_int v;
@@ -570,6 +613,8 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 			}
 			bg->stop = 1;
 			return 0;
+		} else if (!strcmp(argv[i], "-e") && i + 1 < argc) {
+			cmd = argv[++i];
 		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
 			if (sh_arg_int(c, argv[++i], &v) || v < 1 || v > 65535)
 				return sh_usage(c, argv[0]);
@@ -581,6 +626,11 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 		dir = argv[i++];
 	if (i < argc)
 		return sh_usage(c, argv[0]);
+	if (back && cmd) {
+		/* the command needs a shell, which the background has not */
+		sh_eprintf(c, "httpd: -e only in the foreground\n");
+		return 1;
+	}
 	if (back && bg) {
 		sh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
 		return 1;
@@ -589,6 +639,9 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 	if (!d)
 		return 1;
 	d->stop = 0;
+	d->c = c;
+	d->cmd = cmd;
+	d->body = NULL;
 	if (!sh_path(c, dir, d->root, sizeof(d->root)) || port_fs_stat(d->root, &size) != 1) {
 		sh_eprintf(c, "httpd: not a directory: %s\n", dir);
 		sh_free(d);
@@ -612,7 +665,7 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 		return 0;
 	}
 	if (!quiet)
-		sh_printf(c, "serving %s on port %d, ^C stops\n", d->root, port);
+		sh_printf(c, "serving %s on port %d, ^C stops\n", cmd ? cmd : d->root, port);
 	httpd_loop(d, c, !quiet);
 	sh_free(d);
 	return 0;
@@ -622,7 +675,9 @@ SH_CMD_TABLE(sh_http_cmds,
 	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS", SH_SUB(http_sub) },
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
-	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [dir] | -k - serves files over HTTP" },
+	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [-e cmd] [dir] | -k - serves files over "
+	                         "HTTP, or the output of cmd (-e, foreground only: $HTTP_PATH, "
+	                         "$HTTP_QUERY in, $HTTP_TYPE, $HTTP_STATUS out)" },
 );
 
 #endif

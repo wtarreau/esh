@@ -220,6 +220,25 @@ and "json -e" quotes text for one:
     t=$(http get http://192.168.1.10/api/state | json "rooms[0].temp")
     http post -t application/json http://host/log "{\"m\": $(json -e $m)}"
 
+"httpd [-b] [-q] [-p port] [dir]" serves the files of dir over HTTP
+(GET and HEAD), until ^C or in the background (-b, stopped by "httpd
+-k"). With "-e cmd" (foreground only) every request runs cmd in the
+shell instead, its output being the page: cmd gets $HTTP_PATH (decoded)
+and $HTTP_QUERY (as sent), never parsed as shell, and may set
+$HTTP_TYPE (text/plain) and $HTTP_STATUS (200, or 500 when cmd fails).
+Clients are served one after the other, 5 s each for their request,
+with a few more waiting (2 on the ESP), so that a sensor stays
+reachable without running out of memory:
+
+    page() {
+        case "$HTTP_PATH" in
+        /temp) dht 4 >/dev/null; HTTP_TYPE=application/json
+               echo "{\"t\": $TEMP, \"h\": $HUMIDITY}" ;;
+        *) HTTP_STATUS=404; echo "no $HTTP_PATH" ;;
+        esac
+    }
+    httpd -q -e page
+
 Scheduled jobs
 ~~~~~~~~~~~~~~
 
