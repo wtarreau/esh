@@ -94,7 +94,8 @@ void *port_fs_open(const char *name, const char *mode)
 	fd = open(name, flags, 0666);
 	if (fd < 0)
 		return NULL;
-	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+	/* named pipes too, which cannot seek ("tail" then keeps lines) */
+	if (fstat(fd, &st) || (!S_ISREG(st.st_mode) && !S_ISFIFO(st.st_mode))) {
 		close(fd);
 		return NULL;
 	}
