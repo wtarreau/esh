@@ -1,0 +1,49 @@
+esh for the Wio Terminal
+========================
+
+The Wio Terminal (Seeed Studio: ATSAMD51P19 at 120 MHz, 192 kB of RAM,
+an RTL8720DN for Wi-Fi) runs the same esh as the ESP boards: this port
+compiles the ESP firmware's sources (../esp32/main) and the esh
+component (../esp32/components/esh) as they are, over espux's drivers
+for the board (its platform/wio and net/lwip). The only files here
+are the Makefile, which gives the settings menuconfig gives on ESP, and
+a sketch whose files include the sources.
+
+    . ~/arduino/env.sh
+    make SSID=mynet PASSWORD=secret
+    make upload PORT=/dev/ttyACM0
+
+The tools and libraries are those of ebasic's Wio port (installation in
+its port/wio/README, including the update of the RTL8720DN's firmware,
+without which Wi-Fi does not start). The console is the USB serial port
+(any speed): "screen /dev/ttyACM0" or "picocom /dev/ttyACM0".
+
+Options of the Makefile:
+
+    SSID, PASSWORD   the network joined the first time ("wifi connect"
+                     replaces it, kept in RAM only until a reset)
+    NTP              the time server (pool.ntp.org)
+    TZ               the shells' initial $TZ, for example
+                     CET-1CEST,M3.5.0,M10.5.0/3
+    TELNET           the telnet port (23; 0: none), one session at once
+    STACK            each shell task's stack (8192 bytes)
+
+What differs from ../esp32/README:
+
+  - files: the 4 MB QSPI flash is the root (FAT, formatted the first
+    time), the microSD card "/sd" (mounted when first used, and again
+    after an error); "sd", "mount" and "df" work as on the ODROID-GO
+  - pins are the Arduino numbers of Seeed's core: 0 to 8 for the
+    header's and Grove's D0-D8, 12 the buzzer; "i2c" only on its two
+    buses, 46 and 45 (the left Grove port, the default) or 78 and 77;
+    no "spi" nor "deepsleep"
+  - "disp" draws on the LCD (320x240, 256 colors when the memory allows,
+    else 16), "lcd on|off" (no dimming: the backlight has no PWM), and
+    "ctty lcd" puts the console on it, the keys still coming from USB
+  - "free" shows the C library's heap and FreeRTOS's 48 kB, where the
+    tasks' stacks and the Wi-Fi's buffers are
+  - the telnet password and "passwd" are kept in a hidden file of the
+    flash (/.espux_kv)
+  - the buttons are not used by the shell ("gpio read" reads them)
+
+The build takes about 225 kB of flash and 78 kB of static RAM.
