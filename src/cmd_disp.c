@@ -20,8 +20,9 @@
  *   disp fill x y [color [border]]   paints up to the border color
  *   disp fill x y w h [color]     (four numbers: a filled rectangle)
  *   disp text x y text...         in fg on bg (bg "none": transparent)
- *   disp seg7 x y text...         the same in 7-segment characters, 12x21
- *                                 pixels times the size (a clock)
+ *   disp seg7 [-u n] x y text...  the same in 7-segment characters, 12x21
+ *                                 pixels times the size (a clock), the
+ *                                 character n (from 0) underlined
  *   disp point x y                the color of a pixel, as 0xRRGGBB
  *   disp save file.png            the current drawing as a picture
  *
@@ -394,12 +395,30 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 			v[0] = ux_gfx_text(f, v[0], v[1], argv[i], strlen(argv[i]), 1, fh, scale, p->fg, p->bg);
 		}
 	} else if (!strcmp(sub, "seg7") && n >= 3) {
-		if (ints(c, argv + 2, 2, v))
+		sh_int u = -1;
+		const char *q;
+		int k = 0, a = 2;
+
+		/* -u n: the character n (from 0) underlined, e.g. the digit
+		 * being set
+		 */
+		if (!strcmp(argv[2], "-u")) {
+			if (n < 5 || sh_arg_int(c, argv[3], &u))
+				return n < 5 ? sh_usage(c, argv[0]) : 1;
+			a = 4;
+		}
+		if (ints(c, argv + a, 2, v))
 			return 1;
-		for (i = 4; i < argc; i++) {
-			if (i > 4)
-				v[0] = ux_seg7_str(f, v[0], v[1], " ", scale, p->fg, p->bg, -1);
-			v[0] = ux_seg7_str(f, v[0], v[1], argv[i], scale, p->fg, p->bg, -1);
+		/* k: the index of the word's first character in the text */
+		for (i = a + 2; i < argc; i++) {
+			if (i > a + 2) {
+				v[0] = ux_seg7_str(f, v[0], v[1], " ", scale, p->fg, p->bg, u == k ? 0 : -1);
+				k++;
+			}
+			v[0] = ux_seg7_str(f, v[0], v[1], argv[i], scale, p->fg, p->bg,
+			                   u >= k ? (int)(u - k) : -1);
+			for (q = argv[i]; *q; q++)
+				k += (*q & 0xc0) != 0x80;
 		}
 	} else if (!strcmp(sub, "point") && n == 2) {
 		if (ints(c, argv + 2, 2, v))

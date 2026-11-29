@@ -905,10 +905,12 @@ disp [subcommand...]
                                     color (the color itself by default)
       fill x y w h [color]          (four numbers) a filled rectangle
       text x y words...             at x,y (top left corner)
-      seg7 x y words...             the same in 7-segment characters,
+      seg7 [-u n] x y words...      the same in 7-segment characters,
                                     12x21 pixels times the size: digits,
                                     ':', '.', '-', the hex letters and
-                                    others 7 segments can show
+                                    others 7 segments can show; -u: the
+                                    character n (from 0, ':' counted)
+                                    underlined, e.g. the digit being set
       point x y                     prints the color of a pixel
       save file.png                 what is drawn, as a picture
     Colors are names (black, white, red, green, blue, yellow, cyan,
