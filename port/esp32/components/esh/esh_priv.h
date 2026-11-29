@@ -7,6 +7,8 @@ void esh_fs_init(void);
 void esh_fs_register(void);
 void esh_hw_register(void);
 void esh_jobs_register(void);
+void esh_buttons_register(void);
+int  esh_buttons_held(void);    /* the first configured button is held */
 void esh_bt_register(void);
 int esh_bt_key(void);
 

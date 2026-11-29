@@ -68,3 +68,7 @@ Configuration ("idf.py menuconfig", menu "esh"):
   telnet port         23       0: no telnet server
   telnet sessions     1        at once (2 at most)
   telnet password     yes      required from telnet clients
+  I2C SDA, SCL pins   4, 5     default pins of "i2c"
+  push buttons        (none)   e.g. "12,13" (D6, D7 on the D1 mini) for
+                               "button"; the first held at startup skips
+                               "autorun"

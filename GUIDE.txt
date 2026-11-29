@@ -170,7 +170,9 @@ written by a script and read back by "autorun":
     . settings                       # sets $threshold again
 
 An "autorun" script that runs forever keeps the console busy: ^C on the
-console stops it, and "rm autorun" then removes it.
+console stops it, and "rm autorun" then removes it. On a board with
+push buttons configured (see "button"), holding the first one while it
+starts skips "autorun".
 
 Commands that must run regularly are better given to "at" (once) and
 "every" (periodically, or every day at a given time), which run them in
@@ -751,6 +753,39 @@ bootreason   (board)
     $BOOTREASON, so that "autorun" can tell a wake up from a power on.
         [ "$(bootreason)" = timer ] && echo "woken up by the timer"
 
+button [n | add n[,n...] | del n|all | wait n[,n...] [ms]]   (board)
+    Push buttons wired from pins to the ground (the internal pull-up is
+    enabled), followed in the background: polled every 10 ms and
+    debounced, so that no press is missed while a script does something
+    else. The pins of the "Push buttons" setting (menu "esh", e.g.
+    "12,13") are followed from startup, others after "button add", 4 at
+    most. A short press is reported at its release, a long one once
+    held for 1 s, then "repeat" every 200 ms while it is held (to step
+    a number up quickly).
+      (alone)            the buttons followed, "held" or "up"
+      n                  prints 0, 1 (short press) or 2 (long press):
+                         the last press since asked, then forgotten;
+                         status 1 when 0
+      add n[,n...]       follows these pins
+      del n | all        forgets them
+      wait n[,n...] [ms] the next event of these buttons, in the order
+                         they came (8 are kept): $PIN, and $EVENT short,
+                         long or repeat; status 1 when ms pass first
+    Holding the first button of the setting at startup skips "autorun":
+    a way back to the shell when a script takes the board over.
+        [ $(button 13) = 2 ] && echo "settings"
+        while true; do
+            if ! button wait 12,13 1000; then
+                disp seg7 0 5 "$(date +%H:%M)"
+                continue
+            fi
+            case $PIN:$EVENT in
+            12:short)  echo "next menu" ;;
+            13:long)   echo "settings" ;;
+            13:repeat) echo "+1" ;;
+            esac
+        done
+
 break [n]
     Leaves the innermost loop, or n nested loops.
         for f in a b c; do [ $f = b ] && break; echo $f; done
@@ -944,7 +979,6 @@ for name [in words...]; do list; done
 
 gpio read n | write n value | mode n in|out|od|up|down|float   (board)
 gpio wait n[,n...] rise|fall|any|0|1 [ms]   (board)
-gpio button n[,n...] [ms]   (board)
     Reads or drives a pin. "mode" sets it as input, output, open drain
     output, or enables a pull-up, pull-down or no pull resistor. "wait"
     waits until a pin rises, falls, changes, or is at 0 or 1, with status
@@ -955,27 +989,6 @@ gpio button n[,n...] [ms]   (board)
         level=$(gpio read 0)
         gpio mode 0 up; gpio wait 0 fall && echo pressed
         gpio wait 32,33 0 60000 && [ $PIN = 32 ] && echo snooze
-    "button" gives the next event of push buttons wired from the pins
-    to the ground (a pull-up is enabled the first time), debounced:
-    $PIN and $EVENT, which is "press", "release" (after a short press),
-    "long" (held for 1 s), "repeat" (every 200 ms after "long") or
-    "stop" (released after "long"), so that "release" always means a
-    short press. Status 1 when ms pass without any event, 130 on ^C.
-    The buttons' states are kept between two calls, so that calling it
-    in a loop follows a button held through several of them; a press
-    shorter than the time spent elsewhere in the loop may be missed.
-    Up to 8 buttons.
-        while true; do
-            if ! gpio button 12,13 1000; then
-                disp seg7 0 5 "$(date +%H:%M)"
-                continue
-            fi
-            case $PIN:$EVENT in
-            12:release) echo "next menu" ;;
-            13:long)    echo "settings" ;;
-            13:press|13:repeat) echo "+1" ;;
-            esac
-        done
 
 free   (board)
     Shows the memory of each pool in kB (the internal RAM, PSRAM when

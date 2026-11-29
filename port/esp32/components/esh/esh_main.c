@@ -244,7 +244,12 @@ static void console_task(void *arg)
 		msg("esh: out of memory\n");
 		vTaskDelete(NULL);
 	}
-	if (cfg.autorun && (f = port_fs_open(cfg.autorun, "r"))) {
+	/* as iot-core did: a button held at startup to get a shell without
+	 * the script which would take the board over
+	 */
+	if (cfg.autorun && esh_buttons_held())
+		msg("esh: button held, autorun skipped\n");
+	else if (cfg.autorun && (f = port_fs_open(cfg.autorun, "r"))) {
 		port_fs_close(f);
 		sh_source(c, cfg.autorun, 0, NULL);
 	}

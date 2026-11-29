@@ -80,6 +80,16 @@ config ESH_I2C_SCL
 	default 5 if IDF_TARGET_ESP8266
 	default -1
 
+config ESH_BUTTONS
+	string "Push buttons followed from startup"
+	default ""
+	help
+	  Pins of buttons wired to the ground, separated by commas (for
+	  example "12,13"): the "button" command reports their short and
+	  long presses, polled every 10 ms. Holding the first one at
+	  startup skips the "autorun" script. Others can be added with
+	  "button add".
+
 config ESH_BT_KEYBOARD
 	bool "Bluetooth keyboard on the console"
 	depends on BT_CLASSIC_ENABLED && BT_HID_HOST_ENABLED

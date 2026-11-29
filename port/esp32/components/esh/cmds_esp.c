@@ -7,7 +7,6 @@
  *   passwd [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
- *   gpio button n[,n...] [ms]
  *   pulse pin 0|1 [timeout_ms], count pin ms [rise|fall|any]
  *   dht pin [11|22]
  *   deepsleep seconds [pin level], bootreason
@@ -30,7 +29,6 @@
 #include "soc/uart_pins.h"
 #endif
 #include "espux_hw.h"
-#include "espux_debounce.h"
 #include "espux_net.h"
 #include "esh.h"
 #include "esh_priv.h"
@@ -332,87 +330,6 @@ static int g_wait(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-/* ---- debounced buttons ---- */
-
-#define BUTTONS     8           /* pins followed at once */
-#define BUTTON_POLL 10          /* ms */
-
-/* the buttons' states, kept between two calls so that a button held
- * through several of them still gives "long" and "repeat"
- */
-static struct {
-	int pin;                /* -1: free */
-	struct ux_deb deb;
-} buttons[BUTTONS] = { [0 ... BUTTONS - 1] = { .pin = -1 } };
-
-/* the state of pin n, set up (pull-up) the first time; NULL if full */
-static struct ux_deb *button(int n)
-{
-	int i, f = -1;
-
-	for (i = 0; i < BUTTONS; i++) {
-		if (buttons[i].pin == n)
-			return &buttons[i].deb;
-		if (buttons[i].pin < 0 && f < 0)
-			f = i;
-	}
-	if (f < 0)
-		return NULL;
-	ux_pin_mode(n, UX_IN);
-	ux_pin_mode(n, UX_UP);
-	buttons[f].pin = n;
-	/* one already held is reported pressed 50 ms later */
-	ux_deb_init(&buttons[f].deb, 0);
-	return &buttons[f].deb;
-}
-
-/* gpio button n[,n...] [ms]: the next event of push buttons wired from
- * the pins to the ground, debounced (polled every 10 ms): $PIN and
- * $EVENT (press, release, long, repeat, stop); status 1 when ms passed
- * without any
- */
-static int g_button(struct sh_ctx *c, int argc, char **argv)
-{
-	struct ux_deb *deb[BUTTONS];
-	int pins[BUTTONS];
-	char list[64], *tok, *save;
-	unsigned long t0;
-	sh_int ms = -1;
-	int np = 0, n, i, e;
-
-	if (argc < 2 || argc > 3)
-		return sh_usage(c, "gpio");
-	if (argc == 3 && sh_arg_int(c, argv[2], &ms))
-		return 1;
-	sh_snprintf(list, sizeof(list), "%s", argv[1]);
-	for (tok = strtok_r(list, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-		n = gpio_num(c, tok);
-		if (n < 0)
-			return 1;
-		if (np == BUTTONS || !(deb[np] = button(n))) {
-			sh_eprintf(c, "gpio: %d buttons at most\n", BUTTONS);
-			return 1;
-		}
-		pins[np++] = n;
-	}
-	if (!np)
-		return sh_usage(c, "gpio");
-	for (t0 = ux_ms();; ux_sleep_ms(BUTTON_POLL)) {
-		for (i = 0; i < np; i++) {
-			e = ux_deb_poll(deb[i], ux_pin_read(pins[i]), ux_ms());
-			if (e != UX_DEB_NONE) {
-				sh_setvar_int(c, "PIN", pins[i]);
-				sh_setvar(c, "EVENT", ux_deb_name(e));
-				return 0;
-			}
-		}
-		if (sh_break(c))
-			return 130;
-		if (ms >= 0 && (long)(ux_ms() - t0) >= ms)
-			return 1;
-	}
-}
-
 /* ---- pulse lengths and counts ---- */
 
 /* pulse pin 0|1 [timeout_ms]: the length in us of the next pulse at that
@@ -485,8 +402,6 @@ static const struct sh_cmd gpio_sub[] = {
 	{ "write", g_write, "write n v - drives pin n to v (0 or 1)" },
 	{ "mode",  g_mode,  "mode n in|out|od|up|down|float - direction or pull" },
 	{ "wait",  g_wait,  "wait n[,n...] rise|fall|any|0|1 [ms] - until it happens (status 0, pin in $PIN) or ms pass (1)" },
-	{ "button", g_button, "button n[,n...] [ms] - the next event of buttons to ground: $PIN, $EVENT "
-	                      "(press, release, long, repeat, stop); status 1 after ms" },
 };
 
 static int c_gpio(struct sh_ctx *c, int argc, char **argv)
@@ -771,5 +686,6 @@ void esp_cmds_register(void)
 	esh_fs_register();
 	esh_hw_register();
 	esh_jobs_register();
+	esh_buttons_register();
 	esh_bt_register();
 }

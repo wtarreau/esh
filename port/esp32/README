@@ -173,6 +173,9 @@ Commands of this port
     gpio wait n[,n...] rise|fall|any|0|1 [ms]   until it happens on a
                                 pin (status 0, the pin in $PIN) or ms
                                 pass (status 1)
+    button [n | add | del | wait]  push buttons polled in the
+                                background: 0, 1 (short) or 2 (long
+                                press) since asked, or the next event
     i2c pins sda scl [hz]       I2C bus (GPIO21 and 22 by default on the
                                 ESP32), at 100 kHz by default
     i2c scan                    addresses that answer
@@ -298,6 +301,9 @@ Menu "esh", the shell itself:
                                CET-1CEST,M3.5.0,M10.5.0/3
   I2C SDA, SCL pins   21, 22   default pins of "i2c" (-1 on the other
                                chips: "i2c pins" first)
+  push buttons        (none)   pins of buttons to the ground followed
+                               from startup, e.g. "12,13"; the first one
+                               held at startup skips "autorun"
 
 Menu "esh firmware", what the firmware sets up for it:
 
@@ -427,6 +433,7 @@ Files of the port
       esh_main.c)
       cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, free,
                            reboot
+      buttons.c            button: buttons polled by a FreeRTOS timer
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the
                          component: network setup, mounts of espux's
