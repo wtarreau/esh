@@ -183,7 +183,7 @@ void app_main(void)
 #endif
 #if CONFIG_UX_OLED_SSD1306 && SH_DISP
 	if (oled_init())
-		printf("esh: the OLED cannot be set up\n");
+		printf("esh: no OLED on I2C (SDA %d, SCL %d)\n", CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL);
 #endif
 	switch (fs_init()) {
 	case -1:

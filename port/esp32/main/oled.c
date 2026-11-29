@@ -121,9 +121,13 @@ int oled_init(void)
 #if CONFIG_UX_OLED_IREF
 	cfg.iref = 1;
 #endif
-	if (ux_i2c_open(CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL, 400000) != UX_OK ||
-	    ux_oled_open(&oled, &cfg) != UX_OK)
+	if (ux_i2c_open(CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL, 400000) != UX_OK)
 		return -1;
+	if (ux_oled_open(&oled, &cfg) != UX_OK) {
+		/* no panel there: its pins are free for other uses */
+		ux_i2c_close();
+		return -1;
+	}
 	ux_oled_contrast(&oled, contrast);
 	/* dark until the first drawing */
 	ux_oled_power(&oled, 0);

@@ -73,10 +73,12 @@ D2 = 4, D3 = 0, D4 = 2 (the blue LED, lit at 0), D5 = 14, D6 = 12,
 D7 = 13, D8 = 15; GPIO1 and 3 are the console.
 
 An SSD1306 OLED on I2C (menu "espux board": its size, address and pins,
-GPIO4 and 5 by default) gives "disp" a black and white display and the
-"oled" command; "disp" is only built in then, for less than 1 kB of
-static RAM (its fonts stay in flash, its picture of 512 bytes is taken
-from the heap at the first drawing). For a clock:
+128x32 at 0x3c on GPIO4 and 5 by default, D2 and D1) gives "disp" a
+black and white display and the "oled" command. Both defaults files
+enable it; "disp" is only built in with it, for about 1.2 kB of static
+RAM (its fonts stay in flash, its picture of 512 bytes is taken from
+the heap at the first drawing). Without a panel, the boot says "no
+OLED" and GPIO4 and 5 stay free. For a clock:
 
     disp size 1; disp seg7 0 5 "$(date +%H:%M)"
 
@@ -91,7 +93,7 @@ to create it):
            -D SDKCONFIG_DEFAULTS=sdkconfig.1mb menuconfig build
     idf.py -B build-1mb -p /dev/ttyUSB0 flash monitor
 
-The application is about 510 kB (575 kB with "disp" and the OLED).
+The application is about 575 kB (510 kB without "disp" and the OLED).
 With Wi-Fi running, the RAM is the limit: "free" shows what remains.
 
 Configuration ("idf.py menuconfig", menu "esh"):
