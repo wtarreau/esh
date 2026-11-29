@@ -140,6 +140,8 @@ Set these with "-D..." or in a header named by
   "SH_XMODEM"          1        as needed           xrecv, xsend, ysend
   "SH_JSON"            1        as needed           "json", over espux's
                                                     lib/json.c
+  "SH_KV"              1        as needed           "kv", over espux's
+                                                    ux_kv_* (espux_sys.h)
   "SH_XFER_BUF"        4096     4096                buffer of "http recv",
                                                     from SH_XFER_MALLOC()
                                                     when defined (e.g. DMA

@@ -59,6 +59,9 @@
 #ifndef SH_JSON
 #define SH_JSON           1      /* 'json', needs espux's lib (json.c) */
 #endif
+#ifndef SH_KV
+#define SH_KV             1      /* 'kv', needs espux's ux_kv_* */
+#endif
 
 /* memory allocator */
 #ifndef sh_malloc

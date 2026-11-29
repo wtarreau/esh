@@ -437,8 +437,8 @@ Files of the port
       (disp: ../../src/cmd_disp.c, portable; main/lcd.c gives it the
       display and has "lcd", main/oled.c the OLED and "oled"; ctty is in
       esh_main.c)
-      cmds_esp.c           wifi, ip, passwd, kv, gpio, mem, peek, poke,
-                           free, reboot
+      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, free,
+                           reboot ("kv" is ../../src/cmd_kv.c, portable)
       buttons.c            button: buttons polled by a FreeRTOS timer
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the

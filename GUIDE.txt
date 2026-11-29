@@ -1106,8 +1106,9 @@ json path [file] | json -e words...
         json wifi.ssid config.json || echo "no ssid"
         echo "{\"msg\": $(json -e "$msg")}"
 
-kv get ns key [var] | set ns key value... | del ns [key] | list ns   (board)
-    Strings kept across restarts (NVS on ESP, a hidden file on the Wio),
+kv get ns key [var] | set ns key value... | del ns [key] | list ns
+    Strings kept across restarts (NVS on ESP, a hidden file on the Wio,
+    on Unix the file $ESPUX_KV or .espux_kv where esh was started),
     by namespace and key of 1 to 15 characters each, for settings which
     every shell, telnet included, reads and changes. "get" prints the
     value or puts it in var (status 1 if not set); "set" saves the

@@ -6,7 +6,7 @@ set(srcs "esh_main.c" "port_esp.c" "cmds_esp.c" "cmds_hw.c" "cmds_bt.c" "jobs.c"
 	"${S}/lex.c" "${S}/expand.c" "${S}/exec.c" "${S}/shell.c"
 	"${S}/lineedit.c" "${S}/cmd_core.c" "${S}/cmd_file.c"
 	"${S}/cmd_edit.c" "${S}/cmd_net.c" "${S}/cmd_http.c" "${S}/cmd_time.c" "${S}/cmd_xmodem.c" "${S}/cmd_disp.c"
-	"${S}/cmd_json.c")
+	"${S}/cmd_json.c" "${S}/cmd_kv.c")
 
 if(IDF_TARGET STREQUAL "esp8266")
 	# "disp" only for an OLED: the RAM is short

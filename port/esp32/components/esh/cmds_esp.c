@@ -5,7 +5,6 @@
  *   wifi connect ssid [password] | status | scan | off
  *   ip, ntp [server | sync | off]
  *   passwd [-r | password]
- *   kv get ns key [var] | set ns key value... | del ns [key] | list ns
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
  *   pulse pin 0|1 [timeout_ms], count pin ms [rise|fall|any]
@@ -215,127 +214,6 @@ static int c_passwd(struct sh_ctx *c, int argc, char **argv)
 	if (r)
 		sh_eprintf(c, "passwd: kept until the restart only (no NVS)\n");
 	return 0;
-}
-
-/* ---- strings kept in NVS ---- */
-
-#define KV_VAL 512              /* the longest value read */
-
-/* a namespace or key: 1 to 15 characters, as NVS allows */
-static int kv_name(struct sh_ctx *c, const char *s)
-{
-	if (!*s || strlen(s) > 15) {
-		sh_eprintf(c, "kv: names of 1 to 15 characters: %s\n", s);
-		return -1;
-	}
-	return 0;
-}
-
-static int kv_c_get(struct sh_ctx *c, int argc, char **argv)
-{
-	char *v;
-	ux_err_t e;
-
-	if (argc < 3 || argc > 4)
-		return sh_usage(c, "kv");
-	if (kv_name(c, argv[1]) || kv_name(c, argv[2]) || !(v = malloc(KV_VAL)))
-		return 1;
-	e = ux_kv_get(argv[1], argv[2], v, KV_VAL);
-	if (e == UX_OK) {
-		if (argc == 4)
-			sh_setvar(c, argv[3], v);
-		else
-			sh_printf(c, "%s\n", v);
-	} else if (e == UX_E2BIG)
-		sh_eprintf(c, "kv: value longer than %d bytes\n", KV_VAL - 1);
-	free(v);
-	return e != UX_OK;
-}
-
-static int kv_c_set(struct sh_ctx *c, int argc, char **argv)
-{
-	char *v;
-	int i, n = 0;
-	ux_err_t e;
-
-	if (argc < 4)
-		return sh_usage(c, "kv");
-	if (kv_name(c, argv[1]) || kv_name(c, argv[2]))
-		return 1;
-	/* the words joined by spaces */
-	for (i = 3; i < argc; i++)
-		n += strlen(argv[i]) + 1;
-	if (n > KV_VAL) {
-		sh_eprintf(c, "kv: value longer than %d bytes\n", KV_VAL - 1);
-		return 1;
-	}
-	v = malloc(n);
-	if (!v)
-		return 1;
-	for (*v = 0, i = 3; i < argc; i++) {
-		if (i > 3)
-			strcat(v, " ");
-		strcat(v, argv[i]);
-	}
-	e = ux_kv_set(argv[1], argv[2], v);
-	free(v);
-	if (e != UX_OK) {
-		sh_eprintf(c, "kv: cannot save it\n");
-		return 1;
-	}
-	return 0;
-}
-
-static int kv_c_del(struct sh_ctx *c, int argc, char **argv)
-{
-	if (argc < 2 || argc > 3)
-		return sh_usage(c, "kv");
-	if (kv_name(c, argv[1]) || (argc == 3 && kv_name(c, argv[2])))
-		return 1;
-	return ux_kv_del(argv[1], argc == 3 ? argv[2] : NULL) != UX_OK;
-}
-
-struct kv_list {
-	struct sh_ctx *c;
-	const char *ns;
-	char *v;
-};
-
-static int kv_show(void *arg, const char *key)
-{
-	struct kv_list *l = arg;
-
-	if (ux_kv_get(l->ns, key, l->v, KV_VAL) == UX_OK)
-		sh_printf(l->c, "%s=%s\n", key, l->v);
-	return sh_break(l->c);
-}
-
-static int kv_c_list(struct sh_ctx *c, int argc, char **argv)
-{
-	struct kv_list l;
-	int n;
-
-	if (argc != 2)
-		return sh_usage(c, "kv");
-	if (kv_name(c, argv[1]) || !(l.v = malloc(KV_VAL)))
-		return 1;
-	l.c = c;
-	l.ns = argv[1];
-	n = ux_kv_list(argv[1], kv_show, &l);
-	free(l.v);
-	return n <= 0;
-}
-
-static const struct sh_cmd kv_sub[] = {
-	{ "get",  kv_c_get,  "get ns key [var] - prints the value, or sets var; status 1 if not set" },
-	{ "set",  kv_c_set,  "set ns key value... - saves it (the words joined by spaces)" },
-	{ "del",  kv_c_del,  "del ns [key] - removes the key, or the whole namespace" },
-	{ "list", kv_c_list, "list ns - key=value lines" },
-};
-
-static int c_kv(struct sh_ctx *c, int argc, char **argv)
-{
-	return sh_subcmd(c, argc, argv, kv_sub, sizeof(kv_sub) / sizeof(kv_sub[0]));
 }
 
 /* ---- GPIO ---- */
@@ -783,7 +661,6 @@ SH_CMD_TABLE(esp_cmds,
 	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
 	                      "asks it now), shows its state" },
 	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
-	{ "kv",     c_kv,     "kv get|set|del|list ns ... - strings kept across restarts (NVS)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },

@@ -1,0 +1,20 @@
+# strings kept across restarts (on Unix in .espux_kv, in the test's
+# directory)
+kv set alarm alarm 450
+kv set alarm tz CET-1CEST,M3.5.0,M10.5.0/3
+kv set alarm msg good morning,   world
+kv set other alarm 1
+kv get alarm alarm
+kv get alarm msg m; echo "[$m]"
+kv get alarm alarm a; echo $((a / 60)):$((a % 60))
+kv set alarm alarm 420
+kv get alarm alarm
+kv list alarm
+kv get alarm nope; echo "status $?"
+kv del alarm alarm; kv get alarm alarm; echo "status $?"
+kv del alarm alarm; echo "status $?"
+kv del alarm
+kv list alarm; echo "status $?"
+kv get other alarm
+kv get averyveryverylongname k 2>&1; echo "status $?"
+kv set a b; echo "status $?"

@@ -1,0 +1,17 @@
+450
+[good morning, world]
+7:30
+420
+tz=CET-1CEST,M3.5.0,M10.5.0/3
+msg=good morning, world
+alarm=420
+status 1
+status 1
+status 1
+status 1
+1
+kv: names of 1 to 15 characters: averyveryverylongname
+status 1
+usage: kv get|set|del|list ns ... - strings kept across restarts
+status 2
+[exit 0]

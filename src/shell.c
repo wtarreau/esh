@@ -88,6 +88,9 @@ static void core_init(void)
 #if SH_JSON
 	sh_register(&sh_json_cmds);
 #endif
+#if SH_KV
+	sh_register(&sh_kv_cmds);
+#endif
 	sh_register(&sh_file_cmds);
 	sh_register(&sh_core_cmds);
 }

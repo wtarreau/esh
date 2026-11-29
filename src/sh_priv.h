@@ -222,5 +222,8 @@ extern struct sh_cmd_table sh_xmodem_cmds;
 #if SH_JSON
 extern struct sh_cmd_table sh_json_cmds;
 #endif
+#if SH_KV
+extern struct sh_cmd_table sh_kv_cmds;
+#endif
 
 #endif
