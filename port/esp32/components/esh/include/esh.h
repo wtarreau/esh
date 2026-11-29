@@ -23,7 +23,12 @@
 #ifndef ESH_H
 #define ESH_H
 
+/* menuconfig's settings on ESP; elsewhere (the Wio Terminal), the same
+ * CONFIG_ESH_* given by the build
+ */
+#ifdef ESP_PLATFORM
 #include "sdkconfig.h"
+#endif
 #include "sh.h"
 
 /* who reads the console */

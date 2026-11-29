@@ -1,22 +1,20 @@
 /*
- * esh - ESP-IDF and ESP8266_RTOS_SDK port: time, the file systems mounted
- * by the application, seen as one tree, and lwIP sockets.
+ * esh - the port over espux (ESP-IDF, ESP8266_RTOS_SDK, the Wio
+ * Terminal): time, the file systems mounted by the application, seen as
+ * one tree, and sockets. Nothing here depends on the platform: espux's
+ * calls do (espux_sys.h, espux_fs.h, espux_sock.h, espux_rtos.h).
  */
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <dirent.h>
-#include <sys/stat.h>
 #include <sys/time.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/semphr.h"
-#include "esp_timer.h"
+#include "espux_rtos.h"
+#include "espux_sys.h"
+#include "espux_fs.h"
+#include "espux_sock.h"
+#if UX_ESP_IDF
 #include "esp_heap_caps.h"
-#include "lwip/sockets.h"
-#include "lwip/netdb.h"
+#endif
 #include "esh.h"
 #include "esh_priv.h"
 
@@ -24,12 +22,12 @@
 
 unsigned long port_ms(void)
 {
-	return (unsigned long)(esp_timer_get_time() / 1000);
+	return ux_ms();
 }
 
 void port_sleep_ms(unsigned long ms)
 {
-	vTaskDelay(ms ? pdMS_TO_TICKS(ms) : 1);
+	ux_sleep_ms(ms);
 }
 
 long long port_time(void)
@@ -69,7 +67,7 @@ int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 		return -1;
 	sp->fn = fn;
 	sp->arg = arg;
-	if (xTaskCreate(spawn_task, name, stack, sp, 4, NULL) != pdPASS) {
+	if (xTaskCreate(spawn_task, name, UX_STACK(stack), sp, 4, NULL) != pdPASS) {
 		free(sp);
 		return -1;
 	}
@@ -84,7 +82,7 @@ void port_yield(void)
 
 	if (now - last >= 500) {
 		last = now;
-		vTaskDelay(1);
+		ux_sleep_ms(0);
 	}
 }
 
@@ -257,7 +255,7 @@ void *port_fs_open(const char *name, const char *mode)
 	}
 	if (mode[1] == '+')
 		flags = (flags & ~O_ACCMODE) | O_RDWR;
-	fd = open(path, flags, 0666);
+	fd = ux_open(path, flags, 0666);
 	if (fd < 0)
 		return NULL;
 	return (void *)((intptr_t)FD2H(fd) | (flags == O_RDONLY ? RO : 0));
@@ -265,31 +263,31 @@ void *port_fs_open(const char *name, const char *mode)
 
 int port_fs_read(void *f, void *buf, int len)
 {
-	return read(H2FD(f), buf, len);
+	return ux_read(H2FD(f), buf, len);
 }
 
 int port_fs_write(void *f, const void *buf, int len)
 {
 	if ((intptr_t)f & RO)
 		return -1;
-	return write(H2FD(f), buf, len);
+	return ux_write(H2FD(f), buf, len);
 }
 
 long port_fs_seek(void *f, long off, int whence)
 {
-	return lseek(H2FD(f), off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END);
+	return ux_lseek(H2FD(f), off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END);
 }
 
 void port_fs_close(void *f)
 {
-	close(H2FD(f));
+	ux_close(H2FD(f));
 }
 
 int port_fs_remove(const char *name)
 {
 	char path[PATH_SZ];
 
-	return fs_path(name, path, sizeof(path), 0, NULL, NULL) ? unlink(path) : -1;
+	return fs_path(name, path, sizeof(path), 0, NULL, NULL) ? ux_unlink(path) : -1;
 }
 
 int port_fs_rename(const char *from, const char *to)
@@ -298,7 +296,7 @@ int port_fs_rename(const char *from, const char *to)
 
 	if (!fs_path(from, a, sizeof(a), 0, NULL, NULL) || !fs_path(to, b, sizeof(b), 0, NULL, NULL))
 		return -1;
-	return rename(a, b);
+	return ux_rename(a, b);
 }
 
 int port_fs_mkdir(const char *name)
@@ -308,7 +306,7 @@ int port_fs_mkdir(const char *name)
 
 	if (!fs_path(name, path, sizeof(path), 0, &flags, NULL) || (flags & ESH_FLAT))
 		return -1;
-	return mkdir(path, 0777);
+	return ux_mkdir(path, 0777);
 }
 
 int port_fs_rmdir(const char *name)
@@ -318,7 +316,7 @@ int port_fs_rmdir(const char *name)
 
 	if (!fs_path(name, path, sizeof(path), 0, &flags, NULL) || (flags & ESH_FLAT))
 		return -1;
-	return rmdir(path);
+	return ux_rmdir(path);
 }
 
 int port_fs_stat(const char *name, long *size)
@@ -335,7 +333,7 @@ int port_fs_stat(const char *name, long *size)
 	/* mount points cannot be stat()ed on SPIFFS nor FAT */
 	if (top)
 		return 1;
-	if (stat(path, &st))
+	if (ux_stat(path, &st))
 		return -1;
 	if (S_ISDIR(st.st_mode))
 		return 1;
@@ -366,24 +364,24 @@ static int add_name(char ***names, int *n, const char *s)
 int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
 {
 	char path[PATH_SZ], **names = NULL;
-	struct dirent *de;
+	const char *de;
 	long size;
 	int n = 0, i, j, r, flags, top;
-	DIR *d;
+	ux_dir_t *d;
 
 	if (port_fs_stat(dir, &size) != 1)
 		return -1;
 	if (fs_path(dir, path, sizeof(path), 1, &flags, &top)) {
 		if ((flags & ESH_FLAT) && !top)
 			return -1;
-		d = opendir(path);
+		d = ux_opendir(path);
 		if (!d && *dir)
 			return -1;
-		while (d && (de = readdir(d)))
-			if (de->d_name[0] != '.' && add_name(&names, &n, de->d_name))
+		while (d && (de = ux_readdir(d)))
+			if (de[0] != '.' && add_name(&names, &n, de))
 				break;
 		if (d)
-			closedir(d);
+			ux_closedir(d);
 	} else if (*dir)
 		return -1;
 	/* the mounts appear as directories at the root, above directories of
@@ -481,190 +479,59 @@ void esh_fs_register(void)
 	sh_register(&fs_cmds);
 }
 
-/* ---- lwIP sockets (IPv4) ---- */
+/* ---- sockets: espux's, SH_TIMEOUT for its UX_ETIMEOUT ---- */
 
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
-#endif
-
-/* 1 if readable, 0 on timeout, <0 on error */
-static int wait_fd(int fd, int timeout_ms)
+static int sock_ret(int r)
 {
-	struct timeval tv, *tp = NULL;
-	fd_set rd;
-
-	FD_ZERO(&rd);
-	FD_SET(fd, &rd);
-	if (timeout_ms >= 0) {
-		tv.tv_sec = timeout_ms / 1000;
-		tv.tv_usec = timeout_ms % 1000 * 1000;
-		tp = &tv;
-	}
-	return select(fd + 1, &rd, NULL, NULL, tp);
-}
-
-static int resolve(const char *host, int port, int type, struct sockaddr_in *sa)
-{
-	struct addrinfo hints, *ai;
-
-	memset(sa, 0, sizeof(*sa));
-	sa->sin_family = AF_INET;
-	sa->sin_port = htons(port);
-	if (!strcmp(host, "localhost"))
-		host = "127.0.0.1";
-	if (inet_aton(host, &sa->sin_addr))
-		return 0;
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = type;
-	if (getaddrinfo(host, NULL, &hints, &ai) || !ai)
-		return -1;
-	sa->sin_addr = ((struct sockaddr_in *)ai->ai_addr)->sin_addr;
-	freeaddrinfo(ai);
-	return 0;
-}
-
-static void fmt_peer(const struct sockaddr_in *sa, char *buf, int len)
-{
-	uint32_t a = ntohl(sa->sin_addr.s_addr);
-
-	sh_snprintf(buf, len, "%u.%u.%u.%u:%u", (unsigned)(a >> 24), (unsigned)(a >> 16) & 255,
-	            (unsigned)(a >> 8) & 255, (unsigned)a & 255, (unsigned)ntohs(sa->sin_port));
+	return r == UX_ETIMEOUT ? SH_TIMEOUT : r < 0 ? -1 : r;
 }
 
 int port_tcp_connect(const char *host, int port)
 {
-	struct sockaddr_in sa;
-	int s;
-
-	if (resolve(host, port, SOCK_STREAM, &sa))
-		return -1;
-	s = socket(AF_INET, SOCK_STREAM, 0);
-	if (s >= 0 && connect(s, (void *)&sa, sizeof(sa))) {
-		close(s);
-		s = -1;
-	}
-	return s;
-}
-
-static int bind_any(int s, int port)
-{
-	struct sockaddr_in sa;
-	int one = 1;
-
-	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-	memset(&sa, 0, sizeof(sa));
-	sa.sin_family = AF_INET;
-	sa.sin_port = htons(port);
-	return bind(s, (void *)&sa, sizeof(sa));
+	return sock_ret(ux_tcp_connect(host, port));
 }
 
 int port_tcp_listen(int port)
 {
-	int s = socket(AF_INET, SOCK_STREAM, 0);
-
-	if (s < 0)
-		return -1;
-	if (bind_any(s, port) || listen(s, 2)) {
-		close(s);
-		return -1;
-	}
-	return s;
+	return sock_ret(ux_tcp_listen(port));
 }
 
 int port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
 {
-	struct sockaddr_in sa;
-	socklen_t sl = sizeof(sa);
-	int s, r = wait_fd(lsock, timeout_ms);
-
-	if (r == 0)
-		return SH_TIMEOUT;
-	if (r < 0)
-		return -1;
-	s = accept(lsock, (void *)&sa, &sl);
-	if (s >= 0 && peer)
-		fmt_peer(&sa, peer, peerlen);
-	return s;
+	return sock_ret(ux_tcp_accept(lsock, timeout_ms, peer, peerlen));
 }
 
 int port_udp_open(int port)
 {
-	int s = socket(AF_INET, SOCK_DGRAM, 0);
-
-	if (s < 0 || !port)
-		return s;
-	if (bind_any(s, port)) {
-		close(s);
-		return -1;
-	}
-	return s;
+	return sock_ret(ux_udp_open(port));
 }
 
 int port_sock_send(int s, const void *buf, int len)
 {
-	const char *p = buf;
-	int done = 0, n;
-
-	while (done < len) {
-		n = send(s, p + done, len - done, MSG_NOSIGNAL);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			return done ? done : -1;
-		done += n;
-	}
-	return done;
+	return sock_ret(ux_sock_send(s, buf, len));
 }
 
 int port_sock_recv(int s, void *buf, int len, int timeout_ms)
 {
-	int r = wait_fd(s, timeout_ms);
-
-	if (r == 0)
-		return SH_TIMEOUT;
-	if (r < 0)
-		return -1;
-	return recv(s, buf, len, 0);
+	return sock_ret(ux_sock_recv(s, buf, len, timeout_ms));
 }
 
 int port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
 {
-	struct sockaddr_in sa;
-
-	if (resolve(host, port, SOCK_DGRAM, &sa))
-		return -1;
-	return sendto(s, buf, len, 0, (void *)&sa, sizeof(sa));
+	return sock_ret(ux_udp_sendto(s, host, port, buf, len));
 }
 
 int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
 {
-	struct sockaddr_in sa;
-	socklen_t sl = sizeof(sa);
-	char *colon;
-	int r = wait_fd(s, timeout_ms);
-
-	if (r == 0)
-		return SH_TIMEOUT;
-	if (r < 0)
-		return -1;
-	r = recvfrom(s, buf, len, 0, (void *)&sa, &sl);
-	if (r >= 0) {
-		fmt_peer(&sa, from, fromlen);
-		colon = strchr(from, ':');
-		if (colon)
-			*colon = 0;
-		*fport = ntohs(sa.sin_port);
-	}
-	return r;
+	return sock_ret(ux_udp_recvfrom(s, buf, len, timeout_ms, from, fromlen, fport));
 }
 
 void port_sock_close(int s)
 {
-	close(s);
+	ux_sock_close(s);
 }
 
-#if !CONFIG_IDF_TARGET_ESP8266
+#if UX_ESP_IDF
 /* the buffer of file transfers (SH_XFER_MALLOC): DMA capable internal
  * memory, which the SD card drivers write without copying it
  */

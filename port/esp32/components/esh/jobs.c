@@ -21,9 +21,8 @@
  */
 #include <string.h>
 #include <stdlib.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/semphr.h"
+#include "espux_rtos.h"
+#include "espux_sys.h"
 #include "esh.h"
 #include "esh_priv.h"
 #include "sh_port.h"
@@ -111,7 +110,7 @@ static void jobs_task(void *arg)
 
 	for (;;) {
 		if (!c && !(c = esh_new_shell(&job_stream))) {
-			vTaskDelay(pdMS_TO_TICKS(1000));
+			ux_sleep_ms(1000);
 			continue;
 		}
 		/* the first job due, copied: it may be cancelled meanwhile */
@@ -171,7 +170,7 @@ static int jobs_init(struct sh_ctx *c)
 		return 0;
 	if (!jlock)
 		jlock = xSemaphoreCreateMutex();
-	if (!jlock || xTaskCreate(jobs_task, "esh-jobs", esh_stack(), NULL, 1, &jtask) != pdPASS) {
+	if (!jlock || xTaskCreate(jobs_task, "esh-jobs", UX_STACK(esh_stack()), NULL, 1, &jtask) != pdPASS) {
 		jtask = NULL;
 		sh_eprintf(c, "jobs: out of memory\n");
 		return -1;

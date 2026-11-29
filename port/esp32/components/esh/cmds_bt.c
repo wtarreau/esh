@@ -14,7 +14,9 @@
  * pressed on it.
  */
 #include <string.h>
+#ifdef ESP_PLATFORM
 #include "sdkconfig.h"
+#endif
 #include "espux_btkb.h"
 #include "esh.h"
 #include "esh_priv.h"

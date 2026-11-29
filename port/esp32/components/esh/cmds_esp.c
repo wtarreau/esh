@@ -12,7 +12,7 @@
  *   deepsleep seconds [pin level], bootreason
  *   mem read addr [width] | write addr value [width] | dump addr [len]
  *   peek addr, poke addr value
- *   heap, reboot
+ *   free, reboot
  *
  * "wifi" takes over the station of the application, through espux (which
  * may have started it or not): the network given to "wifi connect"
@@ -23,33 +23,9 @@
  */
 #include <string.h>
 #include <stdlib.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "sdkconfig.h"
-#include "esp_system.h"
-#include "esp_event.h"
-#include "esp_log.h"
-#include "freertos/semphr.h"
-#include "esp_sleep.h"
-#include "esp_timer.h"
-#if !CONFIG_IDF_TARGET_ESP8266
-#include "soc/soc_caps.h"
-#endif
-#if CONFIG_IDF_TARGET_ESP8266
-#include "rom/ets_sys.h"
-#else
-#include "esp_rom_sys.h"
-#endif
-#if CONFIG_IDF_TARGET_ESP8266
-#include "tcpip_adapter.h"
-#include "esp8266/eagle_soc.h"
-#else
-#include "esp_netif.h"
-#include "esp_heap_caps.h"
-#include "esp_memory_utils.h"
-#include "soc/soc.h"
-#endif
-#if !CONFIG_IDF_TARGET_ESP8266
+#include "espux_rtos.h"
+#include "espux_sys.h"
+#if UX_ESP_IDF
 #include "soc/uart_pins.h"
 #endif
 #include "espux_hw.h"
@@ -230,7 +206,7 @@ static int gpio_num(struct sh_ctx *c, const char *s)
 	if (sh_arg_int(c, s, &n))
 		return -1;
 	/* espux refuses the flash, PSRAM and the board's devices */
-	if (n < 0 || n > 63 || !ux_pin_ok(n)) {
+	if (!ux_pin_ok(n)) {
 		sh_eprintf(c, "gpio: invalid or reserved pin %s\n", s);
 		return -1;
 	}
@@ -457,54 +433,14 @@ static int c_dht(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- memory ---- */
 
-/* peripheral registers */
-#if CONFIG_IDF_TARGET_ESP8266
-#define PERIPH_LOW  0x60000000
-#define PERIPH_HIGH 0x60002000
-#elif CONFIG_IDF_TARGET_ESP32
-#define PERIPH_LOW  0x3ff00000
-#define PERIPH_HIGH 0x3ff80000
-#elif CONFIG_IDF_TARGET_ESP32S2
-#define PERIPH_LOW  0x3f400000
-#define PERIPH_HIGH 0x3f500000
-#elif defined(SOC_PERIPHERAL_LOW)
-#define PERIPH_LOW  SOC_PERIPHERAL_LOW
-#define PERIPH_HIGH SOC_PERIPHERAL_HIGH
-#else	/* ESP32-S3 */
-#define PERIPH_LOW  0x60000000
-#define PERIPH_HIGH 0x600d1000
-#endif
-
-/* RAM (and on ESP-IDF the flash-mapped data) of any width; peripheral
- * registers with 32-bit aligned accesses only, since other accesses
- * would crash the chip
- */
-static int mem_ok(unsigned long a, int len, int width)
-{
-	unsigned long e = a + len - 1;
-
-	if (e < a)
-		return 0;
-#if CONFIG_IDF_TARGET_ESP8266
-	if (IS_DRAM(a) && IS_DRAM(e))
-		return 1;
-	return width == 4 && !(a & 3) && a >= PERIPH_LOW && e < PERIPH_HIGH;
-#else
-	if (esp_ptr_byte_accessible((void *)a) && esp_ptr_byte_accessible((void *)e))
-		return 1;
-	if (esp_ptr_in_drom((void *)a) && esp_ptr_in_drom((void *)e))
-		return 1;
-	return width == 4 && !(a & 3) && a >= PERIPH_LOW && e < PERIPH_HIGH;
-#endif
-}
-
 static int addr_arg(struct sh_ctx *c, const char *s, int len, int width, unsigned long *a)
 {
 	sh_int v;
 
 	if (sh_arg_int(c, s, &v))
 		return -1;
-	if (!mem_ok(v, len, width)) {
+	/* RAM, mapped flash, registers with 32-bit accesses (espux) */
+	if (!ux_mem_ok(v, len, width, 0)) {
 		sh_eprintf(c, "mem: address 0x%lx not accessible%s\n", (unsigned long)v,
 		           width == 4 ? "" : " (registers need width 4)");
 		return -1;
@@ -618,20 +554,44 @@ static int c_poke(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- system ---- */
 
-static int c_heap(struct sh_ctx *c, int argc, char **argv)
+/* free: the memory left in each pool (internal RAM, PSRAM...), in kB
+ * with the least free since the start and the largest block when the
+ * platform tells; $FREE gets the total free in bytes
+ */
+static void kb(struct sh_ctx *c, unsigned long v)
 {
-	sh_printf(c, "free %u, lowest %u", (unsigned)esp_get_free_heap_size(),
-	          (unsigned)esp_get_minimum_free_heap_size());
-#if !CONFIG_IDF_TARGET_ESP8266
-	sh_printf(c, ", largest block %u", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-#endif
-	sh_puts(c, "\n");
+	if (v)
+		sh_printf(c, " %9lu", (v + 512) / 1024);
+	else
+		sh_printf(c, " %9s", "-");
+}
+
+static int c_free(struct sh_ctx *c, int argc, char **argv)
+{
+	struct ux_heap h[4];
+	unsigned long sum = 0;
+	int n, i;
+
+	if (argc != 1)
+		return sh_usage(c, argv[0]);
+	n = ux_heap_info(h, 4);
+	sh_printf(c, "%-10s %9s %9s %9s %9s\n", "kB", "total", "free", "lowest", "largest");
+	for (i = 0; i < n; i++) {
+		sh_printf(c, "%-10s", h[i].name);
+		kb(c, h[i].total);
+		kb(c, h[i].free);
+		kb(c, h[i].lowest);
+		kb(c, h[i].largest);
+		sh_puts(c, "\n");
+		sum += h[i].free;
+	}
+	sh_setvar_int(c, "FREE", sum);
 	return 0;
 }
 
 static int c_reboot(struct sh_ctx *c, int argc, char **argv)
 {
-	esp_restart();
+	ux_restart();
 	return 0;
 }
 
@@ -647,43 +607,20 @@ static int c_deepsleep(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, argv[0]);
 	if (argc == 4 && ((pin = gpio_num(c, argv[2])) < 0 || sh_arg_int(c, argv[3], &lvl)))
 		return 1;
-#if CONFIG_IDF_TARGET_ESP8266
-	/* only the timer, with GPIO16 wired to RST */
-	if (pin >= 0 || !s) {
-		sh_eprintf(c, "deepsleep: only a time on the ESP8266 (GPIO16 wired to RST)\n");
-		return 1;
-	}
-	vTaskDelay(pdMS_TO_TICKS(50));
-	esp_deep_sleep((uint64_t)s * 1000000);
-#else
-	if (!s && pin < 0) {
-		sh_eprintf(c, "deepsleep: a time or a pin is needed to wake up\n");
-		return 1;
-	}
-	esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-	if (s)
-		esp_sleep_enable_timer_wakeup((uint64_t)s * 1000000);
-	if (pin >= 0) {
-#if SOC_PM_SUPPORT_EXT0_WAKEUP
-		if (esp_sleep_enable_ext0_wakeup(pin, lvl != 0) != ESP_OK) {
-			sh_eprintf(c, "deepsleep: pin %d cannot wake the chip (RTC pins only)\n", pin);
-			return 1;
-		}
-#elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
-		if (esp_deep_sleep_enable_gpio_wakeup(1ULL << pin, lvl ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW) != ESP_OK) {
-			sh_eprintf(c, "deepsleep: pin %d cannot wake the chip\n", pin);
-			return 1;
-		}
-#else
-		sh_eprintf(c, "deepsleep: no pin can wake this chip\n");
-		return 1;
-#endif
-	}
 	/* lets the last output leave */
-	vTaskDelay(pdMS_TO_TICKS(50));
-	esp_deep_sleep_start();
-#endif
-	return 0;
+	port_sleep_ms(50);
+	switch (ux_deep_sleep(s, pin, lvl)) {
+	case UX_ENOTSUP:
+		sh_eprintf(c, "deepsleep: not here (the ESP8266 has only a timer, with GPIO16 wired to RST)\n");
+		break;
+	case UX_EINVAL:
+		if (pin >= 0)
+			sh_eprintf(c, "deepsleep: pin %d cannot wake the chip\n", pin);
+		else
+			sh_eprintf(c, "deepsleep: a time or a pin is needed to wake up\n");
+		break;
+	}
+	return 1;
 }
 
 /* bootreason: why the board started, also in $BOOTREASON */
@@ -691,30 +628,7 @@ static int c_bootreason(struct sh_ctx *c, int argc, char **argv)
 {
 	const char *s;
 
-	switch (esp_reset_reason()) {
-	case ESP_RST_POWERON:  s = "poweron"; break;
-	case ESP_RST_EXT:      s = "reset"; break;
-	case ESP_RST_SW:       s = "software"; break;
-	case ESP_RST_PANIC:    s = "panic"; break;
-	case ESP_RST_INT_WDT:
-	case ESP_RST_TASK_WDT:
-	case ESP_RST_WDT:      s = "watchdog"; break;
-	case ESP_RST_BROWNOUT: s = "brownout"; break;
-	case ESP_RST_DEEPSLEEP:
-#if CONFIG_IDF_TARGET_ESP8266
-		s = "timer";
-#else
-		switch (esp_sleep_get_wakeup_cause()) {
-		case ESP_SLEEP_WAKEUP_TIMER: s = "timer"; break;
-		case ESP_SLEEP_WAKEUP_EXT0:
-		case ESP_SLEEP_WAKEUP_EXT1:
-		case ESP_SLEEP_WAKEUP_GPIO:  s = "pin"; break;
-		default:                     s = "deepsleep"; break;
-		}
-#endif
-		break;
-	default:               s = "unknown"; break;
-	}
+	s = ux_reset_reason();
 	sh_setvar(c, "BOOTREASON", s);
 	sh_printf(c, "%s\n", s);
 	return 0;
@@ -731,7 +645,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },
 	{ "poke",   c_poke,   "poke addr value - write a byte" },
-	{ "heap",   c_heap,   "heap - free memory" },
+	{ "free",   c_free,   "free - memory left in each pool (kB), total in $FREE" },
 	{ "reboot", c_reboot, "reboot - restarts the board" },
 	{ "pulse", c_pulse, "pulse pin 0|1 [timeout_ms] - length in us of the next pulse at that level" },
 	{ "count", c_count, "count pin ms [rise|fall|any] - edges seen during ms milliseconds" },
@@ -745,9 +659,9 @@ void esp_cmds_register(void)
 	ux_hw_init();
 #if CONFIG_ESH_CONSOLE_UART
 	/* the console's UART0 pins, out of the commands' reach */
-#if CONFIG_IDF_TARGET_ESP8266
+#if UX_ESP8266
 	ux_pin_reserve(1ULL << 1 | 1ULL << 3);
-#else
+#elif UX_ESP_IDF
 	ux_pin_reserve(1ULL << U0TXD_GPIO_NUM | 1ULL << U0RXD_GPIO_NUM);
 #endif
 #endif

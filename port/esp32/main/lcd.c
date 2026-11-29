@@ -1,17 +1,18 @@
 /*
  * esh firmware - the display: espux's ILI9341 320x240 driver (the
- * ODROID-GO's) given to the shell's "disp" (src/cmd_disp.c), which draws
- * in a framebuffer and sends the changed rectangles here, and to the
- * console of "ctty lcd". The "lcd" command only drives the device:
+ * ODROID-GO's, the Wio Terminal's) given to the shell's "disp"
+ * (src/cmd_disp.c), which draws in a framebuffer and sends the changed
+ * rectangles here, and to the console of "ctty lcd". The "lcd" command only drives the device:
  *
  *   lcd                 size and backlight
  *   lcd on | off        the backlight
  *   lcd bright pct      its brightness, 0-100
  */
 #include <string.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
+#include "espux_rtos.h"
+#ifdef ESP_PLATFORM
 #include "sdkconfig.h"
+#endif
 #include "espux_lcd.h"
 #include "esh.h"
 #include "board.h"

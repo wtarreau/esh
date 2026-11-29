@@ -1,8 +1,10 @@
 /*
- * esh firmware for ESP-IDF and ESP8266_RTOS_SDK: an application whose only
- * job is the shell. It sets up what an application would (NVS, network,
- * file system of the flash, SD card), shows it to the shell and starts it
- * (see components/esh/include/esh.h).
+ * esh firmware for ESP-IDF and ESP8266_RTOS_SDK, and for the Wio Terminal
+ * (port/wio, whose sketch calls app_main() and gives the CONFIG_* values
+ * menuconfig gives here): an application whose only job is the shell.
+ * It sets up what an application would (NVS, network, file system of the
+ * flash, SD card), shows it to the shell and starts it (see
+ * components/esh/include/esh.h).
  *
  *   - Wi-Fi (espux's station) joins the network saved by "wifi connect"
  *     or, the first time, the one of the configuration, and joins it
@@ -14,12 +16,9 @@
  */
 #include <stdio.h>
 #include <string.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/semphr.h"
+#ifdef ESP_PLATFORM
 #include "sdkconfig.h"
-#include "esp_err.h"
-#include "esp_log.h"
+#endif
 #include "espux_hw.h"
 #include "espux_storage.h"
 #include "espux_net.h"

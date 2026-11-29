@@ -3,8 +3,9 @@
  * (UART0 or the USB Serial/JTAG port) and one per telnet client, after a
  * password. A script named "autorun" runs on the console first.
  *
- * The telnet password is kept in NVS (namespace "esh") when the
- * application initialized it, otherwise it is drawn at each start. It is
+ * The telnet password is kept with espux's strings (ux_kv_*: NVS on ESP,
+ * a file on the Wio, namespace "esh") when the application set them up,
+ * otherwise it is drawn at each start. It is
  * printed on the console at every start: whoever has access to the board
  * can read it, and "passwd" changes it.
  */
@@ -12,18 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/semphr.h"
-#include "sdkconfig.h"
-#include "esp_system.h"
-#include "nvs.h"
-#if CONFIG_IDF_TARGET_ESP8266
-#include "tcpip_adapter.h"
-#else
-#include "esp_netif.h"
-#include "esp_random.h"
-#endif
+#include "espux_rtos.h"
+#include "espux_sys.h"
+#include "espux_net.h"
 #include "espux_console.h"
 #include "esh.h"
 #include "esh_priv.h"
@@ -281,22 +273,18 @@ const char *esh_random_password(void)
 	int i;
 
 	for (i = 0; i < 8; i++)
-		pw[i] = set[esp_random() % (sizeof(set) - 1)];
+		pw[i] = set[ux_random() % (sizeof(set) - 1)];
 	pw[i] = 0;
 	return pw;
 }
 
 int esh_set_password(const char *pw)
 {
-	nvs_handle_t h;
-	int saved = 0;
+	int saved;
 
 	if (!*pw || strlen(pw) >= PW_MAX || strpbrk(pw, " \t"))
 		return -1;
-	if (nvs_open("esh", NVS_READWRITE, &h) == ESP_OK) {
-		saved = nvs_set_str(h, "telnet_pw", pw) == ESP_OK && nvs_commit(h) == ESP_OK;
-		nvs_close(h);
-	}
+	saved = ux_kv_set("esh", "telnet_pw", pw) == UX_OK;
 	strcpy(password, pw);
 	pw_saved = saved;
 	return saved ? 0 : 1;
@@ -305,14 +293,8 @@ int esh_set_password(const char *pw)
 /* the saved password, or a new one, saved if possible */
 static void pw_init(void)
 {
-	size_t len = sizeof(password);
-	nvs_handle_t h;
-
-	if (nvs_open("esh", NVS_READONLY, &h) == ESP_OK) {
-		if (nvs_get_str(h, "telnet_pw", password, &len) != ESP_OK)
-			password[0] = 0;
-		nvs_close(h);
-	}
+	if (ux_kv_get("esh", "telnet_pw", password, sizeof(password)) != UX_OK)
+		password[0] = 0;
 	pw_saved = password[0] != 0;
 	if (!pw_saved)
 		esh_set_password(esh_random_password());
@@ -460,7 +442,7 @@ static int tel_login(struct tsession *t)
 		strcpy(pw, password);	/* "passwd" may change it meanwhile */
 		if (pw_equal(line, pw))
 			return 0;
-		vTaskDelay(pdMS_TO_TICKS(2000));
+		ux_sleep_ms(2000);
 		tel_write(&t->s, "wrong password\r\n", 16);
 	}
 	return -1;
@@ -492,7 +474,7 @@ static void telnet_task(void *arg)
 	int l, sock;
 
 	while ((l = port_tcp_listen(cfg.telnet_port)) < 0)
-		vTaskDelay(pdMS_TO_TICKS(1000));
+		ux_sleep_ms(1000);
 	for (;;) {
 		sock = port_tcp_accept(l, -1, peer, sizeof(peer));
 		if (sock < 0)
@@ -514,7 +496,7 @@ static void telnet_task(void *arg)
 		t->s.ctl = tel_ctl;
 		t->s.flags = SH_STREAM_TTY | SH_STREAM_CRLF;
 		t->s.priv = t;
-		if (xTaskCreate(session_task, "esh-telnet", cfg.stack, t, 1, NULL) != pdPASS) {
+		if (xTaskCreate(session_task, "esh-telnet", UX_STACK(cfg.stack), t, 1, NULL) != pdPASS) {
 			xSemaphoreGive(sessions);
 			port_sock_close(sock);
 			free(t);
@@ -552,11 +534,7 @@ int esh_start(const struct esh_config *conf)
 		return -1;
 	if (cfg.telnet_port) {
 		/* the sockets need the IP stack, started once whoever asks */
-#if CONFIG_IDF_TARGET_ESP8266
-		tcpip_adapter_init();
-#else
-		esp_netif_init();
-#endif
+		ux_net_init();
 		sessions = xSemaphoreCreateCounting(cfg.sessions, cfg.sessions);
 #if CONFIG_ESH_TELNET_PASSWORD
 		{
@@ -564,15 +542,15 @@ int esh_start(const struct esh_config *conf)
 
 			pw_init();
 			sh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
-			            pw_saved ? "" : " (not saved: no NVS)");
+			            pw_saved ? "" : " (not saved)");
 			msg(buf);
 		}
 #endif
-		if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", 3072, NULL, 1, NULL) != pdPASS)
+		if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", UX_STACK(3072), NULL, 1, NULL) != pdPASS)
 			msg("esh: no telnet server\n");
 	}
 	if (cfg.console != ESH_CONSOLE_NONE &&
-	    xTaskCreate(console_task, "esh", cfg.stack, NULL, 1, NULL) != pdPASS)
+	    xTaskCreate(console_task, "esh", UX_STACK(cfg.stack), NULL, 1, NULL) != pdPASS)
 		return -1;
 	return 0;
 }
