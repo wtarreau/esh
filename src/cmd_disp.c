@@ -48,7 +48,9 @@
 struct pic {
 	struct ux_fb fb;
 	uint8_t *px;
-	uint32_t pal[256];
+	uint32_t *pal;                  /* 1 << bpp entries, before px in
+	                                 * the same block (no static RAM)
+	                                 */
 	int npal;                       /* entries used (8 bpp) */
 	int fg, bg;                     /* indexes; bg -1: none */
 };
@@ -87,6 +89,20 @@ static void to_display(void *arg, int x, int y, int w, int h)
 	}
 }
 
+/* the palette (1 << bpp entries) and the pixels of a picture in one
+ * block: NULL without memory
+ */
+static int pic_alloc(struct pic *p, int w, int h, int bpp)
+{
+	long pal = (4L << bpp);
+
+	p->pal = sh_malloc(pal + ux_fb_size(w, h, bpp));
+	if (!p->pal)
+		return -1;
+	p->px = (uint8_t *)p->pal + pal;
+	return 0;
+}
+
 /* a picture of w x h, of 256 colors if possible (maxbpp 8), else 16,
  * or black and white (maxbpp 1), cleared
  */
@@ -95,8 +111,7 @@ static int pic_new(struct pic *p, int w, int h, int show, int maxbpp)
 	int bpp;
 
 	if (maxbpp == 1) {
-		p->px = sh_malloc(ux_fb_size(w, h, 1));
-		if (!p->px)
+		if (pic_alloc(p, w, h, 1))
 			return -1;
 		ux_fb_init(&p->fb, p->px, w, h, 1, p->pal, show ? to_display : NULL, p);
 		p->pal[0] = 0x000000;
@@ -107,12 +122,10 @@ static int pic_new(struct pic *p, int w, int h, int show, int maxbpp)
 		ux_gfx_boxf(&p->fb, 0, 0, w - 1, h - 1, 0);
 		return 0;
 	}
-	for (bpp = 8; bpp >= 4; bpp -= 4) {
-		p->px = sh_malloc(ux_fb_size(w, h, bpp));
-		if (p->px)
+	for (bpp = 8; bpp >= 4; bpp -= 4)
+		if (!pic_alloc(p, w, h, bpp))
 			break;
-	}
-	if (!p->px)
+	if (bpp < 4)
 		return -1;
 	ux_fb_init(&p->fb, p->px, w, h, bpp, p->pal, show ? to_display : NULL, p);
 	ux_fb_palette_default(&p->fb);
@@ -125,7 +138,8 @@ static int pic_new(struct pic *p, int w, int h, int show, int maxbpp)
 
 static void pic_free(struct pic *p)
 {
-	sh_free(p->px);
+	sh_free(p->pal);
+	p->pal = NULL;
 	p->px = NULL;
 }
 

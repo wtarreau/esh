@@ -39,8 +39,9 @@ D7 = 13, D8 = 15; GPIO1 and 3 are the console.
 
 An SSD1306 OLED on I2C (menu "espux board": its size, address and pins,
 GPIO4 and 5 by default) gives "disp" a black and white display and the
-"oled" command; "disp" is only built in then, it takes 11 kB of RAM
-(its fonts are in RAM on the ESP8266). For a clock:
+"oled" command; "disp" is only built in then, for less than 1 kB of
+static RAM (its fonts stay in flash, its picture of 512 bytes is taken
+from the heap at the first drawing). For a clock:
 
     disp size 1; disp seg7 0 5 "$(date +%H:%M)"
 

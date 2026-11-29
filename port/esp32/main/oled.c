@@ -26,24 +26,15 @@
 #if CONFIG_UX_OLED_SSD1306 && SH_DISP
 
 static struct ux_oled oled;
-static struct ux_fb ofb;                /* over the pixels of "disp" */
-static uint32_t opal[2] = { 0x000000, 0xffffff };
 static int on, contrast = 50, inverted;
 
-/* the driver reads the pixels of disp's framebuffer, set up over them at
- * the first drawing (they do not move afterwards)
- */
+/* the driver reads the pixels of disp's framebuffer */
 static void draw(int x, int y, int w, int h, const uint8_t *fb, int fb_w, int bpp,
                  const uint32_t *pal)
 {
 	(void)pal;
-	if (bpp != 1 || fb_w != oled.cfg.w)
-		return;
-	if (ofb.px != fb) {
-		ux_fb_init(&ofb, (void *)fb, oled.cfg.w, oled.cfg.h, 1, opal, NULL, NULL);
-		oled.fb = &ofb;
-	}
-	ux_oled_flush(&oled, x, y, w, h);
+	if (bpp == 1 && fb_w == oled.cfg.w)
+		ux_oled_draw(&oled, fb, x, y, w, h);
 }
 
 /* at the first drawing: on */
