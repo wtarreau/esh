@@ -39,6 +39,11 @@ int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 	return -1;
 }
 
+struct sh_ctx *port_bg_shell(void)
+{
+	return NULL;
+}
+
 long long port_time(void)
 {
 	struct timespec ts;

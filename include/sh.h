@@ -92,6 +92,11 @@ void sh_set_user(struct sh_ctx *c, void *user);
  * is refused. 0 (the default) does not check.
  */
 void sh_set_stack(struct sh_ctx *c, unsigned long bytes);
+/* dst given the variables, functions and current directory of src, for
+ * a shell going on in the background with what its creator defined: 0,
+ * -1 if out of memory (dst then has part of them)
+ */
+int  sh_copy_env(struct sh_ctx *dst, struct sh_ctx *src);
 /* the version of the program, sent by "http" as "User-Agent: esh/<v>",
  * NULL if unknown; set at build time by SH_VERSION_H (a header defining
  * ESH_VERSION, as tools/version.sh -o writes), or by the program

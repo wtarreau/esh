@@ -57,6 +57,11 @@ struct sh_stream {
  * bytes of stack; <0 where the port has none
  */
 int  port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack);
+/* stack 0 above: the stack of a shell task, for a shell made by
+ * port_bg_shell(): no input, its output on the console; NULL where there
+ * is no background or no memory. sh_destroy() frees it.
+ */
+struct sh_ctx *port_bg_shell(void);
 unsigned long port_ms(void);              /* monotonic milliseconds */
 void port_sleep_ms(unsigned long ms);
 void port_yield(void);                    /* feed watchdogs, let other tasks run */

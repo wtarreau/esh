@@ -71,6 +71,24 @@ static struct sh_stream job_stream = {
 	job_getch, job_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, NULL
 };
 
+/* the same for the other shells in the background (port_bg_shell()),
+ * without the jobs' ^C
+ */
+static int bg_getch(struct sh_stream *s, int timeout_ms)
+{
+	(void)s;
+	return timeout_ms ? SH_EOF : SH_TIMEOUT;
+}
+
+static struct sh_stream bg_stream = {
+	bg_getch, job_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, NULL
+};
+
+struct sh_ctx *port_bg_shell(void)
+{
+	return esh_new_shell(&bg_stream);
+}
+
 /* ---- scheduling ---- */
 
 /* the next time of the day "when" after now, in zone tz */

@@ -203,6 +203,21 @@ int func_unset(struct sh_ctx *c, const char *name)
 	return 0;
 }
 
+int sh_copy_env(struct sh_ctx *dst, struct sh_ctx *src)
+{
+	struct sh_var *v;
+	struct sh_func *f;
+
+	for (v = src->vars; v; v = v->next)
+		if (sh_setvar(dst, v->name, v->val))
+			return -1;
+	for (f = src->funcs; f; f = f->next)
+		if (func_define(dst, f->name, strlen(f->name), f->body, f->len))
+			return -1;
+	memcpy(dst->cwd, src->cwd, sizeof(dst->cwd));
+	return 0;
+}
+
 void vars_free(struct sh_ctx *c)
 {
 	struct sh_var *v;

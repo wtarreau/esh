@@ -509,10 +509,13 @@ struct httpd {
 	int lsock;
 	volatile int stop;
 	char root[SH_PATH_MAX];
-	/* -e: the command making the pages, run in the shell c */
+	/* -e: the command making the pages, run in the shell c (in the
+	 * background, a shell of its own, destroyed at the end)
+	 */
 	struct sh_ctx *c;
 	const char *cmd;
 	char *body;             /* its output, kept for ux_httpd_serve() */
+	char cmdbuf[1];         /* the command's text, kept here */
 };
 
 /* -e: every request runs the command with $HTTP_PATH (decoded) and
@@ -584,12 +587,15 @@ static void httpd_task(void *arg)
 	httpd_loop(d, NULL, 0);
 	if (bg == d)
 		bg = NULL;
+	if (d->cmd)
+		sh_destroy(d->c);
 	sh_free(d);
 }
 
 /* httpd [-b] [-q] [-p port] [-e cmd] [dir]: serves the files of dir (the
- * current directory) over HTTP, or the output of cmd (in the foreground
- * only, in this shell), until ^C, or in the background (-b); httpd -k
+ * current directory) over HTTP, or the output of cmd (in this shell, or
+ * in the background in a shell of its own given the variables and
+ * functions of this one), until ^C, or in the background (-b); httpd -k
  * stops the one in the background. Connections are served one after the
  * other, each given 5 s for its request, a few waiting (2 on the ESP).
  */
@@ -626,21 +632,16 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 		dir = argv[i++];
 	if (i < argc)
 		return sh_usage(c, argv[0]);
-	if (back && cmd) {
-		/* the command needs a shell, which the background has not */
-		sh_eprintf(c, "httpd: -e only in the foreground\n");
-		return 1;
-	}
 	if (back && bg) {
 		sh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
 		return 1;
 	}
-	d = sh_malloc(sizeof(*d));
+	d = sh_malloc(sizeof(*d) + (cmd ? strlen(cmd) : 0));
 	if (!d)
 		return 1;
 	d->stop = 0;
 	d->c = c;
-	d->cmd = cmd;
+	d->cmd = cmd ? strcpy(d->cmdbuf, cmd) : NULL;
 	d->body = NULL;
 	if (!sh_path(c, dir, d->root, sizeof(d->root)) || port_fs_stat(d->root, &size) != 1) {
 		sh_eprintf(c, "httpd: not a directory: %s\n", dir);
@@ -654,9 +655,21 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	if (back) {
+		/* the command runs in a shell of the background, which a
+		 * shell task's stack allows
+		 */
+		if (cmd && (!(d->c = port_bg_shell()) || sh_copy_env(d->c, c))) {
+			sh_destroy(d->c);
+			port_sock_close(d->lsock);
+			sh_free(d);
+			sh_eprintf(c, "httpd: no background shell here\n");
+			return 1;
+		}
 		bg = d;
-		if (port_spawn("httpd", httpd_task, d, HTTPD_STACK) < 0) {
+		if (port_spawn("httpd", httpd_task, d, cmd ? 0 : HTTPD_STACK) < 0) {
 			bg = NULL;
+			if (cmd)
+				sh_destroy(d->c);
 			port_sock_close(d->lsock);
 			sh_free(d);
 			sh_eprintf(c, "httpd: no background here\n");
@@ -676,8 +689,8 @@ SH_CMD_TABLE(sh_http_cmds,
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
 	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [-e cmd] [dir] | -k - serves files over "
-	                         "HTTP, or the output of cmd (-e, foreground only: $HTTP_PATH, "
-	                         "$HTTP_QUERY in, $HTTP_TYPE, $HTTP_STATUS out)" },
+	                         "HTTP, or the output of cmd (-e: $HTTP_PATH, $HTTP_QUERY in, "
+	                         "$HTTP_TYPE, $HTTP_STATUS out)" },
 );
 
 #endif

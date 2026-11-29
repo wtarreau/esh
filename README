@@ -239,8 +239,10 @@ and "json -e" quotes text for one:
 
 "httpd [-b] [-q] [-p port] [dir]" serves the files of dir over HTTP
 (GET and HEAD), until ^C or in the background (-b, stopped by "httpd
--k"). With "-e cmd" (foreground only) every request runs cmd in the
-shell instead, its output being the page: cmd gets $HTTP_PATH (decoded)
+-k"). With "-e cmd" every request runs cmd in the shell instead, its
+output being the page; in the background, in a shell of its own given
+a copy of the variables and functions of the caller when it starts, so
+that autorun can define them and go on: cmd gets $HTTP_PATH (decoded)
 and $HTTP_QUERY (as sent), never parsed as shell, and may set
 $HTTP_TYPE (text/plain) and $HTTP_STATUS (200, or 500 when cmd fails).
 Clients are served one after the other, 5 s each for their request,
@@ -254,7 +256,7 @@ reachable without running out of memory:
         *) HTTP_STATUS=404; echo "no $HTTP_PATH" ;;
         esac
     }
-    httpd -q -e page
+    httpd -b -q -e page
 
 Scheduled jobs
 ~~~~~~~~~~~~~~

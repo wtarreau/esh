@@ -68,7 +68,9 @@ int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 		return -1;
 	sp->fn = fn;
 	sp->arg = arg;
-	if (xTaskCreate(spawn_task, name, UX_STACK(stack), sp, 4, NULL) != pdPASS) {
+	/* a shell's task: its stack, and the priority of the others */
+	if (xTaskCreate(spawn_task, name, UX_STACK(stack ? stack : esh_stack()), sp,
+	                stack ? 4 : 1, NULL) != pdPASS) {
 		free(sp);
 		return -1;
 	}

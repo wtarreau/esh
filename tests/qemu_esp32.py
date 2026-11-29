@@ -219,6 +219,22 @@ def run_net(flash, efuse):
         b.send("\x03")
         if not b.wait_prompt(15) or page != (201, b"page /t a=1\n"):
             return "httpd -e: %r %s" % (page, clean(b.out))
+        # in the background, with a function and a variable of this shell
+        b.out = b""
+        b.send("n=7; pg() { echo \"bg $HTTP_PATH $n\"; n=$((n + 1)); }; httpd -b -q -e pg; "
+               "echo started\r")
+        b.wait_prompt(15)
+        pages = []
+        for i in range(2):
+            try:
+                pages.append(urllib.request.urlopen("http://127.0.0.1:2380/x", timeout=10).read())
+            except Exception as e:
+                pages.append(repr(e))
+        b.send("httpd -k; sleep 1; echo \"n still $n\"; httpd -b -q -e pg && echo again; httpd -k\r")
+        b.wait_prompt(15)
+        if pages != [b"bg /x 7\n", b"bg /x 8\n"] or "n still 7" not in clean(b.out) or \
+                "again" not in clean(b.out):
+            return "httpd -b -e: %r %s" % (pages, clean(b.out))
         t = socket.create_connection(("127.0.0.1", 2323), 10)
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "
