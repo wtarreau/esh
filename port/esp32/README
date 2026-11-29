@@ -210,6 +210,7 @@ Commands of this port
     kv del ns [key]             var; saves it; removes it or all of ns;
     kv list [ns]                key=value lines, or the namespaces
     ntp [server | off]          time server: state, another one, stop
+    ping host [ms]              one ICMP echo: its time, $PINGMS
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
     lcd [on|off|bright pct]     the display's backlight, when configured

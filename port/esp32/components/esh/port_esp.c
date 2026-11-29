@@ -535,6 +535,13 @@ void port_sock_close(int s)
 {
 	ux_sock_close(s);
 }
+
+int port_ping(const char *host, int timeout_ms, long *us)
+{
+	ux_err_t e = ux_ping(host, timeout_ms, us);
+
+	return e == UX_OK ? 0 : e == UX_ETIMEOUT ? SH_TIMEOUT : e == UX_ENOENT ? -3 : -4;
+}
 #endif
 
 #if UX_ESP_IDF

@@ -203,6 +203,12 @@ descriptor number or the name of a variable receiving a free one:
     udp send 192.168.1.10 5000 hello
     udp recv 5000 msg 1000 && echo "$msg from $UDP_FROM:$UDP_PORT"
 
+"ping host [ms]" sends one ICMP echo and prints the time to the reply,
+also in $PINGMS (whole milliseconds, rounded up); its status is 1 without
+a reply within ms (2000), 2 for an unknown host or when the ICMP socket
+is refused. On Unix it needs no privilege when net.ipv4.ping_group_range
+holds the user's group, otherwise root; the Wio has none.
+
 "http get|post|put|recv|send" makes HTTP requests (status in $HTTPSTS), and
 "urlencode"/"urldecode" prepare and read values for URLs and forms. "json
 path [file]" picks a value from a JSON document, in a file or its input,

@@ -17,8 +17,8 @@ machine, and
 deep.esh since it nests deeper than the stack of a shell task allows. The
 results that differ only because "long" has 32 bits, or by the RAM disk
 in listings of the root, are accepted. The
-pseudo-test "telnet" checks the telnet password (printed at startup), a
-telnet session, its own current directory, and HTTP requests from the
+pseudo-test "telnet" checks "ping" to QEMU's gateway, the telnet
+password (printed at startup), a telnet session, its own current directory, and HTTP requests from the
 board to a server on the PC, by hand and with "http get".
 """
 import os, re, select, shutil, subprocess, sys, tempfile, time
@@ -176,6 +176,14 @@ def run_net(flash, efuse):
             time.sleep(0.5)
         else:
             return "no address: " + clean(b.out)
+        # one ICMP echo to QEMU's gateway, which answers, and to nobody
+        b.out = b""
+        b.send("ping 10.0.2.2; echo \"s=$? ms=$PINGMS\"; ping 10.0.2.99 500; echo \"s=$?\"\r")
+        b.wait_prompt(15)
+        got = clean(b.out)
+        if not re.search(r"reply from 10.0.2.2: \d+\.\d{3} ms\ns=0 ms=\d+\n", got) or \
+                "no reply from 10.0.2.99\ns=1" not in got:
+            return "ping: " + got
         t = socket.create_connection(("127.0.0.1", 2323), 10)
         t.settimeout(1)
         cmd = ("cd /; mkdir tel; cd tel; pwd; exec {h}<>/dev/tcp/10.0.2.2/%d; "

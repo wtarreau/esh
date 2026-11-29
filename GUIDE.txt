@@ -1204,6 +1204,17 @@ peek addr   (board)
     Prints the byte at an address, in decimal.
         peek 0x3ffb0000
 
+ping host [ms]
+    Sends one ICMP echo request to a host (a name or an address) and
+    prints the time its reply took, also stored in $PINGMS in whole
+    milliseconds, rounded up. Status 1 without a reply within ms (2000
+    by default, 60000 at most), $PINGMS then unset; 2 for an unknown
+    host or when the ICMP socket is refused. On Unix it needs no
+    privilege when net.ipv4.ping_group_range holds the user's group,
+    otherwise root; the Wio has none.
+        ping 192.168.1.2
+        ping router 500 >/dev/null && echo "up, $PINGMS ms"
+
 poke addr value   (board)
     Writes a byte at an address. Careful: a wrong address can crash the
     board.

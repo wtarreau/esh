@@ -6,6 +6,7 @@
 #include "compat.h"
 #include "sh.h"
 #include "port_unix.h"
+#include "espux_icmp.h"
 
 /* ---- time ---- */
 
@@ -430,6 +431,60 @@ int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int
 void port_sock_close(int s)
 {
 	close(s);
+}
+
+#ifndef SOCK_RAW
+#define SOCK_RAW 3      /* Linux's, which nolibc lacks */
+#endif
+
+static long now_us(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000000L + ts.tv_nsec / 1000;
+}
+
+/* Linux's ICMP sockets need no privilege when net.ipv4.ping_group_range
+ * holds the user's group, and put their own id; else a raw socket, for
+ * root
+ */
+int port_ping(const char *host, int timeout_ms, long *us)
+{
+	static uint16_t seq;
+	struct sockaddr_in sa;
+	uint8_t pkt[UX_ICMP_LEN], buf[128];
+	long t0, left;
+	int s, n, raw = 0, r = SH_TIMEOUT;
+
+	*us = 0;
+	if (resolve(host, 0, SOCK_DGRAM, &sa))
+		return -3;
+	s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+	if (s < 0) {
+		s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+		raw = 1;
+	}
+	if (s < 0)
+		return -4;
+	ux_icmp_echo(pkt, 0x5578, ++seq);
+	t0 = now_us();
+	/* a send refused (no route...): no reply either */
+	if (sendto(s, pkt, sizeof(pkt), 0, (void *)&sa, sizeof(sa)) != sizeof(pkt)) {
+		close(s);
+		return SH_TIMEOUT;
+	}
+	/* other ICMP packets may come first: until ours or the time is out */
+	while ((left = timeout_ms - (now_us() - t0) / 1000) > 0 && wait_fd(s, left) > 0) {
+		n = recv(s, buf, sizeof(buf), 0);
+		if (n > 0 && ux_icmp_reply(buf, n, raw ? 0x5578 : -1, seq)) {
+			*us = now_us() - t0;
+			r = 0;
+			break;
+		}
+	}
+	close(s);
+	return r;
 }
 
 /* ---- console streams ---- */

@@ -104,6 +104,11 @@ int  port_udp_sendto(int s, const char *host, int port, const void *buf, int len
 int  port_udp_recvfrom(int s, void *buf, int len, int timeout_ms,
                        char *from, int fromlen, int *fport);
 void port_sock_close(int s);
+/* one ICMP echo to host: 0 with the time to the reply in *us, SH_TIMEOUT
+ * after timeout_ms or if host cannot be reached, -3 if it does not
+ * resolve, -4 if the port cannot send it (no privilege, no support)
+ */
+int  port_ping(const char *host, int timeout_ms, long *us);
 #endif
 
 #endif

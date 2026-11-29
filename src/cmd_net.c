@@ -258,7 +258,41 @@ static int c_udp(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv);
 }
 
+/* ping host [ms]: one echo, its time in $PINGMS (rounded up, so that a
+ * reply is never 0); status 1 without reply in ms (2000), 2 on an error
+ */
+static int c_ping(struct sh_ctx *c, int argc, char **argv)
+{
+	sh_int ms = 2000;
+	long us;
+	int r;
+
+	if (argc < 2 || argc > 3 || (argc == 3 && sh_arg_int(c, argv[2], &ms)))
+		return sh_usage(c, argv[0]);
+	if (ms < 1 || ms > 60000) {
+		sh_eprintf(c, "ping: 1 to 60000 ms\n");
+		return 2;
+	}
+	r = port_ping(argv[1], ms, &us);
+	if (r == -3 || r == -4) {
+		sh_eprintf(c, r == -3 ? "ping: %s: unknown host\n" :
+		           "ping: cannot send to %s (not permitted?)\n", argv[1]);
+		return 2;
+	}
+	if (r) {
+		/* SH_TIMEOUT */
+		sh_printf(c, "no reply from %s\n", argv[1]);
+		sh_unsetvar(c, "PINGMS");
+		return 1;
+	}
+	sh_printf(c, "reply from %s: %ld.%03ld ms\n", argv[1], us / 1000, us % 1000);
+	sh_setvar_int(c, "PINGMS", (us + 999) / 1000);
+	return 0;
+}
+
 SH_CMD_TABLE(sh_net_cmds,
+	{ "ping", c_ping, "ping host [ms] - one ICMP echo: its time, also in $PINGMS; status 1 "
+	                  "without reply in ms (2000)" },
 	{ "tcp", c_tcp, "tcp connect|listen|accept ... - TCP connections as file descriptors (close: exec 3<&-)", SH_SUB(tcp_sub) },
 	{ "udp", c_udp, "udp send|recv ... - UDP datagrams", SH_SUB(udp_sub) },
 );
