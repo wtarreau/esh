@@ -7,7 +7,7 @@
  * a file on the Wio, namespace "esh") when the application set them up,
  * otherwise it is drawn at each start. It is
  * printed on the console at every start: whoever has access to the board
- * can read it, and "passwd" changes it.
+ * can read it, and "telnetpw" changes it.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -448,7 +448,7 @@ static int tel_login(struct tsession *t)
 		}
 		line[n] = 0;
 		tel_write(&t->s, "\r\n", 2);
-		strcpy(pw, password);	/* "passwd" may change it meanwhile */
+		strcpy(pw, password);	/* "telnetpw" may change it meanwhile */
 		if (pw_equal(line, pw))
 			return 0;
 		ux_sleep_ms(2000);

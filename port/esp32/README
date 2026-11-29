@@ -112,8 +112,8 @@ console.
 
 Telnet clients must give a password. It is drawn at random the first
 time, kept in NVS (namespace "esh"), and printed on the console at every
-start: "esh: telnet password: k7mxq2ad". "passwd" shows it, "passwd new"
-or "passwd -r" (random) changes it. After a wrong password the session
+start: "esh: telnet password: k7mxq2ad". "telnetpw" shows it, "telnetpw new"
+or "telnetpw -r" (random) changes it. After a wrong password the session
 waits 2 seconds, and is closed after the third.
 
 Network
@@ -204,7 +204,7 @@ Commands of this port
     mem write addr value [width]
     mem dump addr [len]
     peek addr, poke addr value  a byte
-    passwd [-r|password]        shows or sets the telnet password
+    telnetpw [-r|password]      shows or sets the telnet password
     kv get ns key [var]         strings kept in NVS (names of 15
     kv set ns key value...      characters at most): prints it or sets
     kv del ns [key]             var; saves it; removes it or all of ns;
@@ -440,7 +440,7 @@ Files of the port
       (disp: ../../src/cmd_disp.c, portable; main/lcd.c gives it the
       display and has "lcd", main/oled.c the OLED and "oled"; ctty is in
       esh_main.c)
-      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, free,
+      cmds_esp.c           wifi, ip, telnetpw, gpio, mem, peek, poke, free,
                            reboot ("kv" is ../../src/cmd_kv.c, portable)
       buttons.c            button: buttons polled by a FreeRTOS timer
       Kconfig              the "esh" menu

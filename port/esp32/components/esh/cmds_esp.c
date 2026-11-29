@@ -4,7 +4,7 @@
  *
  *   wifi connect ssid [password] | status | scan | off
  *   ip, ntp [server | sync | off]
- *   passwd [-r | password]
+ *   telnetpw [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
  *   gpio wait n[,n...] rise|fall|any|0|1 [ms]
  *   pulse pin 0|1 [timeout_ms], count pin ms [rise|fall|any]
@@ -191,16 +191,16 @@ static int c_ntp(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- telnet password ---- */
 
-static int c_passwd(struct sh_ctx *c, int argc, char **argv)
+static int c_telnetpw(struct sh_ctx *c, int argc, char **argv)
 {
 	const char *pw = esh_password();
 	int r;
 
 	if (!pw) {
-		sh_eprintf(c, "passwd: no telnet password\n");
+		sh_eprintf(c, "telnetpw: no telnet password\n");
 		return 1;
 	}
-	/* the password alone, for "$(passwd)" */
+	/* the password alone, for "$(telnetpw)" */
 	if (argc == 1) {
 		sh_printf(c, "%s\n", pw);
 		return 0;
@@ -210,12 +210,12 @@ static int c_passwd(struct sh_ctx *c, int argc, char **argv)
 	pw = strcmp(argv[1], "-r") ? argv[1] : esh_random_password();
 	r = esh_set_password(pw);
 	if (r < 0) {
-		sh_eprintf(c, "passwd: 1 to 31 characters, without spaces\n");
+		sh_eprintf(c, "telnetpw: 1 to 31 characters, without spaces\n");
 		return 1;
 	}
 	sh_printf(c, "%s\n", pw);
 	if (r)
-		sh_eprintf(c, "passwd: kept until the restart only (no NVS)\n");
+		sh_eprintf(c, "telnetpw: kept until the restart only (no NVS)\n");
 	return 0;
 }
 
@@ -665,7 +665,7 @@ SH_CMD_TABLE(esp_cmds,
 	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
 	                      "asks it now), shows its state" },
 #endif
-	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
+	{ "telnetpw", c_telnetpw, "telnetpw [-r|password] - shows or sets the telnet password (-r: random)" },
 	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins", SH_SUB(gpio_sub) },
 	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers", SH_SUB(mem_sub) },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },

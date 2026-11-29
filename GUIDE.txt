@@ -44,7 +44,7 @@ the telnet password is given:
 The password is printed on the console at every start, for instance
 "esh: telnet password: k7mxq2ad": whoever has the board at hand can read
 it. It is drawn at random the first time, kept across restarts, and
-"passwd" shows or changes it. After a wrong password the board waits two
+"telnetpw" shows or changes it. After a wrong password the board waits two
 seconds, and closes the connection after three.
 
 The shell shows a prompt, "$ ", and waits for a command:
@@ -1200,14 +1200,6 @@ ntp [server | sync | off]   (board)
         ntp 192.168.1.1
         every 24h ntp sync
 
-passwd [-r | password]   (board)
-    Prints the telnet password alone, sets a new one (1 to 31
-    characters, no spaces), or draws a new one at random with -r, and
-    prints it. Kept across restarts. Sessions already open stay open.
-        passwd
-        passwd -r
-        disp text 0 0 "$(passwd)"       # on the display
-
 peek addr   (board)
     Prints the byte at an address, in decimal.
         peek 0x3ffb0000
@@ -1355,6 +1347,14 @@ tell [var]
     Prints the position in the file open on its input, or stores it in
     var.
         tell pos <&3
+
+telnetpw [-r | password]   (board)
+    Prints the telnet password alone, sets a new one (1 to 31
+    characters, no spaces), or draws a new one at random with -r, and
+    prints it. Kept across restarts. Sessions already open stay open.
+        telnetpw
+        telnetpw -r
+        disp text 0 0 "$(telnetpw)"     # on the display
 
 test expr
     Checks a condition; its status is 0 when true. Files: -e name
