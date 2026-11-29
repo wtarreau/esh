@@ -1,0 +1,29 @@
+# "exec file [args]": the file replaces the script being run, at the
+# same level; only a file that cannot be loaded lets the script go on
+echo 'echo "two $# [$1] [$2]"; exec three.esh; echo "not reached two"' > two.esh
+echo 'echo "three inherits $# [$1] [$2]"; return 3' > three.esh
+echo 'echo "sub starts"; exec empty.esh; echo "not reached sub"' > sub.esh
+echo -n > empty.esh
+echo 'echo inner; exec cap2.esh; echo "not reached cap"' > cap.esh
+echo 'echo "cap2 runs"' > cap2.esh
+echo 'echo "main $# [$1]"
+f() {
+	for i in 1 2 3; do
+		echo "f $i"
+		[ $i = 2 ] && exec two.esh x "y z"
+	done
+	echo "not reached f"
+}
+exec nope.esh; echo "missing file: status $?, main goes on"
+. sub.esh; echo "empty file ended sub, status $?"
+f
+echo "not reached main"' > main.esh
+. main.esh a1
+echo "after main: status $?"
+v=$(exec cap.esh; echo "not reached capture")
+echo "captured [$v]"
+exec 2>&1
+echo 'echo before; if true; then echo x' > bad.esh
+echo 'exec bad.esh; echo "not reached: bad.esh replaced it"' > b.esh
+. b.esh; echo "bad.esh: status $?"
+exec 3>out.txt; echo "redirections still work" >&3; exec 3>&-; cat out.txt

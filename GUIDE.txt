@@ -169,6 +169,10 @@ written by a script and read back by "autorun":
     echo "threshold=25" > settings
     . settings                       # sets $threshold again
 
+A large program can be split into scripts that hand over to each other
+with "exec" (a menu, then the clock), without the nesting levels that
+"." takes.
+
 An "autorun" script that runs forever keeps the console busy: ^C on the
 console stops it, and "rm autorun" then removes it. On a board with
 push buttons configured (see "button"), holding the first one while it
@@ -964,11 +968,20 @@ eof
         exec 3< data; until eof <&3; do readline l <&3; echo "$l"; done
 
 exec redirections...
-    Makes the redirections permanent for the session: opens or closes
-    descriptors.
+exec file [args...]
+    With only redirections, makes them permanent for the session: opens
+    or closes descriptors. With a file, runs it in place of the script
+    being run (the file sourced, "autorun", the line typed, a "$(..)"):
+    at the same level, so no nesting is added, and the rest of the
+    script, its loops and functions are left. The file gets the
+    arguments, or keeps the script's own without any; an empty file just
+    ends the script. Only if the file cannot be read does the script go
+    on, with status 1; a syntax error shows when the file runs.
         exec 3> log                  # open log on descriptor 3
         exec {in}< data              # open on a free descriptor, in $in
         exec 3>&- {in}<&-            # close both
+        exec clock.esh               # from "autorun": the clock instead
+        [ -f setup.esh ] && exec setup.esh || exec main.esh
 
 exit [n]
     Ends the session with status n (default: that of the last command).

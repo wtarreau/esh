@@ -20,7 +20,8 @@ enum { SH_EOK = 0, SH_ESYNTAX, SH_EINCOMPLETE, SH_EINTR, SH_EFATAL };
 /* c->brk: ^C seen, possibly already echoed by the line editor */
 enum { BRK_NONE = 0, BRK_PENDING, BRK_ECHOED };
 /* pending control flow (c->flow) */
-enum { FL_NONE = 0, FL_BREAK, FL_CONTINUE, FL_RETURN, FL_EXIT };
+enum { FL_NONE = 0, FL_BREAK, FL_CONTINUE, FL_RETURN, FL_EXIT,
+       FL_EXEC };              /* "exec file": c->exec_* runs instead */
 /* token types */
 enum { T_EOF, T_NL, T_SEMI, T_DSEMI, T_AMP, T_AND, T_PIPE, T_OR, T_LPAR, T_RPAR, T_REDIR, T_WORD };
 /* redirection operators */
@@ -107,6 +108,9 @@ struct sh_ctx {
 	char **argv;
 	char *arg0;
 	int status, flow, flow_n, err, depth, nest, loops;
+	char *exec_s;            /* FL_EXEC: the script's text, exec_len bytes, */
+	int exec_len, exec_argc; /* and its arguments (one block), or NULL */
+	char **exec_argv;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
 	char *cin;               /* line being read by a command on the console */
 	unsigned char erase;     /* extra erase key, in addition to ^H and ^? */
@@ -127,6 +131,14 @@ struct sh_ctx {
 
 /* exec.c */
 int  stack_low(struct sh_ctx *c);
+
+/* shell.c: a script file loaded, and its syntax checked if asked (0,
+ * else the status after telling why); "exec"'s script run in place of
+ * the text which ended
+ */
+int  sh_load_script(struct sh_ctx *c, const char *name, struct sh_strbuf *b, int check);
+int  sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv);
+void sh_run_exec(struct sh_ctx *c);
 
 /* util.c */
 int  sb_add(struct sh_strbuf *b, const char *p, int n);

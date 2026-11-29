@@ -418,12 +418,28 @@ static int c_return(struct sh_ctx *c, int argc, char **argv)
 	return (int)n & 255;
 }
 
-/* "exec" alone with redirections is handled by the parser */
+/* "exec" alone with redirections is handled by the parser. "exec file
+ * [args...]" replaces the script being run (the file sourced, the line
+ * typed, the "$(..)") with the file, at the same nesting level: functions
+ * and loops are left, the rest of the script is not run, an empty file
+ * just ends it. Only if the file cannot be loaded, it is told and the
+ * script goes on (status 1); a syntax error shows when the file runs.
+ */
 static int c_exec(struct sh_ctx *c, int argc, char **argv)
 {
-	(void)argc; (void)argv;
-	sh_eprintf(c, "exec: only redirections are supported\n");
-	return 2;
+	struct sh_strbuf b;
+	int r;
+
+	if (argc < 2)
+		return sh_usage(c, argv[0]);
+	r = sh_load_script(c, argv[1], &b, 0);
+	if (r)
+		return r;
+	if (sh_set_exec(c, &b, argc - 2, argv + 2)) {
+		sh_eprintf(c, "exec: out of memory\n");
+		return 1;
+	}
+	return 0;
 }
 
 static int c_source(struct sh_ctx *c, int argc, char **argv)
@@ -694,7 +710,8 @@ SH_CMD_TABLE(sh_core_cmds,
 	{ "exit",     c_return,  "exit [n] - leave the shell" },
 	{ "source",   c_source,  "source file [args...] - run a script in the current shell" },
 	{ ".",        c_source,  ". file [args...] - same as source" },
-	{ "exec",     c_exec,    "exec redirections... - make redirections permanent (exec 3<file, exec 3<&-)" },
+	{ "exec",     c_exec,    "exec redirections... | exec file [args...] - make redirections permanent "
+	                         "(exec 3<file, exec 3<&-), or replace the script being run with file" },
 	{ "read",     c_read,    "read [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },

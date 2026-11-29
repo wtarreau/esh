@@ -93,7 +93,8 @@ Bourne shell subset
   - functions "name() { ... }" with "$1..$n", "$#", "$@", "$@", "$*",
     "local", "return [n]"
   - "break [n]", "continue [n]", "shift [n]", "set -- args", "set -x", "exit
-    [n]", "source file" / ". file"
+    [n]", "source file" / ". file", "exec file [args]" (the file replaces
+    the running script at the same level, e.g. from "autorun")
   - quoting '...', "...", "\x", comments "#"
   - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
     "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",

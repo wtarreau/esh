@@ -1211,6 +1211,8 @@ char *sh_capture(struct sh_ctx *c, const char *p, int len, int *outlen)
 	c->fd[1] = sh_io_ref(&b->io);
 	c->loops = 0;
 	exec_text(c, p, len, 1);
+	/* "exec file" in it: the file runs in place of the rest, captured */
+	sh_run_exec(c);
 	/* the descriptor may have been changed by "exec" in the meantime */
 	sh_io_unref(c->fd[1]);
 	c->fd[1] = save;

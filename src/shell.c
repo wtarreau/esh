@@ -129,6 +129,8 @@ void sh_destroy(struct sh_ctx *c)
 		sh_fd_set(c, i, NULL);
 	vars_free(c);
 	sh_free(c->cin);
+	sh_free(c->exec_s);
+	sh_free(c->exec_argv);
 	sh_free(c->root.owned);
 	sh_free(c->arg0);
 	sh_free(c);
@@ -200,6 +202,17 @@ int sh_break(struct sh_ctx *c)
 	return 0;
 }
 
+/* the pending "exec" forgotten */
+static void exec_drop(struct sh_ctx *c)
+{
+	sh_free(c->exec_s);
+	sh_free(c->exec_argv);
+	c->exec_s = NULL;
+	c->exec_argv = NULL;
+	if (c->flow == FL_EXEC)
+		c->flow = FL_NONE;
+}
+
 /* resets the error state after a top-level execution, returns the status */
 int sh_finish(struct sh_ctx *c)
 {
@@ -220,6 +233,7 @@ int sh_finish(struct sh_ctx *c)
 	c->cin_len = c->cin_pos = 0;
 	c->nest = 0;
 	c->loops = 0;
+	exec_drop(c);
 	if (c->flow != FL_EXIT)
 		c->flow = FL_NONE;
 	return c->status;
@@ -235,47 +249,138 @@ int sh_run(struct sh_ctx *c, const char *text, int len)
 		return sh_finish(c);
 	}
 	exec_text(c, text, len, 1);
+	sh_run_exec(c);
 	return sh_finish(c);
+}
+
+int sh_load_script(struct sh_ctx *c, const char *name, struct sh_strbuf *b, int check)
+{
+	struct sh_io *io = sh_file_open(c, name, "r");
+	int ch, r;
+
+	b->s = NULL;
+	b->len = b->cap = 0;
+	if (!io) {
+		sh_eprintf(c, "%s: cannot open\n", name);
+		return 1;
+	}
+	while ((ch = sh_io_getc(io, -1)) >= 0) {
+		if (b->len >= SH_SCRIPT_MAX) {
+			sh_eprintf(c, "%s: file too large\n", name);
+			sh_io_unref(io);
+			sb_free(b);
+			return 1;
+		}
+		sb_addc(b, ch);
+	}
+	sh_io_unref(io);
+	sb_str(b);
+	r = check ? sh_check(c, b->s, b->len) : 0;
+	if (r) {
+		if (r == SH_EINCOMPLETE)
+			sh_eprintf(c, "%s: unexpected end of file\n", name);
+		sb_free(b);
+		return 2;
+	}
+	return 0;
+}
+
+
+/* b's text (taken over) and a copy of the arguments made the pending
+ * "exec", which unwinds functions and loops (FL_EXEC); 0, or 1 out of
+ * memory
+ */
+int sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, int argc, char **argv)
+{
+	int i, n = (argc + 1) * sizeof(char *);
+	char *p;
+
+	for (i = 0; i < argc; i++)
+		n += strlen(argv[i]) + 1;
+	exec_drop(c);
+	c->exec_argv = argc ? sh_malloc(n) : NULL;
+	if (argc && !c->exec_argv) {
+		sb_free(b);
+		return 1;
+	}
+	p = (char *)(c->exec_argv + argc + 1);
+	for (i = 0; i < argc; i++) {
+		c->exec_argv[i] = p;
+		strcpy(p, argv[i]);
+		p += strlen(p) + 1;
+	}
+	if (argc)
+		c->exec_argv[argc] = NULL;
+	c->exec_argc = argc;
+	c->exec_s = sb_str(b);
+	c->exec_len = b->len;
+	c->flow = FL_EXEC;
+	return 0;
+}
+
+void sh_run_exec(struct sh_ctx *c)
+{
+	int sargc = c->argc;
+	char **sargv = c->argv, **argv, **held = NULL;
+	char *text;
+
+	/* the script may itself "exec" another one */
+	while (c->flow == FL_EXEC && !c->err) {
+		text = c->exec_s;
+		argv = c->exec_argv;
+		c->exec_s = NULL;
+		c->exec_argv = NULL;
+		c->flow = FL_NONE;
+		/* without arguments, it sees those of the script it replaces
+		 * (held until replaced in turn)
+		 */
+		if (argv) {
+			c->argc = c->exec_argc;
+			c->argv = argv;
+			sh_free(held);
+			held = argv;
+		}
+		exec_text(c, text, c->exec_len, 1);
+		if (c->flow == FL_RETURN)
+			c->flow = FL_NONE;
+		/* unchecked when loaded, its syntax error ends it like the
+		 * level it replaced, not the callers (^C and fatal errors do)
+		 */
+		if (c->err == SH_ESYNTAX || c->err == SH_EINCOMPLETE) {
+			if (c->err == SH_EINCOMPLETE)
+				sh_eprintf(c, "syntax error: unexpected end of file\n");
+			c->err = 0;
+			c->status = 2;
+		}
+		sh_free(text);
+	}
+	c->argc = sargc;
+	c->argv = sargv;
+	sh_free(held);
+	exec_drop(c);
 }
 
 int sh_source(struct sh_ctx *c, const char *name, int argc, char **argv)
 {
-	struct sh_strbuf b = { NULL, 0, 0 };
-	struct sh_io *io = sh_file_open(c, name, "r");
-	int ch, sargc = c->argc, r;
+	struct sh_strbuf b;
+	int sargc = c->argc;
 	char **sargv = c->argv;
 
-	if (!io) {
-		sh_eprintf(c, "%s: cannot open\n", name);
-		return c->status = 1;
-	}
-	while ((ch = sh_io_getc(io, -1)) >= 0) {
-		if (b.len >= SH_SCRIPT_MAX) {
-			sh_eprintf(c, "%s: file too large\n", name);
-			sh_io_unref(io);
-			sb_free(&b);
-			return c->status = 1;
-		}
-		sb_addc(&b, ch);
-	}
-	sh_io_unref(io);
+	c->status = sh_load_script(c, name, &b, 1);
+	if (c->status)
+		return c->status;
 	if (argc > 0) {
 		c->argc = argc;
 		c->argv = argv;
 	}
-	r = sh_check(c, sb_str(&b), b.len);
-	if (r) {
-		if (r == SH_EINCOMPLETE)
-			sh_eprintf(c, "%s: unexpected end of file\n", name);
-		c->status = 2;
-	} else {
-		exec_text(c, b.s, b.len, 1);
-		if (c->flow == FL_RETURN)
-			c->flow = FL_NONE;
-	}
+	exec_text(c, b.s, b.len, 1);
+	sb_free(&b);
+	if (c->flow == FL_RETURN)
+		c->flow = FL_NONE;
+	/* "exec" in the file: its script goes on in its place */
+	sh_run_exec(c);
 	c->argc = sargc;
 	c->argv = sargv;
-	sb_free(&b);
 	return c->status;
 }
 
@@ -315,6 +420,7 @@ int sh_repl(struct sh_ctx *c)
 			sh_eprintf(c, "input too long\n");
 		if (!r) {
 			exec_text(c, acc.s, acc.len, 1);
+			sh_run_exec(c);
 			sh_finish(c);
 		} else
 			c->status = 2;
