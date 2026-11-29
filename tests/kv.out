@@ -5,10 +5,13 @@
 tz=CET-1CEST,M3.5.0,M10.5.0/3
 msg=good morning, world
 alarm=420
+alarm
+other
 status 1
 status 1
 status 1
 status 1
+other
 1
 kv: names of 1 to 15 characters: averyveryverylongname
 status 1

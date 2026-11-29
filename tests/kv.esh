@@ -10,11 +10,15 @@ kv get alarm alarm a; echo $((a / 60)):$((a % 60))
 kv set alarm alarm 420
 kv get alarm alarm
 kv list alarm
+# the firmware keeps its own "esh" namespace
+for n in $(kv list); do test $n = esh || echo $n; done
 kv get alarm nope; echo "status $?"
 kv del alarm alarm; kv get alarm alarm; echo "status $?"
 kv del alarm alarm; echo "status $?"
 kv del alarm
 kv list alarm; echo "status $?"
+# the firmware keeps its own "esh" namespace
+for n in $(kv list); do test $n = esh || echo $n; done
 kv get other alarm
 kv get averyveryverylongname k 2>&1; echo "status $?"
 kv set a b; echo "status $?"

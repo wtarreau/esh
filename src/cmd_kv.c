@@ -6,7 +6,7 @@
  *   kv get ns key [var]   prints the value, or sets var; status 1 if unset
  *   kv set ns key value...   the words joined by spaces
  *   kv del ns [key]       the key, or the whole namespace
- *   kv list ns            key=value lines
+ *   kv list [ns]          key=value lines, or the namespaces
  *
  * Every shell, telnet sessions included, sees the same store: a setting
  * changed from telnet is read by the main loop.
@@ -134,12 +134,23 @@ static int kv_show(void *arg, const char *key)
 	return sh_break(l->c);
 }
 
+/* a namespace's name */
+static int kv_show_ns(void *arg, const char *ns)
+{
+	struct sh_ctx *c = arg;
+
+	sh_printf(c, "%s\n", ns);
+	return sh_break(c);
+}
+
 static int kv_c_list(struct sh_ctx *c, int argc, char **argv)
 {
 	struct kv_list l;
 
-	if (argc != 2)
+	if (argc > 2)
 		return sh_usage(c, "kv");
+	if (argc == 1)
+		return ux_kv_list(NULL, kv_show_ns, c) <= 0;
 	if (kv_name(c, argv[1]))
 		return 1;
 	l.c = c;
@@ -151,7 +162,7 @@ static const struct sh_cmd kv_sub[] = {
 	{ "get",  kv_c_get,  "get ns key [var] - prints the value, or sets var; status 1 if not set" },
 	{ "set",  kv_c_set,  "set ns key value... - saves it (the words joined by spaces)" },
 	{ "del",  kv_c_del,  "del ns [key] - removes the key, or the whole namespace" },
-	{ "list", kv_c_list, "list ns - key=value lines" },
+	{ "list", kv_c_list, "list [ns] - key=value lines, or the namespaces" },
 };
 
 static int c_kv(struct sh_ctx *c, int argc, char **argv)
