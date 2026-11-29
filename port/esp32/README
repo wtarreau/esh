@@ -175,7 +175,8 @@ Commands of this port
                                 pass (status 1)
     button [n | add | del | wait]  push buttons polled in the
                                 background: 0, 1 (short) or 2 (long
-                                press) since asked, or the next event
+                                press) since asked, or the next event;
+                                any tap counts, latched by interrupt
     i2c pins sda scl [hz]       I2C bus (GPIO21 and 22 by default on the
                                 ESP32), at 100 kHz by default
     i2c scan                    addresses that answer

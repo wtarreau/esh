@@ -4,7 +4,9 @@
  * CONFIG_ESH_BUTTONS ("12,13") and those of "button add", wired to the
  * ground with the internal pull-up, are polled every 10 ms by a FreeRTOS
  * timer through espux's debouncer, so that scripts miss no press while
- * they do something else:
+ * they do something else. A press counts however short: an interrupt
+ * latches taps falling between two polls (ux_pin_latch()), and the
+ * button must stay up 30 ms to count as released:
  *
  *   button                         the buttons followed, held or not
  *   button add n[,n...] | del n    follows / forgets pins
@@ -62,7 +64,9 @@ static void poll(TimerHandle_t t)
 	for (i = 0; i < BTN_MAX; i++) {
 		if (btns[i].pin < 0)
 			continue;
-		e = ux_deb_poll(&btns[i].deb, ux_pin_read(btns[i].pin), now);
+		/* a tap between two polls counts as down at this one */
+		e = ux_deb_poll(&btns[i].deb,
+				ux_pin_latched(btns[i].pin) ? 0 : ux_pin_read(btns[i].pin), now);
 		ev = e == UX_DEB_RELEASE ? EV_SHORT : e == UX_DEB_LONG ? EV_LONG :
 		     e == UX_DEB_REPEAT ? EV_REPEAT : EV_NONE;
 		if (ev == EV_NONE)
@@ -102,6 +106,8 @@ static int add(int pin)
 		return -1;
 	ux_pin_mode(pin, UX_IN);
 	ux_pin_mode(pin, UX_UP);
+	/* without a latch (no interrupt there), polled only */
+	ux_pin_latch(pin, UX_FALL);
 	ux_deb_init(&b->deb, 0);
 	b->last = EV_NONE;
 	b->pin = pin;
@@ -181,12 +187,16 @@ static int b_del(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, "button");
 	xSemaphoreTake(lock, portMAX_DELAY);
 	if (!strcmp(argv[1], "all")) {
-		for (i = 0; i < BTN_MAX; i++)
+		for (i = 0; i < BTN_MAX; i++) {
+			if (btns[i].pin >= 0)
+				ux_pin_unlatch(btns[i].pin);
 			btns[i].pin = -1;
+		}
 		qlen = 0;
-	} else if (!btn_pin(c, argv[1], &pin) && (b = find(pin)))
+	} else if (!btn_pin(c, argv[1], &pin) && (b = find(pin))) {
+		ux_pin_unlatch(pin);
 		b->pin = -1;
-	else {
+	} else {
 		xSemaphoreGive(lock);
 		sh_eprintf(c, "button: %s is not followed\n", argv[1]);
 		return 1;
