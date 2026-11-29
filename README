@@ -2,10 +2,11 @@ esh - a small Bourne-like shell for embedded systems
 ====================================================
 
 esh brings back the "always connected console" feeling of BASIC and NodeMCU
-to small processors (ESP8266/ESP32, but also x86 boards or any Unix): you
-connect over a serial line or TCP, look at and change variables, call
-functions, edit and run scripts stored on the device and use device-specific
-commands ("wifi", "mem", "gpio"...), all without reflashing.
+to small processors (ESP8266/ESP32, the Wio Terminal, but also x86 boards
+or any Unix): you connect over a serial line or TCP, look at and change
+variables, call functions, edit and run scripts stored on the device and
+use device-specific commands ("wifi", "mem", "gpio"...), all without
+reflashing.
 
 The language is a pragmatic subset of the Bourne shell with bash-like
 integer arithmetic, convenient line and field oriented file reading and a
@@ -247,6 +248,9 @@ Layout
                     commands
     port/esp8266/   ESP8266_RTOS_SDK project using
                     port/esp32's sources, with SPIFFS
+    port/wio/       Wio Terminal (Arduino) sketch building
+                    port/esp32's sources unchanged over
+                    espux's Wio drivers
     tests/          *.esh scripts, *.in REPL sessions,
                     expected *.out, pty_edit.py,
                     qemu_esp32.py (the same scripts on
@@ -255,8 +259,8 @@ Layout
 GUIDE.txt is the user guide: how to use the shell and its language on a
 board, with a reference of every command. See PORTING.txt to bring esh to a
 new system or add commands, and HOWTO-ESP.txt to install the SDKs, build and
-flash the ESP32 and ESP8266 ports (port/esp32/README and port/esp8266/README
-describe them).
+flash the ESP32 and ESP8266 ports (port/esp32/README, port/esp8266/README
+and port/wio/README describe them).
 
 License
 ~~~~~~~

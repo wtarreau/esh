@@ -95,9 +95,14 @@ telnet server, the file system, Wi-Fi and board commands to this, as a
 component which any ESP-IDF application can include to get the shell
 (port/esp32/components/esh/include/esh.h); "port/esp8266/" builds the same
 files with ESP8266_RTOS_SDK. The component relies on espux, the library of
-drivers shared with ebasic (console, GPIO and buses, storage, display),
-which the application adds to EXTRA_COMPONENT_DIRS as its own
-CMakeLists.txt in examples/thermostat shows. The ESP8266 NONOS SDK is
+drivers shared with ebasic (console, GPIO and buses, storage, display,
+files, sockets, system), which the application adds to
+EXTRA_COMPONENT_DIRS as its own CMakeLists.txt in examples/thermostat
+shows. The component and the firmware only call espux and FreeRTOS, so
+that a platform espux supports gets esh without new code: "port/wio/"
+builds them unchanged for the Wio Terminal with the Arduino tools, its
+Makefile giving as -D options the CONFIG_* values menuconfig gives on
+ESP, and its sketch one wrapper file per source. The ESP8266 NONOS SDK is
 not suitable because
 the shell blocks while it waits for input. Use the RTOS SDK. A telnet
 console is simply another stream on a socket. See "ustream_init_telnet()" in
