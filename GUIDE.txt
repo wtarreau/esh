@@ -644,7 +644,7 @@ values (they are chosen when the firmware is built):
 
 The stack of each session also bounds the nesting: on an ESP32, about 14
 levels of function calls, or 8 when each also uses "$(..)". Going deeper
-stops with "nesting too deep" instead of crashing the board. "heap"
+stops with "nesting too deep" instead of crashing the board. "free"
 (board) shows the memory left.
 
 There are no floating point numbers, arrays, "&" to run a command in
@@ -848,7 +848,8 @@ dht pin [11|22]   (board)
 
 disp [subcommand...]
     Draws on the selected output: the display, on boards which have one
-    (320x240 pixels on the ODROID-GO), or a PNG picture. Alone, prints
+    (320x240 pixels on the ODROID-GO, 128x32 on a small OLED), or a PNG
+    picture. Alone, prints
     the output's width and height. Coordinates start at 0,0 at the top
     left; what goes beyond the edges is clipped. The color is optional,
     fg by default.
@@ -869,11 +870,17 @@ disp [subcommand...]
                                     color (the color itself by default)
       fill x y w h [color]          (four numbers) a filled rectangle
       text x y words...             at x,y (top left corner)
+      seg7 x y words...             the same in 7-segment characters,
+                                    12x21 pixels times the size: digits,
+                                    ':', '.', '-', the hex letters and
+                                    others 7 segments can show
       point x y                     prints the color of a pixel
       save file.png                 what is drawn, as a picture
     Colors are names (black, white, red, green, blue, yellow, cyan,
     magenta, gray, darkgray, orange) or 0xRRGGBB; with enough memory
-    (256 colors) each gets its exact color, else the nearest of 16. The
+    (256 colors) each gets its exact color, else the nearest of 16. On
+    a black and white display (an OLED), black is black and any other
+    color white. The
     text is drawn with its background, so writing again at the same
     place replaces it. A new "output png" writes the picture drawn
     before. The output and the colors are the board's, shared by all
@@ -882,6 +889,7 @@ disp [subcommand...]
     drives the display itself, "ctty lcd" puts the console on it.
         disp clear; disp size 8
         disp text 0 56 "$(date +%H:%M)"
+        disp size 1; disp seg7 0 5 "$(date +%H:%M)"   # a 128x32 OLED
         disp boxf 10 200 $(( TEMP / 2 )) 216 red
         disp output png /ram/temp.png 200 60
         disp text 0 0 "$TEMP"; disp output close
@@ -947,10 +955,14 @@ gpio wait n[,n...] rise|fall|any|0|1 [ms]   (board)
         gpio mode 0 up; gpio wait 0 fall && echo pressed
         gpio wait 32,33 0 60000 && [ $PIN = 32 ] && echo snooze
 
-heap   (board)
-    Shows the free memory, the lowest it has been since the start, and
-    on some boards the largest block available.
-        heap
+free   (board)
+    Shows the memory of each pool in kB (the internal RAM, PSRAM when
+    there is some, FreeRTOS's heap on the Wio Terminal): its size, what
+    is free, the least it had free since the start and its largest free
+    block, "-" when the board does not tell. $FREE gets the total free,
+    in bytes.
+        free
+        free >/dev/null; [ $FREE -lt 20000 ] && echo "low on memory"
 
 help [command]
     Lists the commands, or shows how to use one.
@@ -1044,6 +1056,15 @@ lcd [on | off | bright pct]   (board)
     draws on it.
         lcd bright 30
 
+oled [on | off | contrast pct | invert on | off]   (board)
+    The OLED panel itself, on boards which have one ("espux board"
+    menu): alone, its size, address and state; on or off (asleep, the
+    picture kept), its contrast from 0 to 100, or the picture inverted.
+    It lights up at the first drawing. "disp" draws on it, in black and
+    white; it is on the I2C bus of "i2c", opened at startup.
+        oled contrast 10
+        oled off
+
 local name[=value]...
     Inside a function, makes variables private to it.
         count() { local n=0; for x in "$@"; do n++; done; echo $n; }
@@ -1080,14 +1101,16 @@ mv from to|dir
         mv log log.old
         mv test.esh lib
 
-ntp [server | off]   (board)
+ntp [server | sync | off]   (board)
     Without argument, tells the time server used, if the clock is set
     yet (status 0 if so). With a server, uses it and waits up to 15
     seconds for the clock to be set (status 1 if not yet, it keeps
-    trying). "off" stops it. The firmware starts it with pool.ntp.org
-    by default.
+    trying). "sync" asks the server again now rather than at its next
+    period (an hour) and waits up to 15 seconds for its answer. "off"
+    stops it. The firmware starts it with pool.ntp.org by default.
         ntp
         ntp 192.168.1.1
+        every 24h ntp sync
 
 passwd [-r | password]   (board)
     Shows the telnet password, sets a new one (1 to 31 characters, no
@@ -1405,7 +1428,7 @@ A tiny web server showing the free memory:
     while true; do
         tcp accept c $srv || continue
         readline req <&$c
-        heap >@mem
+        free >@mem
         printf "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n%s\r\n" \
             "$mem" >&$c
         exec {c}<&-

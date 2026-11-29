@@ -27,15 +27,36 @@ Everything described in ../esp32/README applies, except:
   - "mem", "peek" and "poke" accept the data RAM (0x3ffe8000 to
     0x3fffffff), and the registers from 0x60000000 to 0x60001fff with
     32-bit aligned accesses
-  - "heap" does not show the largest block
+  - "i2c" is the SDK's software master (any pins, about 100 kHz whatever
+    the speed asked; GPIO4 and 5 by default); "pwm" drives up to 8 pins
+    at one frequency (1 to 50000 Hz) shared by all; there is no "spi"
+  - "free" does not show the total nor the largest block
   - there is no QEMU support
 
 On the D1 mini, the pins named on the board are D0 = GPIO16, D1 = 5,
 D2 = 4, D3 = 0, D4 = 2 (the blue LED, lit at 0), D5 = 14, D6 = 12,
 D7 = 13, D8 = 15; GPIO1 and 3 are the console.
 
-The application is about 510 kB. With Wi-Fi running, the RAM is the
-limit: "heap" shows what remains.
+An SSD1306 OLED on I2C (menu "espux board": its size, address and pins,
+GPIO4 and 5 by default) gives "disp" a black and white display and the
+"oled" command; "disp" is only built in then, it takes 11 kB of RAM
+(its fonts are in RAM on the ESP8266). For a clock:
+
+    disp size 1; disp seg7 0 5 "$(date +%H:%M)"
+
+ESP8285 and other modules with 1 MB of flash: sdkconfig.1mb is a
+complete defaults file for them (partitions-1mb.csv: 704 kB for the
+application, 256 kB of files, the flash in DOUT mode), used in a build
+directory of its own whose sdkconfig must exist first (the SDK refuses
+to create it):
+
+    mkdir -p build-1mb; touch build-1mb/sdkconfig
+    idf.py -B build-1mb -D SDKCONFIG=build-1mb/sdkconfig \
+           -D SDKCONFIG_DEFAULTS=sdkconfig.1mb menuconfig build
+    idf.py -B build-1mb -p /dev/ttyUSB0 flash monitor
+
+The application is about 510 kB (575 kB with "disp" and the OLED).
+With Wi-Fi running, the RAM is the limit: "free" shows what remains.
 
 Configuration ("idf.py menuconfig", menu "esh"):
 

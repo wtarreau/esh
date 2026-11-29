@@ -203,8 +203,10 @@ Commands of this port
     mount                       checks and lists the file systems
     sd [info|mount|unmount]     the SD card, when configured
     lcd [on|off|bright pct]     the display's backlight, when configured
+    oled [on|off|contrast n|invert on|off]  an OLED panel, when configured
     ctty [lcd [8|16] | serial]  the console on the display or back
-    heap                        free memory, lowest since boot, largest
+    free                        memory of each pool: size, free, lowest
+                                since boot, largest block
                                 block
     reboot
 
@@ -417,11 +419,13 @@ Files of the port
     components/esh/      the shell as a component:
       include/esh.h        its interface: esh_start(), esh_mount()
       esh_main.c           console, telnet server and sessions, password
-      port_esp.c           time, the mounts seen as one tree, lwIP sockets
+      port_esp.c           time, the mounts seen as one tree, sockets
+      cmds_hw.c            i2c, spi, adc, pwm (what espux has)
       cmds_bt.c            bt: the Bluetooth keyboard
       (disp: ../../src/cmd_disp.c, portable; main/lcd.c gives it the
-      display and has "lcd"; ctty is in esh_main.c)
-      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, heap,
+      display and has "lcd", main/oled.c the OLED and "oled"; ctty is in
+      esh_main.c)
+      cmds_esp.c           wifi, ip, passwd, gpio, mem, peek, poke, free,
                            reboot
       Kconfig              the "esh" menu
     main/                the esh firmware, an application of the
@@ -431,4 +435,6 @@ Files of the port
     examples/thermostat/ an application embedding esh
 
 The ESP8266 project in ../esp8266 builds the same component and main
-(the differences are under CONFIG_IDF_TARGET_ESP8266).
+(the differences are under CONFIG_IDF_TARGET_ESP8266), and the Wio
+Terminal's in ../wio compiles them too: they only call espux and
+FreeRTOS (through espux_rtos.h), never ESP-IDF directly.
