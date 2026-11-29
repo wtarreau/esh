@@ -1,6 +1,6 @@
 # the esh firmware: an application of the esh component (../components)
 idf_component_register(
-	SRCS "main.c" "lcd.c"
+	SRCS "main.c" "lcd.c" "oled.c"
 	REQUIRES esh esp_event esp_wifi esp_netif esp_eth nvs_flash espux)
 
 # the version from git, in a header rewritten only when it changes

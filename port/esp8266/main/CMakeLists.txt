@@ -1,6 +1,6 @@
 # the esh firmware of ../esp32/main, on the esh component of ../esp32/components
 idf_component_register(
-	SRCS "../../esp32/main/main.c"
+	SRCS "../../esp32/main/main.c" "../../esp32/main/oled.c"
 	REQUIRES esh esp8266 nvs_flash spiffs tcpip_adapter espux)
 
 # the version from git, in a header rewritten only when it changes

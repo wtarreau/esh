@@ -12,7 +12,8 @@
  *     CONFIG_ESH_QEMU_ETH, QEMU's Ethernet is used instead.
  *   - LittleFS (ESP32) or SPIFFS (ESP8266) on the "storage" partition is
  *     the root of the shell's files, the SD card its directory "sd" and
- *     the RAM disk "ram", all of them espux's, as is the display.
+ *     the RAM disk "ram", all of them espux's, as is the display (an
+ *     LCD or an OLED, see "espux board").
  */
 #include <stdio.h>
 #include <string.h>
@@ -176,6 +177,10 @@ void app_main(void)
 	/* before the SD card, which it would disturb otherwise */
 	if (lcd_init())
 		printf("esh: the LCD cannot be set up\n");
+#endif
+#if CONFIG_UX_OLED_SSD1306 && SH_DISP
+	if (oled_init())
+		printf("esh: the OLED cannot be set up\n");
 #endif
 	switch (fs_init()) {
 	case -1:
