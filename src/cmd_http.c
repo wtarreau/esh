@@ -14,6 +14,7 @@
  * ^C stops waiting (status 130). Only plain "http://" works, no HTTPS.
  */
 #include "sh_priv.h"
+#include "espux_url.h"
 
 #if SH_NET
 
@@ -509,41 +510,26 @@ static int c_http(struct sh_ctx *c, int argc, char **argv)
 	return sh_subcmd(c, argc, argv, http_sub, sizeof(http_sub) / sizeof(http_sub[0]));
 }
 
-/* ---- URL encoding ---- */
+/* ---- URL encoding (espux's lib/url.c) ---- */
 
-static int hexval(int ch)
-{
-	return ch >= '0' && ch <= '9' ? ch - '0' :
-	       lower(ch) >= 'a' && lower(ch) <= 'f' ? lower(ch) - 'a' + 10 : -1;
-}
-
-/* the arguments joined by spaces, encoded or decoded ('+' is a space) */
+/* the arguments joined by spaces, encoded or decoded ('+' is a space),
+ * in pieces which never split a %XX
+ */
 static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
 {
-	static const char hex[] = "0123456789ABCDEF";
-	int dec = argv[0][3] == 'd', i;
-	const unsigned char *p;
-	char o[4];
+	int dec = argv[0][3] == 'd', i, len, n;
+	const char *p;
+	char o[3 * 64];
 
 	for (i = 1; i < argc; i++) {
 		if (i > 1)
 			sh_puts(c, dec ? " " : "%20");
-		for (p = (const unsigned char *)argv[i]; *p; p++) {
-			if (dec && *p == '%' && hexval(p[1]) >= 0 && hexval(p[2]) >= 0) {
-				o[0] = hexval(p[1]) << 4 | hexval(p[2]);
-				sh_write(c, 1, o, 1);
-				p += 2;
-			} else if (dec) {
-				sh_write(c, 1, *p == '+' ? " " : (const char *)p, 1);
-			} else if ((*p >= '0' && *p <= '9') || (lower(*p) >= 'a' && lower(*p) <= 'z') ||
-			           *p == '-' || *p == '_' || *p == '.' || *p == '~') {
-				sh_write(c, 1, p, 1);
-			} else {
-				o[0] = '%';
-				o[1] = hex[*p >> 4];
-				o[2] = hex[*p & 15];
-				sh_write(c, 1, o, 3);
-			}
+		for (p = argv[i]; *p; p += n) {
+			len = strlen(p);
+			n = len > 64 ? 64 : len;
+			if (dec && n < len && (p[n - 1] == '%' || p[n - 2] == '%'))
+				n -= p[n - 1] == '%' ? 1 : 2;
+			sh_write(c, 1, o, dec ? ux_url_dec(o, p, n) : ux_url_enc(o, sizeof(o), p, n));
 		}
 	}
 	sh_puts(c, "\n");

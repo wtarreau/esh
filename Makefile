@@ -6,7 +6,13 @@ LDFLAGS  ?=
 CORE_SRC = src/util.c src/format.c src/io.c src/vars.c src/expr.c src/lex.c src/expand.c \
            src/exec.c src/shell.c src/lineedit.c src/cmd_core.c src/cmd_file.c \
            src/cmd_edit.c src/cmd_net.c src/cmd_http.c src/cmd_time.c src/cmd_xmodem.c
-UNIX_SRC = port/unix/port_unix.c port/unix/cmds_unix.c port/unix/main.c
+UNIX_SRC = $(ESPUX_SRC) port/unix/port_unix.c port/unix/cmds_unix.c port/unix/main.c
+
+# espux, next to this repository: its portable lib (URL encoding),
+# compiled here (nolibc)
+ESPUX    ?= ../espux
+CPPFLAGS += -I$(ESPUX)/include
+ESPUX_SRC = $(ESPUX)/lib/url.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
 
@@ -38,7 +44,7 @@ nolibc: esh-nolibc
 esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .version.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
 	@test -e $(NOLIBC_INC)/nolibc.h || { echo "nolibc.h not found in NOLIBC_INC=$(NOLIBC_INC)"; exit 1; }
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
-		-include nolibc.h -Iinclude -DSH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
+		-include nolibc.h -Iinclude -I$(ESPUX)/include -DSH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
 .uapi/linux:
 	mkdir -p .uapi
