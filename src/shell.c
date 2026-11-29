@@ -35,30 +35,45 @@ const struct sh_cmd *sh_find_cmd(const char *name)
 	return NULL;
 }
 
+void sh_help(struct sh_ctx *c, const struct sh_cmd *cmd, int usage)
+{
+	int (*pr)(struct sh_ctx *, const char *, ...) = usage ? sh_eprintf : sh_printf;
+	int i;
+
+	pr(c, "%s%s\n", usage ? "usage: " : "", cmd->help ? cmd->help : cmd->name);
+	for (i = 0; i < cmd->nsub; i++)
+		pr(c, "  %s %s\n", cmd->name, cmd->sub[i].help ? cmd->sub[i].help : cmd->sub[i].name);
+}
+
 int sh_usage(struct sh_ctx *c, const char *name)
 {
 	const struct sh_cmd *cmd = sh_find_cmd(name);
 
-	sh_eprintf(c, "usage: %s\n", cmd && cmd->help ? cmd->help : name);
+	if (cmd)
+		sh_help(c, cmd, 1);
+	else
+		sh_eprintf(c, "usage: %s\n", name);
 	return 2;
 }
 
-int sh_subcmd(struct sh_ctx *c, int argc, char **argv, const struct sh_cmd *tbl, int n)
+int sh_subcmd(struct sh_ctx *c, int argc, char **argv)
 {
-	const struct sh_cmd *cmd;
+	const struct sh_cmd *cmd = sh_find_cmd(argv[0]);
 	int i;
 
+	if (!cmd)
+		return 2;
 	if (argc > 1) {
-		for (i = 0; i < n; i++)
-			if (!strcmp(tbl[i].name, argv[1]))
-				return tbl[i].fn(c, argc - 1, argv + 1);
+		for (i = 0; i < cmd->nsub; i++)
+			if (!strcmp(cmd->sub[i].name, argv[1]))
+				return cmd->sub[i].fn(c, argc - 1, argv + 1);
+		if (!strcmp(argv[1], "help")) {
+			sh_help(c, cmd, 0);
+			return 0;
+		}
 		sh_eprintf(c, "%s: unknown sub-command '%s'\n", argv[0], argv[1]);
 	}
-	cmd = sh_find_cmd(argv[0]);
-	if (cmd && cmd->help)
-		sh_eprintf(c, "usage: %s\n", cmd->help);
-	for (i = 0; i < n; i++)
-		sh_eprintf(c, "  %s %s\n", argv[0], tbl[i].help ? tbl[i].help : tbl[i].name);
+	sh_help(c, cmd, 1);
 	return 2;
 }
 

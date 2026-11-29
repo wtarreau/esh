@@ -125,7 +125,7 @@ static int b_unload(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd bt_sub[] = {
+static const struct sh_subcmd bt_sub[] = {
 	{ "status", b_status, "status - the keyboard connected or not, $BT_KEYBOARD" },
 	{ "pair",   b_pair,   "pair - pairs with the nearest keyboard in pairing mode" },
 	{ "forget", b_forget, "forget - forgets the keyboard paired" },
@@ -137,11 +137,11 @@ static int c_bt(struct sh_ctx *c, int argc, char **argv)
 {
 	if (argc == 1)
 		return b_status(c, argc, argv);
-	return sh_subcmd(c, argc, argv, bt_sub, sizeof(bt_sub) / sizeof(bt_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 SH_CMD_TABLE(bt_cmds,
-	{ "bt", c_bt, "bt [status|pair|forget|layout|unload] - Bluetooth keyboard" },
+	{ "bt", c_bt, "bt [status|pair|forget|layout|unload] - Bluetooth keyboard", SH_SUB(bt_sub) },
 );
 
 void esh_bt_register(void)

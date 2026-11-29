@@ -170,7 +170,7 @@ static int t_accept(struct sh_ctx *c, int argc, char **argv)
 }
 
 /* <fd> is a descriptor number, or a variable receiving a free one */
-static const struct sh_cmd tcp_sub[] = {
+static const struct sh_subcmd tcp_sub[] = {
 	{ "connect", t_connect, "connect fd|var host port" },
 	{ "listen",  t_listen,  "listen fd|var port" },
 	{ "accept",  t_accept,  "accept fd|var listen_fd [timeout_ms]  (sets TCP_PEER)" },
@@ -178,7 +178,7 @@ static const struct sh_cmd tcp_sub[] = {
 
 static int c_tcp(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, tcp_sub, sizeof(tcp_sub) / sizeof(tcp_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 static int u_send(struct sh_ctx *c, int argc, char **argv)
@@ -248,19 +248,19 @@ static int u_recv(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd udp_sub[] = {
+static const struct sh_subcmd udp_sub[] = {
 	{ "send", u_send, "send host port data..." },
 	{ "recv", u_recv, "recv port var [timeout_ms]  (sets UDP_FROM, UDP_PORT)" },
 };
 
 static int c_udp(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, udp_sub, sizeof(udp_sub) / sizeof(udp_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 SH_CMD_TABLE(sh_net_cmds,
-	{ "tcp", c_tcp, "tcp connect|listen|accept ... - TCP connections as file descriptors (close: exec 3<&-)" },
-	{ "udp", c_udp, "udp send|recv ... - UDP datagrams" },
+	{ "tcp", c_tcp, "tcp connect|listen|accept ... - TCP connections as file descriptors (close: exec 3<&-)", SH_SUB(tcp_sub) },
+	{ "udp", c_udp, "udp send|recv ... - UDP datagrams", SH_SUB(udp_sub) },
 );
 
 #endif

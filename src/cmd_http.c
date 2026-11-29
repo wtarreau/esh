@@ -430,7 +430,7 @@ out:
 	return r;
 }
 
-static const struct sh_cmd http_sub[] = {
+static const struct sh_subcmd http_sub[] = {
 	{ "get",  h_get,   "get [-H header] url - prints the body" },
 	{ "post", h_post,  "post [-t type] [-H header] url [data] - data or the input as a form" },
 	{ "put",  h_post,  "put [-t type] [-H header] url [data] - data or the input" },
@@ -440,7 +440,7 @@ static const struct sh_cmd http_sub[] = {
 
 static int c_http(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, http_sub, sizeof(http_sub) / sizeof(http_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 /* ---- URL encoding (espux's lib/url.c) ---- */
@@ -619,7 +619,7 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 }
 
 SH_CMD_TABLE(sh_http_cmds,
-	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS" },
+	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS", SH_SUB(http_sub) },
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
 	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [dir] | -k - serves files over HTTP" },

@@ -22,3 +22,6 @@ for n in $(kv list); do test $n = esh || echo $n; done
 kv get other alarm
 kv get averyveryverylongname k 2>&1; echo "status $?"
 kv set a b; echo "status $?"
+# one help per command: "help kv", "kv help" and usages alike
+help kv
+kv help; echo "status $?"

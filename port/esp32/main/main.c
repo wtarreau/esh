@@ -138,7 +138,7 @@ static int sd_cmd_unmount(struct sh_ctx *c, int argc, char **argv)
 	return ux_sd_unmount() == UX_OK ? 0 : 1;
 }
 
-static const struct sh_cmd sd_sub[] = {
+static const struct sh_subcmd sd_sub[] = {
 	{ "info",    sd_info,        "info - the card's name, type and size" },
 	{ "mount",   sd_cmd_mount,   "mount - use the card inserted now, as /sd" },
 	{ "unmount", sd_cmd_unmount, "unmount - before removing the card (close its files first)" },
@@ -148,11 +148,11 @@ static int c_sd(struct sh_ctx *c, int argc, char **argv)
 {
 	if (argc == 1)
 		return sd_info(c, argc, argv);
-	return sh_subcmd(c, argc, argv, sd_sub, sizeof(sd_sub) / sizeof(sd_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 SH_CMD_TABLE(sd_cmds,
-	{ "sd", c_sd, "sd [info|mount|unmount] - the SD card, seen as /sd" },
+	{ "sd", c_sd, "sd [info|mount|unmount] - the SD card, seen as /sd", SH_SUB(sd_sub) },
 );
 #endif
 

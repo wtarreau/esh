@@ -183,7 +183,7 @@ static int m_free(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd mem_sub[] = {
+static const struct sh_subcmd mem_sub[] = {
 	{ "read",  m_read,  "read addr [width]" },
 	{ "write", m_write, "write addr value [width]" },
 	{ "dump",  m_dump,  "dump addr [len]" },
@@ -193,7 +193,7 @@ static const struct sh_cmd mem_sub[] = {
 
 static int c_mem(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, mem_sub, sizeof(mem_sub) / sizeof(mem_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 #ifndef NOLIBC
@@ -286,24 +286,24 @@ static int r_write(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd msr_sub[] = {
+static const struct sh_subcmd msr_sub[] = {
 	{ "read",  r_read,  "read reg [cpu]" },
 	{ "write", r_write, "write reg value [cpu]" },
 };
 
 static int c_msr(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, msr_sub, sizeof(msr_sub) / sizeof(msr_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 #endif /* !NOLIBC */
 
 SH_CMD_TABLE(unix_cmds,
-	{ "mem",  c_mem,  "mem read|write|dump|alloc|free ... - access process memory" },
+	{ "mem",  c_mem,  "mem read|write|dump|alloc|free ... - access process memory", SH_SUB(mem_sub) },
 #ifndef NOLIBC
 	{ "peek", c_peek, "peek addr - read a byte (decimal)" },
 	{ "poke", c_poke, "poke addr value - write a byte" },
-	{ "msr",  c_msr,  "msr read|write reg [value] [cpu] - x86 model specific registers" },
+	{ "msr",  c_msr,  "msr read|write reg [value] [cpu] - x86 model specific registers", SH_SUB(msr_sub) },
 #endif
 );
 

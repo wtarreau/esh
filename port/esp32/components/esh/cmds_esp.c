@@ -127,7 +127,7 @@ static int w_off(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd wifi_sub[] = {
+static const struct sh_subcmd wifi_sub[] = {
 	{ "connect", w_connect, "connect ssid [password] - join a network, kept for the next boots" },
 	{ "status",  w_status,  "status - shows the connection, sets $WIFI_IP" },
 	{ "scan",    w_scan,    "scan - lists the networks around" },
@@ -136,7 +136,7 @@ static const struct sh_cmd wifi_sub[] = {
 
 static int c_wifi(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, wifi_sub, sizeof(wifi_sub) / sizeof(wifi_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 #endif
 
@@ -403,7 +403,7 @@ static int c_count(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd gpio_sub[] = {
+static const struct sh_subcmd gpio_sub[] = {
 	{ "read",  g_read,  "read n - prints the level of pin n" },
 	{ "write", g_write, "write n v - drives pin n to v (0 or 1)" },
 	{ "mode",  g_mode,  "mode n in|out|od|up|down|float - direction or pull" },
@@ -412,7 +412,7 @@ static const struct sh_cmd gpio_sub[] = {
 
 static int c_gpio(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, gpio_sub, sizeof(gpio_sub) / sizeof(gpio_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 /* ---- DHT11 / DHT22 (AM2302) temperature and humidity sensors ---- */
@@ -538,7 +538,7 @@ static int m_dump(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd mem_sub[] = {
+static const struct sh_subcmd mem_sub[] = {
 	{ "read",  m_read,  "read addr [width] - width 1, 2 or 4 (default)" },
 	{ "write", m_write, "write addr value [width]" },
 	{ "dump",  m_dump,  "dump addr [len]" },
@@ -546,7 +546,7 @@ static const struct sh_cmd mem_sub[] = {
 
 static int c_mem(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, mem_sub, sizeof(mem_sub) / sizeof(mem_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 static int c_peek(struct sh_ctx *c, int argc, char **argv)
@@ -659,15 +659,15 @@ static int c_bootreason(struct sh_ctx *c, int argc, char **argv)
 SH_CMD_TABLE(esp_cmds,
 #if UX_HAVE_NET
 #if CONFIG_ESH_CMD_WIFI
-	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network" },
+	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network", SH_SUB(wifi_sub) },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
 	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
 	                      "asks it now), shows its state" },
 #endif
 	{ "passwd", c_passwd, "passwd [-r|password] - shows or sets the telnet password (-r: random)" },
-	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins" },
-	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers" },
+	{ "gpio",   c_gpio,   "gpio read|write|mode n ... - pins", SH_SUB(gpio_sub) },
+	{ "mem",    c_mem,    "mem read|write|dump addr ... - memory and registers", SH_SUB(mem_sub) },
 	{ "peek",   c_peek,   "peek addr - read a byte (decimal)" },
 	{ "poke",   c_poke,   "poke addr value - write a byte" },
 	{ "free",   c_free,   "free - memory left in each pool (kB), total in $FREE" },

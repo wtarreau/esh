@@ -158,7 +158,7 @@ static int kv_c_list(struct sh_ctx *c, int argc, char **argv)
 	return ux_kv_list(argv[1], kv_show, &l) <= 0;
 }
 
-static const struct sh_cmd kv_sub[] = {
+static const struct sh_subcmd kv_sub[] = {
 	{ "get",  kv_c_get,  "get ns key [var] - prints the value, or sets var; status 1 if not set" },
 	{ "set",  kv_c_set,  "set ns key value... - saves it (the words joined by spaces)" },
 	{ "del",  kv_c_del,  "del ns [key] - removes the key, or the whole namespace" },
@@ -167,11 +167,11 @@ static const struct sh_cmd kv_sub[] = {
 
 static int c_kv(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, kv_sub, sizeof(kv_sub) / sizeof(kv_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 SH_CMD_TABLE(sh_kv_cmds,
-	{ "kv", c_kv, "kv get|set|del|list ns ... - strings kept across restarts" },
+	{ "kv", c_kv, "kv get|set|del|list ns ... - strings kept across restarts", SH_SUB(kv_sub) },
 );
 
 #endif

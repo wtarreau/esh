@@ -16,5 +16,20 @@ other
 kv: names of 1 to 15 characters: averyveryverylongname
 status 1
 usage: kv get|set|del|list ns ... - strings kept across restarts
+  kv get ns key [var] - prints the value, or sets var; status 1 if not set
+  kv set ns key value... - saves it (the words joined by spaces)
+  kv del ns [key] - removes the key, or the whole namespace
+  kv list [ns] - key=value lines, or the namespaces
 status 2
+kv get|set|del|list ns ... - strings kept across restarts
+  kv get ns key [var] - prints the value, or sets var; status 1 if not set
+  kv set ns key value... - saves it (the words joined by spaces)
+  kv del ns [key] - removes the key, or the whole namespace
+  kv list [ns] - key=value lines, or the namespaces
+kv get|set|del|list ns ... - strings kept across restarts
+  kv get ns key [var] - prints the value, or sets var; status 1 if not set
+  kv set ns key value... - saves it (the words joined by spaces)
+  kv del ns [key] - removes the key, or the whole namespace
+  kv list [ns] - key=value lines, or the namespaces
+status 0
 [exit 0]

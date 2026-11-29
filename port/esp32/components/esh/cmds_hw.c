@@ -201,7 +201,7 @@ static int i2c_c_write(struct sh_ctx *c, int argc, char **argv)
 	return e ? 1 : 0;
 }
 
-static const struct sh_cmd i2c_sub[] = {
+static const struct sh_subcmd i2c_sub[] = {
 	{ "pins",  i2c_c_pins,  "pins sda scl [hz] - the bus pins (internal pull-ups) and speed" },
 	{ "scan",  i2c_c_scan,  "scan - the addresses of the devices which answer" },
 	{ "read",  i2c_c_read,  "read addr n [byte...] - writes the bytes (e.g. a register) then reads n" },
@@ -210,7 +210,7 @@ static const struct sh_cmd i2c_sub[] = {
 
 static int c_i2c(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, i2c_sub, sizeof(i2c_sub) / sizeof(i2c_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 /* ---- SPI, espux's bus (shared with the display and the SD card) ---- */
@@ -280,14 +280,14 @@ static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd spi_sub[] = {
+static const struct sh_subcmd spi_sub[] = {
 	{ "pins", spi_c_pins, "pins mosi miso sck - sets the bus up, unless already done" },
 	{ "xfer", spi_c_xfer, "xfer cs [-f hz] [-m mode] byte... - sends bytes, prints those received" },
 };
 
 static int c_spi(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, spi_sub, sizeof(spi_sub) / sizeof(spi_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 #endif
@@ -341,14 +341,14 @@ static int adc_c_mv(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static const struct sh_cmd adc_sub[] = {
+static const struct sh_subcmd adc_sub[] = {
 	{ "read", adc_c_read, "read pin - raw value (0 to 4095 on the ESP32)" },
 	{ "mv",   adc_c_mv,   "mv pin - millivolts, calibrated when the chip allows (0 to about 3100)" },
 };
 
 static int c_adc(struct sh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv, adc_sub, sizeof(adc_sub) / sizeof(adc_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 /* ---- PWM, and fades in the background ---- */
@@ -605,12 +605,12 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 
 /* the commands of what the platform has (no #if inside the macro) */
 #if UX_HAVE_I2C
-#define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus" },
+#define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus", SH_SUB(i2c_sub) },
 #else
 #define I2C_CMD
 #endif
 #if UX_HAVE_SPI
-#define SPI_CMD { "spi", c_spi, "spi pins|xfer ... - SPI bus" },
+#define SPI_CMD { "spi", c_spi, "spi pins|xfer ... - SPI bus", SH_SUB(spi_sub) },
 #else
 #define SPI_CMD
 #endif
@@ -625,7 +625,7 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 SH_CMD_TABLE(hw_cmds,
 	I2C_CMD
 	SPI_CMD
-	{ "adc", c_adc, "adc read|mv pin - analog input" },
+	{ "adc", c_adc, "adc read|mv pin - analog input", SH_SUB(adc_sub) },
 	PWM_CMD
 );
 

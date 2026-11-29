@@ -195,20 +195,26 @@ A command is a function taking "argc/argv" and returning an exit status:
     	sh_setvar(c, "WIFI_IP", my_ip());
     	return 0;
     }
-    static const struct sh_cmd wifi_sub[] = {
-    	{ "connect", w_connect, "connect ssid password" },
-    	{ "status",  w_status,  "status" },
+    static const struct sh_subcmd wifi_sub[] = {
+    	{ "connect", w_connect, "connect ssid password - joins it" },
+    	{ "status",  w_status,  "status - the address" },
     };
     static int c_wifi(struct sh_ctx *c, int argc, char **argv)
     {
-    	return sh_subcmd(c, argc, argv, wifi_sub, 2);
+    	return sh_subcmd(c, argc, argv);
     }
 
     SH_CMD_TABLE(board_cmds,
     	{ "led",  c_led,  "led 0|1 - switch the LED" },
-    	{ "wifi", c_wifi, "wifi connect|status ..." },
+    	{ "wifi", c_wifi, "wifi connect|status ...", SH_SUB(wifi_sub) },
     );
     /* at init: sh_register(&board_cmds); */
+
+Each command has a single help: its line, followed by one line per
+sub-command given with SH_SUB(). "help wifi" and "wifi help" print it,
+and so do "sh_usage()" and "sh_subcmd()" on a wrong usage, on stderr.
+A help string may also span several lines ("\n"), for a command which
+parses its arguments itself.
 
 Useful helpers (all in "sh.h"):
 

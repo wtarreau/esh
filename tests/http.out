@@ -26,6 +26,11 @@ http: no HTTPS, only http:// URLs
 http: bad URL: ftp://x/
 http: cannot connect to 127.0.0.1
 usage: http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS
+  http get [-H header] url - prints the body
+  http post [-t type] [-H header] url [data] - data or the input as a form
+  http put [-t type] [-H header] url [data] - data or the input
+  http recv [-v] url [file|dir/] - GET into a file, named after the URL by default
+  http send url file - PUT of a file
 http: give the data, or redirect the input
 a%20b%2Fc%3Fd%3D%C3%A9%20~x
 a b c/d %zz %4

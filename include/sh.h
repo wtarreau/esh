@@ -42,11 +42,23 @@ struct sh_io {
 
 /* commands: return the exit status (0 = success) */
 typedef int (*sh_cmd_fn)(struct sh_ctx *c, int argc, char **argv);
+struct sh_subcmd {
+	const char *name;
+	sh_cmd_fn fn;
+	const char *help;   /* "name args - description" */
+};
 struct sh_cmd {
 	const char *name;
 	sh_cmd_fn fn;
-	const char *help;   /* "usage: one line description" */
+	const char *help;   /* "usage - description", may span lines */
+	const struct sh_subcmd *sub;    /* its sub-commands, SH_SUB(tbl) */
+	int nsub;
 };
+
+/* the sub-commands of an entry: { "kv", c_kv, "kv ...", SH_SUB(kv_sub) },
+ * dispatched by sh_subcmd(), listed by "help kv" and wrong usages
+ */
+#define SH_SUB(tbl) (tbl), (int)(sizeof(tbl) / sizeof((tbl)[0]))
 struct sh_cmd_table {
 	const struct sh_cmd *cmds;
 	int count;
@@ -55,10 +67,14 @@ struct sh_cmd_table {
 
 /*
  * SH_CMD_TABLE(wifi_cmds, { "wifi", cmd_wifi, "wifi connect|scan|status" }, ...);
- * then sh_register(&wifi_cmds) once at init.
+ * then sh_register(&wifi_cmds) once at init. Most entries leave out the
+ * sub-commands, which -Wextra would report for each.
  */
 #define SH_CMD_TABLE(id, ...)                                              \
+	_Pragma("GCC diagnostic push")                                     \
+	_Pragma("GCC diagnostic ignored \"-Wmissing-field-initializers\"") \
 	static const struct sh_cmd id##_list[] = { __VA_ARGS__ };          \
+	_Pragma("GCC diagnostic pop")                                      \
 	struct sh_cmd_table id = { id##_list,                              \
 		sizeof(id##_list) / sizeof(id##_list[0]), 0 }
 
@@ -89,9 +105,15 @@ int  sh_status(struct sh_ctx *c);
 /* commands */
 void sh_register(struct sh_cmd_table *t);
 const struct sh_cmd *sh_find_cmd(const char *name);
-/* dispatches argv[1] to tbl[] (called with argc-1, argv+1) */
-int  sh_subcmd(struct sh_ctx *c, int argc, char **argv, const struct sh_cmd *tbl, int n);
-int  sh_usage(struct sh_ctx *c, const char *name);    /* prints help line, returns 2 */
+/* dispatches argv[1] to the sub-commands of argv[0]'s entry (called with
+ * argc-1, argv+1); "cmd help" prints the help
+ */
+int  sh_subcmd(struct sh_ctx *c, int argc, char **argv);
+/* the whole help of the command (its line and sub-commands), on stdout
+ * or as a usage on stderr
+ */
+void sh_help(struct sh_ctx *c, const struct sh_cmd *cmd, int usage);
+int  sh_usage(struct sh_ctx *c, const char *name);    /* prints the help, returns 2 */
 
 /* I/O for commands; fd 0/1/2 follow redirections */
 int  sh_write(struct sh_ctx *c, int fd, const void *buf, int len);

@@ -273,7 +273,7 @@ static int b_get(struct sh_ctx *c, int pin)
 	return ev == EV_NONE;
 }
 
-static const struct sh_cmd btn_sub[] = {
+static const struct sh_subcmd btn_sub[] = {
 	{ "add",  b_add,  "add n[,n...] - follows buttons from these pins to the ground" },
 	{ "del",  b_del,  "del n|all - forgets them" },
 	{ "wait", b_wait, "wait n[,n...] [ms] - the next event: $PIN, $EVENT (short, long, repeat); "
@@ -288,12 +288,12 @@ static int c_button(struct sh_ctx *c, int argc, char **argv)
 		return b_list(c, argc, argv);
 	if (argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '9')
 		return btn_pin(c, argv[1], &pin) ? 1 : b_get(c, pin);
-	return sh_subcmd(c, argc, argv, btn_sub, sizeof(btn_sub) / sizeof(btn_sub[0]));
+	return sh_subcmd(c, argc, argv);
 }
 
 SH_CMD_TABLE(btn_cmds,
 	{ "button", c_button, "button [n | add n[,n...] | del n | wait n[,n...] [ms]] - push buttons "
-	                      "(n: 0 none, 1 short press, 2 long)" },
+	                      "(n: 0 none, 1 short press, 2 long)", SH_SUB(btn_sub) },
 );
 
 static int first_pin = -1;     /* of CONFIG_ESH_BUTTONS */

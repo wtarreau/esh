@@ -649,7 +649,7 @@ static int c_help(struct sh_ctx *c, int argc, char **argv)
 			sh_eprintf(c, "%s: no such command\n", argv[1]);
 			return 1;
 		}
-		sh_printf(c, "%s\n", cmd->help ? cmd->help : cmd->name);
+		sh_help(c, cmd, 0);
 		return 0;
 	}
 	/* in alphabetical order, 7 columns of 10: each pass prints the
