@@ -54,7 +54,10 @@ Consoles are "struct sh_stream" objects:
 ("SH_CTL_BINARY", *val 1 then 0). A stream that changes bytes (a
 terminal adding CR before LF, a telnet session dropping the LF or NUL
 after CR, or doubling 255) must stop doing so then; one that never
-changes them may leave ctl() NULL or return 0.
+changes them may leave ctl() NULL or return 0. "SH_CTL_GET_COLS" gives
+the terminal's width when the stream knows it (the Unix port asks the
+tty, the ESP firmware gives its display's for "ctty lcd"): the line
+editor then wraps a long command on the next rows instead of one row.
 
 "getch()" must support "timeout_ms == 0" (poll). The shell uses it every 50
 ms while commands run, to detect "^C".

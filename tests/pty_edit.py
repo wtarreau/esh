@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Drives esh through a pseudo-terminal to test line editing, history,
 completion of commands and paths, multi-line input and ^C handling."""
+import fcntl
 import os
 import pty
+import re
+import struct
+import termios
 import select
 import sys
 import tempfile
@@ -13,16 +17,26 @@ UP, LEFT, HOME = "\x1b[A", "\x1b[D", "\x1b[H"
 
 
 class Term:
-    def __init__(self):
+    def __init__(self, cols=0):
         self.dir = tempfile.mkdtemp()
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execv(ESH, [ESH, "-d", self.dir])
+        if cols:
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0))
         self.buf = ""
+        self.all = ""
 
     def send(self, s, delay=0.05):
         os.write(self.fd, s.encode())
         time.sleep(delay)
+
+    def drain(self, wait=0.3):
+        """reads what came within wait seconds of silence"""
+        while select.select([self.fd], [], [], wait)[0]:
+            d = os.read(self.fd, 4096).decode(errors="replace")
+            self.buf += d
+            self.all += d
 
     def expect(self, text, timeout=3.0):
         end = time.time() + timeout
@@ -33,11 +47,106 @@ class Term:
             r, _, _ = select.select([self.fd], [], [], left)
             if r:
                 try:
-                    self.buf += os.read(self.fd, 4096).decode(errors="replace")
+                    d = os.read(self.fd, 4096).decode(errors="replace")
+                    self.buf += d
+                    self.all += d
                 except OSError:
                     break
         # consume up to the match so later expectations need new output
         self.buf = self.buf[self.buf.index(text) + len(text):]
+
+
+class Screen:
+    """The VT100 subset the line editor sends, with the pending wrap of
+    the last column, to look at what a narrow terminal shows."""
+    def __init__(self, cols, rows=24):
+        self.cols, self.rows = cols, rows
+        self.s = [[" "] * cols for _ in range(rows)]
+        self.x = self.y = 0
+        self.wrap = False
+
+    def lf(self):
+        if self.y == self.rows - 1:
+            self.s = self.s[1:] + [[" "] * self.cols]
+        else:
+            self.y += 1
+
+    def feed(self, data):
+        for m in re.finditer(r"\x1b\[([0-9;]*)([A-Za-z])|(.)", data, re.S):
+            if m.group(3) is not None:
+                ch = m.group(3)
+                if ch == "\r":
+                    self.x, self.wrap = 0, False
+                elif ch == "\n":
+                    self.lf()
+                    self.wrap = False
+                elif ch == "\b":
+                    self.x, self.wrap = max(0, self.x - 1), False
+                elif ch >= " ":
+                    if self.wrap:
+                        self.x, self.wrap = 0, False
+                        self.lf()
+                    self.s[self.y][self.x] = ch
+                    if self.x == self.cols - 1:
+                        self.wrap = True
+                    else:
+                        self.x += 1
+                continue
+            n = int(m.group(1) or 0)
+            f = m.group(2)
+            self.wrap = False
+            if f == "A":
+                self.y = max(0, self.y - max(n, 1))
+            elif f == "B":
+                self.y = min(self.rows - 1, self.y + max(n, 1))
+            elif f == "C":
+                self.x = min(self.cols - 1, self.x + max(n, 1))
+            elif f == "D":
+                self.x = max(0, self.x - max(n, 1))
+            elif f == "K":
+                self.s[self.y][self.x:] = [" "] * (self.cols - self.x)
+            elif f == "J":
+                self.s[self.y][self.x:] = [" "] * (self.cols - self.x)
+                for r in range(self.y + 1, self.rows):
+                    self.s[r] = [" "] * self.cols
+
+    def text(self):
+        return "\n".join("".join(r).rstrip() for r in self.s).rstrip()
+
+
+def wrapped():
+    """A line longer than a 20 column terminal, edited across its rows."""
+    t = Term(20)
+    t.expect("$ ")
+    long = "echo 0123456789abcdefghijklmnopqrstuvwxyz"
+    t.send(long + LEFT * 30 + "_" + "\x05" + "!" + "\r")
+    t.expect("012345_6789abcdefghijklmnopqrstuvwxyz!\r\n")
+    t.expect("$ ")
+    sc = Screen(20)
+    sc.feed(t.all)
+    got = sc.text().split("\n")
+    want = ["$ echo 012345_6789ab", "cdefghijklmnopqrstuv", "wxyz!",
+            "012345_6789abcdefghi", "jklmnopqrstuvwxyz!", "$"]
+    assert got[-len(want):] == want, "wrapped screen:\n%s" % sc.text()
+    # ending on the last column (the cursor then below), edited before
+    # it and after it
+    t.all = ""
+    t.send("echo " + "x" * 33 + LEFT + "y" + "\x05" + "\x08")
+    t.drain()
+    sc = Screen(20)
+    sc.feed("$ " + t.all)
+    want = ["$ echo " + "x" * 13, "x" * 19 + "y"]
+    assert sc.text().split("\n") == want and (sc.y, sc.x) == (2, 0), \
+        "last column:\n%s %r" % (sc.text(), (sc.y, sc.x))
+    t.send("z")
+    t.drain()
+    sc = Screen(20)
+    sc.feed("$ " + t.all)
+    assert sc.text().split("\n") == want + ["z"] and (sc.y, sc.x) == (2, 1), \
+        "after it:\n%s %r" % (sc.text(), (sc.y, sc.x))
+    t.send("\r")
+    t.send("exit\r")
+    os.waitpid(t.pid, 0)
 
 
 def main():
@@ -105,6 +214,7 @@ def main():
     t.send("exit 3\r")
     _, st = os.waitpid(t.pid, 0)
     assert os.WEXITSTATUS(st) == 3, "exit status %d" % os.WEXITSTATUS(st)
+    wrapped()
 
 
 if __name__ == "__main__":

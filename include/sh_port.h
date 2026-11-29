@@ -21,6 +21,9 @@ enum {
 	SH_CTL_SET_SPEED,        /* sets speed *val */
 	SH_CTL_BINARY,           /* *val = 1: every byte as is (file transfers),
 	                          * 0: back to text */
+	SH_CTL_GET_COLS,         /* *val = the terminal's width in characters,
+	                          * when the stream knows it (a display): the
+	                          * line being edited then wraps on rows */
 };
 
 /* stream flags */

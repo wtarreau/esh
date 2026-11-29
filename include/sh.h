@@ -162,13 +162,14 @@ void sh_disp_device(const struct sh_display *d);
  * clears it (<0 without display or memory), write takes UTF-8 or
  * Latin-1 (<0 when closed), cursor shows or removes the cursor (to blink
  * it while waiting for keys), reply gives the bytes of the answer to
- * ESC[6n as if typed (<0: none)
+ * ESC[6n as if typed (<0: none), cols its width (<0 when closed)
  */
 int  sh_disp_con_open(int font_h);
 void sh_disp_con_close(void);
 int  sh_disp_con_write(const void *buf, int len);
 void sh_disp_con_cursor(int on);
 int  sh_disp_con_reply(void);
+int  sh_disp_con_cols(void);
 #endif
 
 #if SH_CLOCK

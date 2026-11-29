@@ -497,6 +497,11 @@ int sh_disp_con_reply(void)
 	return vt_on ? ux_vt_reply(&vt) : -1;
 }
 
+int sh_disp_con_cols(void)
+{
+	return vt_on ? vt.cols : -1;
+}
+
 SH_CMD_TABLE(sh_disp_cmds,
 	{ "disp", c_disp, "disp [output|clear|color|size|font|pset|line|box|boxf|circle|fill|"
 	                  "text|point|save] ... - drawing on the display or in a PNG file" },

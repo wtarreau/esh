@@ -594,6 +594,16 @@ static int us_ctl(struct sh_stream *s, int op, long *val)
 		return us_binary(u, *val != 0);
 	if (!u->tty || tcgetattr(u->in, &t))
 		return -1;
+#ifdef TIOCGWINSZ
+	if (op == SH_CTL_GET_COLS) {
+		struct winsize ws;
+
+		if (ioctl(u->out, TIOCGWINSZ, &ws) || !ws.ws_col)
+			return -1;
+		*val = ws.ws_col;
+		return 0;
+	}
+#endif
 	if (op == SH_CTL_GET_SPEED) {
 		for (i = 0; i < sizeof(speeds) / sizeof(speeds[0]); i++) {
 			if (speeds[i].code == cfgetospeed(&t)) {

@@ -45,6 +45,8 @@ struct le {
 	const char *prompt;
 	char *buf;
 	int size, len, pos;
+	int cols;                /* the terminal's width, 0: unknown */
+	int crow;                /* with cols: the cursor's row below the prompt's */
 };
 
 /* all editing output goes through here, so that "stty -echo" hides it */
@@ -54,11 +56,48 @@ static void out(struct le *l, const char *s, int n)
 		sh_con_write(l->c, s, n);
 }
 
+/* the line on several rows of a known width: the cursor goes back to
+ * the prompt's row, all is drawn again below it, then the cursor where
+ * it belongs. A line ending on the last column gets a CR LF, so that the
+ * cursor's place does not depend on the terminal's pending wrap.
+ */
+static void le_refresh_rows(struct le *l)
+{
+	char tmp[16];
+	int n, plen = strlen(l->prompt), end, at;
+
+	if (l->crow) {
+		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", l->crow);
+		out(l, tmp, n);
+	}
+	out(l, "\r\x1b[J", 4);
+	out(l, l->prompt, plen);
+	out(l, l->buf, l->len);
+	end = plen + l->len;
+	if (end && end % l->cols == 0)
+		out(l, "\r\n", 2);
+	at = plen + l->pos;
+	if (end / l->cols > at / l->cols) {
+		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", end / l->cols - at / l->cols);
+		out(l, tmp, n);
+	}
+	out(l, "\r", 1);
+	if (at % l->cols) {
+		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dC", at % l->cols);
+		out(l, tmp, n);
+	}
+	l->crow = at / l->cols;
+}
+
 static void le_refresh(struct le *l)
 {
 	char tmp[16];
 	int n;
 
+	if (l->cols) {
+		le_refresh_rows(l);
+		return;
+	}
 	out(l, "\r", 1);
 	out(l, l->prompt, strlen(l->prompt));
 	out(l, l->buf, l->len);
@@ -67,6 +106,25 @@ static void le_refresh(struct le *l)
 		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
 		out(l, tmp, n);
 	}
+}
+
+/* on several rows, the cursor after the line before writing below it */
+static void le_end(struct le *l)
+{
+	if (l->cols && l->pos != l->len) {
+		l->pos = l->len;
+		le_refresh(l);
+	}
+}
+
+/* the cursor one character left */
+static void le_left(struct le *l)
+{
+	l->pos--;
+	if (l->cols)
+		le_refresh(l);
+	else
+		out(l, "\b", 1);
 }
 
 static void le_insert(struct le *l, const char *s, int n)
@@ -79,7 +137,7 @@ static void le_insert(struct le *l, const char *s, int n)
 	memcpy(l->buf + l->pos, s, n);
 	l->len += n;
 	l->pos += n;
-	if (l->pos == l->len)
+	if (l->pos == l->len && !l->cols)
 		out(l, s, n);
 	else
 		le_refresh(l);
@@ -220,10 +278,12 @@ static void le_complete(struct le *l)
 	} else if (m.cl > m.wl) {
 		le_insert(l, m.common + m.wl, m.cl - m.wl);
 	} else {
+		le_end(l);
 		out(l, "\n", 1);
 		m.print = 1;
 		cm_all(&m, first);
 		out(l, "\n", 1);
+		l->crow = 0;
 		le_refresh(l);
 	}
 }
@@ -277,6 +337,7 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 	struct le l;
 	char *saved = NULL, ch8;
 	int ch, n, hidx = -1, ret;
+	long val;
 
 	if (!(c->con->flags & SH_STREAM_TTY))
 		return le_dumb(c, buf, size);
@@ -285,6 +346,9 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 	l.buf = buf;
 	l.size = size;
 	l.len = l.pos = 0;
+	l.crow = 0;
+	val = 0;
+	l.cols = c->con->ctl && !c->con->ctl(c->con, SH_CTL_GET_COLS, &val) && val > 0 ? val : 0;
 	if (init) {
 		le_set(&l, init);
 	} else {
@@ -312,10 +376,12 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 			c->last_cr = ch == '\r';
 			/* fall through */
 		case '\n':
+			le_end(&l);
 			sh_con_write(c, "\n", 1);
 			ret = l.len;
 			goto end;
 		case 3:                         /* ^C */
+			le_end(&l);
 			sh_con_write(c, "^C\n", 3);
 			ret = -2;
 			goto end;
@@ -330,10 +396,8 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 		case 1: l.pos = 0; le_refresh(&l); break;
 		case 5: l.pos = l.len; le_refresh(&l); break;
 		case 2:
-			if (l.pos > 0) {
-				l.pos--;
-				out(&l, "\b", 1);
-			}
+			if (l.pos > 0)
+				le_left(&l);
 			break;
 		case 6:
 			if (l.pos < l.len) {
@@ -356,6 +420,7 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 			break;
 		case 12:
 			out(&l, "\x1b[H\x1b[2J", 7);
+			l.crow = 0;
 			le_refresh(&l);
 			break;
 		case 16: le_hist(&l, &hidx, &saved, 1); break;
@@ -386,10 +451,8 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 				}
 				break;
 			case 'D':
-				if (l.pos > 0) {
-					l.pos--;
-					out(&l, "\b", 1);
-				}
+				if (l.pos > 0)
+					le_left(&l);
 				break;
 			case 'H': l.pos = 0; le_refresh(&l); break;
 			case 'F': l.pos = l.len; le_refresh(&l); break;

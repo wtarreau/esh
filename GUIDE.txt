@@ -804,8 +804,8 @@ ctty [lcd [8|16] | serial]   (board)
     both (and from a Bluetooth keyboard) wherever the text goes; alone,
     ctty moves it to where the last key came from: the Bluetooth
     keyboard types on the display. Telnet sessions are not concerned.
-    The line being edited keeps to one row: a command longer than 40
-    characters is better typed on the serial port.
+    A command longer than the 40 columns wraps on the next rows, and
+    is edited there as on one.
         ctty lcd; ctty serial
 
 date [-u] [-d time | -s time] [+format]

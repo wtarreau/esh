@@ -133,6 +133,15 @@ static int con_ctl(struct sh_stream *s, int op, long *val)
 	/* the UART and the USB port never change the bytes */
 	if (op == SH_CTL_BINARY)
 		return 0;
+#if SH_DISP
+	/* the display's width, for the line editor */
+	if (op == SH_CTL_GET_COLS) {
+		if (!con_lcd)
+			return -1;
+		*val = sh_disp_con_cols();
+		return 0;
+	}
+#endif
 	if (op == SH_CTL_GET_SPEED) {
 		v = ux_console_speed();
 		if (v < 0)
