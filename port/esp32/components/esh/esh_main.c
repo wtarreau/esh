@@ -17,6 +17,10 @@
 #include "espux_sys.h"
 #include "espux_net.h"
 #include "espux_console.h"
+#include "espux_hw.h"
+#if UX_ESP_IDF
+#include "soc/uart_pins.h"
+#endif
 #include "esh.h"
 #include "esh_priv.h"
 
@@ -516,53 +520,105 @@ static void telnet_task(void *arg)
 
 /* ---- start ---- */
 
-int esh_start(const struct esh_config *conf)
+int esh_init(const struct esh_config *conf)
 {
-	static const struct esh_config def = ESH_CONFIG_DEFAULT();
-	static int started;
+	static const struct esh_config def = ESH_CONFIG_EMBEDDED();
+	static int done;
 
-	if (started)
+	if (done)
 		return -1;
-	started = 1;
+	done = 1;
 	cfg = conf ? *conf : def;
+	/* the services are started by their own calls below */
+	cfg.console = ESH_CONSOLE_NONE;
+	cfg.telnet_port = 0;
 	if (cfg.version)
 		esh_version = cfg.version;
 	esh_fs_init();
-	esh_esp_cmds_register();
-#if ESH_DISP
-	esh_register(&esh_ctty_cmds);
-#endif
+	ux_hw_init();
+	esh_buttons_setup();
+	return 0;
+}
+
+int esh_console_open(int kind, int baud)
+{
 	/* the application's settings stay if it installed the driver; a
 	 * large input buffer for pasted scripts otherwise
 	 */
-	if (cfg.console == ESH_CONSOLE_UART)
-		ux_console_open(UX_CON_UART, cfg.uart_baud, 2048);
-	else if (cfg.console == ESH_CONSOLE_USB) {
+	if (kind == ESH_CONSOLE_UART) {
+		ux_console_open(UX_CON_UART, baud, 2048);
+		/* its pins, out of the commands' reach */
+#if UX_ESP8266
+		ux_pin_reserve(1ULL << 1 | 1ULL << 3);
+#elif UX_ESP_IDF
+		ux_pin_reserve(1ULL << U0TXD_GPIO_NUM | 1ULL << U0RXD_GPIO_NUM);
+#endif
+	} else if (kind == ESH_CONSOLE_USB) {
 		if (ux_console_open(UX_CON_USB, 0, 1024) != UX_OK)
 			return -1;
-	} else if (cfg.console != ESH_CONSOLE_NONE)
+	} else
 		return -1;
-#if UX_HAVE_NET
-	if (cfg.telnet_port) {
-		/* the sockets need the IP stack, started once whoever asks */
-		ux_net_init();
-		sessions = xSemaphoreCreateCounting(cfg.sessions, cfg.sessions);
-#if CONFIG_ESH_TELNET_PASSWORD
-		{
-			char buf[64];
-
-			pw_init();
-			esh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
-			            pw_saved ? "" : " (not saved)");
-			msg(buf);
-		}
+	cfg.console = kind;
+#if ESH_DISP
+	/* "ctty" moves this console */
+	esh_register(&esh_ctty_cmds);
 #endif
-		if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", UX_STACK(3072), NULL, 1, NULL) != pdPASS)
-			msg("esh: no telnet server\n");
+	return 0;
+}
+
+int esh_console_shell(void)
+{
+	if (cfg.console == ESH_CONSOLE_NONE)
+		return -1;
+	return xTaskCreate(console_task, "esh", UX_STACK(cfg.stack), NULL, 1, NULL) == pdPASS ? 0 : -1;
+}
+
+int esh_telnet_start(int port, int nsessions)
+{
+#if UX_HAVE_NET
+	if (cfg.telnet_port || port <= 0 || nsessions <= 0)
+		return -1;
+	cfg.telnet_port = port;
+	/* the sockets need the IP stack, started once whoever asks */
+	ux_net_init();
+	sessions = xSemaphoreCreateCounting(nsessions, nsessions);
+#if CONFIG_ESH_TELNET_PASSWORD
+	{
+		char buf[64];
+
+		pw_init();
+		esh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
+		            pw_saved ? "" : " (not saved)");
+		msg(buf);
 	}
 #endif
-	if (cfg.console != ESH_CONSOLE_NONE &&
-	    xTaskCreate(console_task, "esh", UX_STACK(cfg.stack), NULL, 1, NULL) != pdPASS)
+	if (!sessions || xTaskCreate(telnet_task, "esh-telnetd", UX_STACK(3072), NULL, 1, NULL) != pdPASS) {
+		msg("esh: no telnet server\n");
 		return -1;
+	}
+	return 0;
+#else
+	(void)port, (void)nsessions;
+	return -1;
+#endif
+}
+
+int esh_start(const struct esh_config *conf)
+{
+	static const struct esh_config def = ESH_CONFIG_DEFAULT();
+	const struct esh_config *c = conf ? conf : &def;
+
+	if (esh_init(c))
+		return -1;
+	esh_register_board_cmds();
+	if (c->console != ESH_CONSOLE_NONE && esh_console_open(c->console, c->uart_baud))
+		return -1;
+	if (c->telnet_port)
+		esh_telnet_start(c->telnet_port, c->sessions);
+	if (c->bt_keyboard)
+		esh_bt_start();
+	esh_buttons_follow(c->buttons);
+	if (c->console != ESH_CONSOLE_NONE)
+		return esh_console_shell();
 	return 0;
 }

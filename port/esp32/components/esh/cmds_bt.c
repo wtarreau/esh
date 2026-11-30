@@ -144,19 +144,17 @@ ESH_CMD_TABLE(esh_bt_cmds,
 	{ "bt", c_bt, "bt [status|pair|forget|layout|unload] - Bluetooth keyboard", ESH_SUB(bt_sub) },
 );
 
-void esh_bt_register(void)
+/* the keyboard started, with the layout of menuconfig */
+void esh_bt_start(void)
 {
 	/* in the background: it takes a while. Not in QEMU (the build with
 	 * its Ethernet), whose missing controller makes ESP-IDF abort.
 	 */
 #if CONFIG_ESH_QEMU_ETH
 	ux_btkb_layout(CONFIG_ESH_BT_LAYOUT_FR ? UX_KB_FR : UX_KB_US);
-#elif CONFIG_ESH_BT_LAYOUT_FR
-	ux_btkb_start("esh", UX_KB_FR);
 #else
-	ux_btkb_start("esh", UX_KB_US);
+	ux_btkb_start("esh", CONFIG_ESH_BT_LAYOUT_FR ? UX_KB_FR : UX_KB_US);
 #endif
-	esh_register(&esh_bt_cmds);
 }
 
 /* a byte typed on the keyboard, <0 if none */
@@ -167,7 +165,7 @@ int esh_bt_key(void)
 
 #else
 
-void esh_bt_register(void)
+void esh_bt_start(void)
 {
 }
 

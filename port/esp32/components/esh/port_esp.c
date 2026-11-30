@@ -485,11 +485,6 @@ ESH_CMD_TABLE(esh_fs_cmds,
 	{ "mount", c_mount, "mount - checks and lists the file systems (a card inserted is mounted)" },
 );
 
-void esh_fs_register(void)
-{
-	esh_register(&esh_fs_cmds);
-}
-
 /* ---- sockets: espux's, ESH_TIMEOUT for its UX_ETIMEOUT (none without
  * a network: build with ESH_NET 0 then)
  */

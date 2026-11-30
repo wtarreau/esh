@@ -3,11 +3,11 @@
  * application: a shell on the console and one per telnet client, to
  * inspect and change a running application.
  *
- * The application sets up what it needs (NVS, network, Wi-Fi, file
- * systems) and calls esh_start(). esh initializes nothing else besides the
- * IP stack, which its sockets need, and the console driver when it reads
- * the console. Its commands act on what is running: "wifi connect" changes
- * the network joined by the application, like an administrator would.
+ * The component registers and starts nothing by itself: the application
+ * calls esh_init(), registers the command groups it wants, and starts the
+ * services it wants (the shell on the console, telnet, the Bluetooth
+ * keyboard, buttons). The firmware of esp32shell (main/main.c) does all
+ * of them; esh_start() does the same from an esh_config:
  *
  *     void app_main(void)
  *     {
@@ -19,6 +19,17 @@
  *         esh_start(&cfg);
  *         ... the application goes on ...
  *     }
+ *
+ * An application with its own console (ebasic's SHELL) only calls
+ * esh_init() and registers what it wants, then runs a shell on a stream
+ * of its own, from a task of esh_stack() bytes:
+ *
+ *     esh_init(NULL);                     // ESH_CONFIG_EMBEDDED()
+ *     esh_register(&esh_fs_cmds);         // the groups it wants
+ *     ...
+ *     c = esh_new_shell(&my_stream);      // once, kept for the next times
+ *     esh_repl(c);                        // until "exit"
+ *     esh_run(c, "ls -l", 5);             // or one command line
  */
 #ifndef ESH_H
 #define ESH_H
@@ -45,6 +56,9 @@ struct esh_config {
 	const char *autorun;    /* script run on the console first, or NULL */
 	const char *tz;         /* initial $TZ of the shells, NULL or "": UTC */
 	const char *version;    /* the firmware's, shown in the banner, or NULL */
+	/* for esh_start() only */
+	int bt_keyboard;        /* starts the Bluetooth keyboard, when built in */
+	const char *buttons;    /* pins of buttons followed, "12,13", or NULL */
 };
 
 #if CONFIG_ESH_CONSOLE_USB
@@ -63,6 +77,9 @@ struct esh_config {
 #ifndef CONFIG_ESH_SESSIONS
 #define CONFIG_ESH_SESSIONS 1
 #endif
+#ifndef CONFIG_ESH_BUTTONS
+#define CONFIG_ESH_BUTTONS ""
+#endif
 
 /* the settings of menuconfig (menu "esh") */
 #define ESH_CONFIG_DEFAULT() {                          \
@@ -73,10 +90,61 @@ struct esh_config {
 	.stack = CONFIG_ESH_STACK,                      \
 	.autorun = "autorun",                           \
 	.tz = CONFIG_ESH_TZ,                            \
+	.bt_keyboard = 1,                               \
+	.buttons = CONFIG_ESH_BUTTONS,                  \
 }
 
-/* starts the shells; once only. cfg NULL: ESH_CONFIG_DEFAULT(). 0 if OK */
+/* for esh_init() alone: the settings of the shells, no service */
+#define ESH_CONFIG_EMBEDDED() {                         \
+	.console = ESH_CONSOLE_NONE,                    \
+	.stack = CONFIG_ESH_STACK,                      \
+	.tz = CONFIG_ESH_TZ,                            \
+}
+
+/* esh_init(cfg), esh_register_board_cmds(), then the services of cfg:
+ * the console (esh_console_open()), telnet, the Bluetooth keyboard, the
+ * buttons, and the shell on the console (esh_console_shell()). Once
+ * only; cfg NULL: ESH_CONFIG_DEFAULT(). 0 if OK
+ */
 int esh_start(const struct esh_config *cfg);
+
+/* the settings of the shells (stack, $TZ, version; cfg NULL:
+ * ESH_CONFIG_EMBEDDED()) and esh's locks: nothing registered, started
+ * or taken. First, once. 0 if OK
+ */
+int esh_init(const struct esh_config *cfg);
+
+/* the command groups of the board, for esh_register(): the system
+ * (wifi, reboot, free, gpio...), the files (mount, df), the hardware
+ * (i2c, spi, adc, pwm, rtc...), the jobs (every, at), the buttons and,
+ * when built in, the Bluetooth keyboard; esh_register_board_cmds()
+ * registers them all
+ */
+extern struct esh_cmd_table esh_esp_cmds, esh_fs_cmds, esh_hw_cmds, esh_job_cmds,
+	esh_btn_cmds, esh_bt_cmds;
+void esh_register_board_cmds(void);
+
+/* the services, each when the application wants it, after esh_init():
+ *   esh_console_open()   reads the console (ESH_CONSOLE_UART at baud,
+ *                        its pins reserved, or ESH_CONSOLE_USB), and
+ *                        registers "ctty"
+ *   esh_console_shell()  the shell on it, after the "autorun" script
+ *   esh_telnet_start()   the telnet server, with nsessions at once
+ *   esh_bt_start()       the Bluetooth keyboard, when built in
+ *   esh_buttons_follow() the buttons on these pins ("12,13") for "button"
+ * 0 if OK
+ */
+int esh_console_open(int kind, int baud);
+int esh_console_shell(void);
+int esh_telnet_start(int port, int nsessions);
+void esh_bt_start(void);
+void esh_buttons_follow(const char *pins);
+
+/* a shell on stream s with the settings of esh_init() (stack limit,
+ * $TZ), NULL if out of memory; to run in a task of esh_stack() bytes
+ */
+struct esh_ctx *esh_new_shell(struct esh_stream *s);
+int esh_stack(void);
 
 /* file systems mounted by the application, seen by the shell: name "" is
  * the root, another name (without '/') a directory at the root, e.g. "sd".

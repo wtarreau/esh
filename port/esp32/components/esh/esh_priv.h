@@ -2,22 +2,13 @@
 #ifndef ESH_PRIV_H
 #define ESH_PRIV_H
 
-void esh_esp_cmds_register(void);
 void esh_fs_init(void);
-void esh_fs_register(void);
-void esh_hw_register(void);
-void esh_jobs_register(void);
-void esh_buttons_register(void);
+void esh_buttons_setup(void);
 int  esh_buttons_held(void);    /* the first configured button is held */
-void esh_bt_register(void);
 int esh_bt_key(void);
 
-/* the console stream, NULL without console; a shell with the settings
- * of esh_start(); the stack of a shell task
- */
+/* the console stream, NULL without console */
 struct esh_stream *esh_boot_console(void);
-struct esh_ctx *esh_new_shell(struct esh_stream *s);
-int esh_stack(void);
 
 /* telnet password: NULL without telnet or password */
 const char *esh_password(void);

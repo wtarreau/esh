@@ -303,9 +303,9 @@ int esh_buttons_held(void)
 	return first_pin >= 0 && ux_pin_read(first_pin) == 0;
 }
 
-void esh_buttons_register(void)
+/* at esh_init(): the lock and timer of "button", no pin yet */
+void esh_buttons_setup(void)
 {
-	const char *p = CONFIG_ESH_BUTTONS;
 	TickType_t period = pdMS_TO_TICKS(BTN_POLL);
 	int i;
 
@@ -313,9 +313,15 @@ void esh_buttons_register(void)
 		btns[i].pin = -1;
 	lock = xSemaphoreCreateMutex();
 	timer = xTimerCreate("esh-btn", period ? period : 1, pdTRUE, NULL, poll);
+}
+
+/* pins: those followed from now on ("12,13"), NULL or "" for none */
+void esh_buttons_follow(const char *pins)
+{
+	const char *p = pins ? pins : "";
+
 	if (!lock || !timer)
 		return;
-	/* the configured pins, from now on */
 	while (*p) {
 		int pin = atoi(p);
 
@@ -326,5 +332,4 @@ void esh_buttons_register(void)
 		if (*p == ',')
 			p++;
 	}
-	esh_register(&esh_btn_cmds);
 }

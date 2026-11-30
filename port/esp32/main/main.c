@@ -218,8 +218,19 @@ void app_main(void)
 #else
 	(void)err;
 #endif
+	/* the firmware is the shell: every command group and service, as
+	 * set in menuconfig ("esh")
+	 */
 	struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
 	cfg.version = ESH_VERSION;
-	esh_start(&cfg);
+	esh_init(&cfg);
+	esh_register_board_cmds();
+	if (cfg.console != ESH_CONSOLE_NONE && esh_console_open(cfg.console, cfg.uart_baud))
+		printf("esh: the console cannot be opened\n");
+	if (cfg.telnet_port)
+		esh_telnet_start(cfg.telnet_port, cfg.sessions);
+	esh_bt_start();
+	esh_buttons_follow(cfg.buttons);
+	esh_console_shell();
 }

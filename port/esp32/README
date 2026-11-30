@@ -404,8 +404,10 @@ Embedding esh in an application
 
 The shell is a component, components/esh, which any ESP-IDF application
 can include to be inspected and set from the console or over telnet: its
-files, its settings, its pins. The application sets up what it needs
-(NVS, network, Wi-Fi, file systems) and starts the shell, which then runs
+files, its settings, its pins. As a library, it registers and starts
+nothing by itself: the application sets up what it needs (NVS, network,
+Wi-Fi, file systems), then chooses the commands and services it wants.
+esh_start() takes them all from an esh_config, and the shell then runs
 in its own tasks while the application goes on:
 
     #include "esh.h"
@@ -446,6 +448,28 @@ in its own tasks while the application goes on:
   - The console can be left to the application (ESH_CONSOLE_NONE, telnet
     only). Otherwise esh reads it, and the application's own output goes
     out on the same port.
+  - esh_start() chooses the services from the esh_config: the console
+    (and its UART pins, then reserved), the telnet port (0: none), the
+    Bluetooth keyboard (bt_keyboard), the buttons followed (buttons,
+    "12,13"). ESH_CONFIG_DEFAULT() takes them from menuconfig.
+  - The same can be done one by one, as the firmware does (main/main.c):
+    esh_init(&cfg) first (the shells' stack, $TZ, version; nothing is
+    registered or taken), then the command groups wanted, either
+    esh_register_board_cmds() for all of them or esh_register() on some
+    of esh_esp_cmds (system, wifi, gpio...), esh_fs_cmds (mount, df),
+    esh_hw_cmds (i2c, spi, adc, pwm...), esh_job_cmds (every, at),
+    esh_btn_cmds, esh_bt_cmds; then the services wanted:
+    esh_console_open(kind, baud), esh_telnet_start(port, sessions),
+    esh_bt_start(), esh_buttons_follow(pins), and last
+    esh_console_shell() for the shell on the console.
+  - An application with a console of its own, which wants a shell on it
+    from time to time (ebasic's SHELL), calls esh_init(NULL) and
+    registers the groups it wants, but starts no service: no task, UART,
+    telnet port, Bluetooth or pin is taken. esh_new_shell(stream) then
+    gives a shell on its own stream, for esh_repl() (until "exit") or
+    esh_run() (one command line), called from a task of esh_stack()
+    bytes; the same shell can be used again after "exit". The jobs of
+    "every" and "at" have no console then: their output is lost.
 
 examples/thermostat is such an application: a simulated thermostat with
 its control loop, its setpoint in NVS, and two commands, "temp" and
@@ -459,7 +483,9 @@ Files of the port
 -----------------
 
     components/esh/      the shell as a component:
-      include/esh.h        its interface: esh_start(), esh_mount()
+      include/esh.h        its interface: esh_start(), or esh_init(),
+                           the command groups and the services one by
+                           one; esh_mount(), esh_new_shell()
       esh_main.c           console, telnet server and sessions, password
       port_esp.c           time, the mounts seen as one tree, sockets
       cmds_hw.c            i2c, spi, adc, pwm (what espux has)

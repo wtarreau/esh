@@ -367,8 +367,3 @@ ESH_CMD_TABLE(esh_job_cmds,
 	{ "jobs",   c_jobs,   "jobs - lists the commands of at and every" },
 	{ "cancel", c_cancel, "cancel id... | all - removes jobs, stopping the one running" },
 );
-
-void esh_jobs_register(void)
-{
-	esh_register(&esh_job_cmds);
-}

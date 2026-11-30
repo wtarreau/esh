@@ -25,9 +25,6 @@
 #include <stdlib.h>
 #include "espux_rtos.h"
 #include "espux_sys.h"
-#if UX_ESP_IDF
-#include "soc/uart_pins.h"
-#endif
 #include "espux_hw.h"
 #include "espux_net.h"
 #include "esh.h"
@@ -733,21 +730,15 @@ ESH_CMD_TABLE(esh_esp_cmds,
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );
 
-void esh_esp_cmds_register(void)
+/* all the board's command groups, as the firmware has them */
+void esh_register_board_cmds(void)
 {
-	ux_hw_init();
-#if CONFIG_ESH_CONSOLE_UART
-	/* the console's UART0 pins, out of the commands' reach */
-#if UX_ESP8266
-	ux_pin_reserve(1ULL << 1 | 1ULL << 3);
-#elif UX_ESP_IDF
-	ux_pin_reserve(1ULL << U0TXD_GPIO_NUM | 1ULL << U0RXD_GPIO_NUM);
-#endif
-#endif
 	esh_register(&esh_esp_cmds);
-	esh_fs_register();
-	esh_hw_register();
-	esh_jobs_register();
-	esh_buttons_register();
-	esh_bt_register();
+	esh_register(&esh_fs_cmds);
+	esh_register(&esh_hw_cmds);
+	esh_register(&esh_job_cmds);
+	esh_register(&esh_btn_cmds);
+#if CONFIG_ESH_BT_KEYBOARD
+	esh_register(&esh_bt_cmds);
+#endif
 }

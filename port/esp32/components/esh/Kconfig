@@ -1,3 +1,9 @@
+# set whenever the component is in the build, for the applications which
+# use it only if present (ebasic's SHELL)
+config ESH_COMPONENT
+	bool
+	default y
+
 menu "esh"
 
 config ESH_STACK

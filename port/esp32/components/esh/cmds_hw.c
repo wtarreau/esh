@@ -689,8 +689,3 @@ ESH_CMD_TABLE(esh_hw_cmds,
 	PWM_CMD
 	RTC_CMD
 );
-
-void esh_hw_register(void)
-{
-	esh_register(&esh_hw_cmds);
-}
