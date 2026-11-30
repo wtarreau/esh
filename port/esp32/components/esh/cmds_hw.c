@@ -9,6 +9,8 @@
  *   pwm pin freq duty[%|us] | pwm pin off | pwm pin
  *   pwm fade [-q] pin ms duty[%|us]
  *   rtc [-s | -w]                 DS1307 / DS3231 clock on the I2C bus
+ *   clcd i2c|gpio|595 ... | print x y text | clear | cursor | light |
+ *        glyph | close         HD44780 character LCD
  *
  * Bytes read are printed in hex on one line ("0x12 0x34"), which "set --
  * $(...)" splits and arithmetic reads back. All of them go through espux
@@ -21,6 +23,7 @@
 #include "espux_hw.h"
 #include "espux_spi.h"
 #include "espux_rtc.h"
+#include "espux_hd44780.h"
 #include "espux_sys.h"
 #include <time.h>
 #include "esh.h"
@@ -663,6 +666,207 @@ static int c_rtc(struct esh_ctx *c, int argc, char **argv)
 #define RTC_CMD
 #endif
 
+/* ---- clcd: HD44780 character LCDs (espux_hd44780.h) ---- */
+
+static int clcd_err(struct esh_ctx *c, ux_err_t e)
+{
+	switch (e) {
+	case UX_OK:
+		return 0;
+	case UX_EBUSY:
+		esh_eprintf(c, "clcd: no display: clcd i2c|gpio|595 ...\n");
+		break;
+	case UX_EIO:
+		esh_eprintf(c, "clcd: no answer from the display\n");
+		break;
+	case UX_ENOTSUP:
+		esh_eprintf(c, "clcd: not available here\n");
+		break;
+	default:
+		esh_eprintf(c, "clcd: invalid argument\n");
+	}
+	return 1;
+}
+
+/* "16x2" */
+static int clcd_size(struct esh_ctx *c, const char *s, struct ux_hd_cfg *cfg)
+{
+	char *e;
+
+	cfg->cols = strtol(s, &e, 10);
+	if (*e != 'x' || (cfg->rows = strtol(e + 1, &e, 10), *e)) {
+		esh_eprintf(c, "clcd: size as COLSxROWS, e.g. 16x2\n");
+		return -1;
+	}
+	return 0;
+}
+
+/* clcd i2c|gpio|595 COLSxROWS args... [-m map] */
+static int clcd_open(struct esh_ctx *c, int argc, char **argv)
+{
+	struct ux_hd_cfg cfg;
+	ux_err_t e;
+	esh_int v;
+	int i, n;
+
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.pins[2] = -1;
+	if (argc >= 4 && !strcmp(argv[argc - 2], "-m")) {
+		cfg.map = argv[argc - 1];
+		argc -= 2;
+	}
+	cfg.bus = argv[0][0] == 'i' ? UX_HD_I2C : argv[0][0] == 'g' ? UX_HD_GPIO : UX_HD_595;
+	n = argc - 2;
+	if (argc < 2 || clcd_size(c, argv[1], &cfg))
+		return argc < 2 ? esh_usage(c, "clcd") : 1;
+	if ((cfg.bus == UX_HD_I2C && n > 1) || (cfg.bus == UX_HD_GPIO && n != 6) ||
+	    (cfg.bus == UX_HD_595 && n != 2 && n != 3) || (cfg.bus == UX_HD_GPIO && cfg.map))
+		return esh_usage(c, "clcd");
+	if (cfg.bus == UX_HD_I2C) {
+		if (n && esh_arg_int(c, argv[2], &v))
+			return 1;
+		cfg.addr = n ? v : 0;
+	} else
+		for (i = 0; i < n; i++)
+			if (pin_arg(c, argv[2 + i], &cfg.pins[i]))
+				return 1;
+	e = ux_hd_open(&cfg);
+	if (e == UX_EBUSY) {
+		esh_eprintf(c, "clcd: no I2C bus: i2c pins sda scl\n");
+		return 1;
+	}
+	return clcd_err(c, e);
+}
+
+/* clcd print x y text... */
+static int clcd_print(struct esh_ctx *c, int argc, char **argv)
+{
+	char buf[81];
+	esh_int x, y;
+	int i, n = 0, l;
+
+	if (argc < 3)
+		return esh_usage(c, "clcd");
+	if (esh_arg_int(c, argv[1], &x) || esh_arg_int(c, argv[2], &y))
+		return 1;
+	for (i = 3; i < argc; i++) {
+		l = strlen(argv[i]);
+		if (n + l + (i > 3) > (int)sizeof(buf) - 1)
+			l = sizeof(buf) - 1 - n - (i > 3);
+		if (l < 0)
+			break;
+		if (i > 3)
+			buf[n++] = ' ';
+		memcpy(buf + n, argv[i], l);
+		n += l;
+	}
+	return clcd_err(c, ux_hd_print(x, y, buf, n));
+}
+
+static int clcd_clear(struct esh_ctx *c, int argc, char **argv)
+{
+	if (argc != 1)
+		return esh_usage(c, "clcd");
+	return clcd_err(c, ux_hd_clear());
+}
+
+/* clcd cursor x y [off|line|block] */
+static int clcd_cursor(struct esh_ctx *c, int argc, char **argv)
+{
+	static const char *const modes[] = { "off", "line", "block" };
+	esh_int x, y;
+	int m = 1;
+
+	if (argc != 3 && argc != 4)
+		return esh_usage(c, "clcd");
+	if (esh_arg_int(c, argv[1], &x) || esh_arg_int(c, argv[2], &y))
+		return 1;
+	if (argc == 4) {
+		for (m = 0; m < 3 && strcmp(argv[3], modes[m]); m++)
+			;
+		if (m == 3)
+			return esh_usage(c, "clcd");
+	}
+	return clcd_err(c, ux_hd_cursor(x, y, m));
+}
+
+static int clcd_light(struct esh_ctx *c, int argc, char **argv)
+{
+	if (argc != 2 || (strcmp(argv[1], "on") && strcmp(argv[1], "off")))
+		return esh_usage(c, "clcd");
+	return clcd_err(c, ux_hd_backlight(argv[1][1] == 'n'));
+}
+
+/* clcd glyph n row*8: the glyph shown for byte n (0-7) */
+static int clcd_glyph(struct esh_ctx *c, int argc, char **argv)
+{
+	uint8_t rows[8];
+	esh_int v, n;
+	int i;
+
+	if (argc != 10)
+		return esh_usage(c, "clcd");
+	if (esh_arg_int(c, argv[1], &n))
+		return 1;
+	for (i = 0; i < 8; i++) {
+		if (esh_arg_int(c, argv[2 + i], &v))
+			return 1;
+		if (v < 0 || v > 31) {
+			esh_eprintf(c, "clcd: rows of 5 bits, 0 to 31\n");
+			return 1;
+		}
+		rows[i] = v;
+	}
+	return clcd_err(c, ux_hd_glyph(n, rows));
+}
+
+static int clcd_close(struct esh_ctx *c, int argc, char **argv)
+{
+	if (argc != 1)
+		return esh_usage(c, "clcd");
+	ux_hd_close();
+	return 0;
+}
+
+static const struct esh_subcmd clcd_sub[] = {
+	{ "i2c",    clcd_open,   "i2c COLSxROWS [addr] [-m map] - a PCF8574 backpack on the I2C bus "
+	                         "(i2c pins first), at 0x27 by default" },
+	{ "gpio",   clcd_open,   "gpio COLSxROWS rs e d4 d5 d6 d7 - wired in 4 bits" },
+	{ "595",    clcd_open,   "595 COLSxROWS data clock [latch] [-m map] - through a 74HC595, "
+	                         "2 wires without latch" },
+	{ "print",  clcd_print,  "print x y text... - text at column x of line y (from 0)" },
+	{ "clear",  clcd_clear,  "clear - clears the display" },
+	{ "cursor", clcd_cursor, "cursor x y [off|line|block] - the cursor there" },
+	{ "light",  clcd_light,  "light on|off - the backlight" },
+	{ "glyph",  clcd_glyph,  "glyph n row*8 - the glyph of byte n (0-7), 8 rows of 5 bits" },
+	{ "close",  clcd_close,  "close - forgets the display" },
+};
+
+/* clcd alone: the display set up */
+static int c_clcd(struct esh_ctx *c, int argc, char **argv)
+{
+	static const char *const bus[] = { "i2c", "gpio", "595" };
+	struct ux_hd_cfg cfg;
+	int i, n;
+
+	if (argc > 1)
+		return esh_subcmd(c, argc, argv);
+	if (!ux_hd_info(&cfg)) {
+		esh_puts(c, "none\n");
+		return 0;
+	}
+	esh_printf(c, "%s %dx%d", bus[cfg.bus], cfg.cols, cfg.rows);
+	if (cfg.bus == UX_HD_I2C)
+		esh_printf(c, " 0x%02x", cfg.addr);
+	n = cfg.bus == UX_HD_GPIO ? 6 : cfg.pins[2] >= 0 ? 3 : 2;
+	for (i = 0; cfg.bus != UX_HD_I2C && i < n; i++)
+		esh_printf(c, " %d", cfg.pins[i]);
+	if (cfg.map)
+		esh_printf(c, " -m %s", cfg.map);
+	esh_puts(c, "\n");
+	return 0;
+}
+
 /* the commands of what the platform has (no #if inside the macro) */
 #if UX_HAVE_I2C
 #define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus", ESH_SUB(i2c_sub) },
@@ -688,4 +892,6 @@ ESH_CMD_TABLE(esh_hw_cmds,
 	{ "adc", c_adc, "adc read|mv pin - analog input", ESH_SUB(adc_sub) },
 	PWM_CMD
 	RTC_CMD
+	{ "clcd", c_clcd, "clcd [i2c|gpio|595|print|clear|cursor|light|glyph|close ...] - "
+	                  "HD44780 character LCD; alone: shows it", ESH_SUB(clcd_sub) },
 );
