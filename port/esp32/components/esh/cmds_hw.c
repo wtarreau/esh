@@ -8,6 +8,7 @@
  *   adc read pin | mv pin
  *   pwm pin freq duty[%|us] | pwm pin off | pwm pin
  *   pwm fade [-q] pin ms duty[%|us]
+ *   rtc [-s | -w]                 DS1307 / DS3231 clock on the I2C bus
  *
  * Bytes read are printed in hex on one line ("0x12 0x34"), which "set --
  * $(...)" splits and arithmetic reads back. All of them go through espux
@@ -19,8 +20,11 @@
 #include <math.h>
 #include "espux_hw.h"
 #include "espux_spi.h"
+#include "espux_rtc.h"
+#include <time.h>
 #include "esh.h"
 #include "esh_priv.h"
+#include "sh_port.h"
 
 #define MAX_BYTES 64
 
@@ -603,6 +607,62 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 
 #endif
 
+#if UX_HAVE_I2C && SH_CLOCK
+/* rtc [-s | -w]: shows the time of a DS1307 / DS3231 on the I2C bus
+ * (opened by "i2c pins"), in UTC and in $RTC (seconds since 1970); -s
+ * sets the clock from it, -w writes the clock to it
+ */
+static int c_rtc(struct sh_ctx *c, int argc, char **argv)
+{
+	char opt = argc == 2 && argv[1][0] == '-' && !argv[1][2] ? argv[1][1] : 0;
+	long long t;
+	ux_err_t e;
+
+	if (argc > 2 || (argc == 2 && opt != 's' && opt != 'w'))
+		return sh_usage(c, argv[0]);
+	if (opt == 'w') {
+		t = port_time();
+		/* before 2024: never set */
+		if (t < 1704067200LL) {
+			sh_eprintf(c, "rtc: the clock is not set (ntp, or date -s)\n");
+			return 1;
+		}
+		e = ux_rtc_write(NULL, t);
+	} else
+		e = ux_rtc_read(NULL, &t);
+	if (e == UX_ENOENT) {
+		sh_eprintf(c, "rtc: its time is not set or was lost: rtc -w once the clock is\n");
+		return 1;
+	}
+	if (e == UX_EBUSY || e == UX_ENOTSUP) {
+		sh_eprintf(c, "rtc: no I2C bus: i2c pins sda scl\n");
+		return 1;
+	}
+	if (e != UX_OK) {
+		sh_eprintf(c, "rtc: no clock chip answers at 0x68\n");
+		return 1;
+	}
+	if (opt == 's' && port_settime(t)) {
+		sh_eprintf(c, "rtc: cannot set the clock\n");
+		return 1;
+	}
+	if (!opt) {
+		time_t tt = (time_t)t;
+		struct tm tm;
+
+		gmtime_r(&tt, &tm);
+		sh_setvar_int(c, "RTC", t);
+		sh_printf(c, "%04d-%02d-%02d %02d:%02d:%02d UTC\n", tm.tm_year + 1900, tm.tm_mon + 1,
+		          tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+	}
+	return 0;
+}
+#define RTC_CMD { "rtc", c_rtc, "rtc [-s|-w] - DS1307/DS3231 clock on the I2C bus: shows it (and $RTC), "\
+                        "-s sets the clock from it, -w writes the clock to it" },
+#else
+#define RTC_CMD
+#endif
+
 /* the commands of what the platform has (no #if inside the macro) */
 #if UX_HAVE_I2C
 #define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus", SH_SUB(i2c_sub) },
@@ -627,6 +687,7 @@ SH_CMD_TABLE(hw_cmds,
 	SPI_CMD
 	{ "adc", c_adc, "adc read|mv pin - analog input", SH_SUB(adc_sub) },
 	PWM_CMD
+	RTC_CMD
 );
 
 void esh_hw_register(void)

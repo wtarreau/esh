@@ -205,6 +205,8 @@ Commands of this port
     i2c scan                    addresses that answer
     i2c read addr n [byte...]   writes the bytes, then reads n
     i2c write addr byte...
+    rtc [-s|-w]                 DS1307/DS3231 clock on that bus: shows
+                                it, -s sets the clock, -w writes it
     spi pins mosi miso sck      SPI bus (SPI2), unless already set up
     spi xfer cs [-f hz] [-m mode] byte...   prints the bytes received
     adc read pin, adc mv pin    raw value or millivolts

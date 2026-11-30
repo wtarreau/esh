@@ -26,7 +26,7 @@ E        := $(strip $(ESPUX))
 q         = \"$(strip $(1))\"
 DEFS     := -I$(TOP)/include -I$(TOP)/src -I$(TOP)/port/esp32/components/esh \
             -I$(TOP)/port/esp32/components/esh/include -I$(TOP)/port/esp32/main \
-            -I$(E)/include -I$(E)/lib -I$(E)/platform/wio -I$(E)/net/lwip \
+            -I$(E)/include -I$(E)/lib -I$(E)/drivers -I$(E)/platform/wio -I$(E)/net/lwip \
             -I$(VERDIR) -DUX_WIO_RTOS=1 \
             -DCONFIG_ESH_CONSOLE_USB=1 -DCONFIG_ESH_UART_BAUD=115200 \
             -DCONFIG_ESH_TELNET_PORT=$(strip $(TELNET)) -DCONFIG_ESH_TELNET_PASSWORD=1 \

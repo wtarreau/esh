@@ -1285,6 +1285,16 @@ rm file...
     Removes files (use "rmdir" for directories).
         rm log.old notes.bak
 
+rtc [-s | -w]   (board)
+    A DS1307, DS3231 or DS3232 clock on the I2C bus (opened by "i2c
+    pins" first), whose battery keeps the time while the board is off.
+    Alone, shows its time in UTC and sets $RTC (seconds since 1970); -s
+    sets the board's clock from it, for when there is no network; -w
+    writes the board's clock to it, once set by ntp or "date -s". Status
+    1 if its time was never set or was lost (battery out). In autorun:
+        i2c pins 21 22; rtc -s
+        every 86400 rtc -w            # once a day, after ntp
+
 rmdir dir...
     Removes empty directories.
         rmdir logs
