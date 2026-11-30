@@ -262,6 +262,8 @@ int esh_run(struct esh_ctx *c, const char *text, int len)
 {
 	int r = esh_check(c, text, len);
 
+	/* an "exit" of an earlier run or session is over */
+	c->flow = FL_NONE;
 	if (r) {
 		c->err = r;
 		c->status = 2;
@@ -435,6 +437,8 @@ int esh_repl(struct esh_ctx *c)
 	line = esh_malloc(ESH_LINE_MAX);
 	if (!line)
 		return 1;
+	/* a new session after "exit" */
+	c->flow = FL_NONE;
 	while (c->flow != FL_EXIT) {
 		ps = esh_getvar(c, acc.len ? "PS2" : "PS1");
 		n = esh_readline(c, ps ? ps : "", line, ESH_LINE_MAX, NULL);
