@@ -1,0 +1,26 @@
+# options parsed by esh_getopt(): grouped flags, values glued or apart,
+# "--", "-" alone, unknown options and missing values
+printf 'one\nTwo\nthree\n' > f
+fgrep -in t f
+fgrep -ni -- t f
+echo "-x marks" > g
+fgrep -- -x g
+fgrep -c o f
+date -uv -d 2026-03-04 && echo "$YEAR-$MONTH-$DAY"
+date -u -d2026-05-06 +%F
+date -ud 2026-07-08 +%F
+echo "a:b:c" | read -F: x y z && echo "$x $y $z"
+echo "a:b:c" | read -F : x y && echo "$x $y"
+echo "line" | read -rp '' v && echo "v=$v"
+echo "q" | read -- w && echo "w=$w"
+head -n2 f
+head -n 1 f
+head -2 f
+tail -n1 f
+unset -v x; echo "x=$x"
+fn() { echo in fn; }
+unset -f fn; fn 2>/dev/null || echo "fn gone"
+fgrep -z t f; echo "status $?"
+read -t; echo "status $?"
+date -q; echo "status $?"
+http get -Z http://x/ 2>&1 | head -1; echo "status $?"

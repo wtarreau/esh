@@ -240,22 +240,25 @@ static int h_finish(struct http *h)
 	return r;
 }
 
-/* options -t type and -H header before the URL: the index of the URL */
-static int h_opts(int argc, char **argv, const char **type,
-                  char **hdrs, int *nhdrs)
+/* options -t type (spec "t:H:") and -H header before the URL: the index
+ * of the URL, -1 on error
+ */
+static int h_opts(struct esh_ctx *c, int argc, char **argv, const char *spec,
+                  const char **type, char **hdrs, int *nhdrs)
 {
-	int i;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int o;
 
 	*nhdrs = 0;
-	for (i = 1; i + 1 < argc && argv[i][0] == '-'; i += 2) {
-		if (!strcmp(argv[i], "-t"))
-			*type = argv[i + 1];
-		else if (!strcmp(argv[i], "-H") && *nhdrs < HTTP_HDRS)
-			hdrs[(*nhdrs)++] = argv[i + 1];
+	while ((o = esh_getopt(c, &g, argc, argv, spec)) != -1) {
+		if (o == 't')
+			*type = g.arg;
+		else if (o == 'H' && *nhdrs < HTTP_HDRS)
+			hdrs[(*nhdrs)++] = (char *)g.arg;
 		else
 			return -1;
 	}
-	return i < argc ? i : -1;
+	return g.ind < argc ? g.ind : -1;
 }
 
 static int h_get(struct esh_ctx *c, int argc, char **argv)
@@ -263,7 +266,7 @@ static int h_get(struct esh_ctx *c, int argc, char **argv)
 	struct http h;
 	const char *type = NULL;
 	char *hdrs[HTTP_HDRS];
-	int n, i = h_opts(argc, argv, &type, hdrs, &n);
+	int n, i = h_opts(c, argc, argv, "H:", &type, hdrs, &n);
 
 	h_init(&h, c);
 	if (i < 0 || i + 1 != argc)
@@ -286,7 +289,7 @@ static int h_post(struct esh_ctx *c, int argc, char **argv)
 	char *hdrs[HTTP_HDRS], *data = NULL, buf[256];
 	struct esh_io *in = NULL;
 	long len, cur, n;
-	int nh, i = h_opts(argc, argv, &type, hdrs, &nh), r = 1, k, ch;
+	int nh, i = h_opts(c, argc, argv, "t:H:", &type, hdrs, &nh), r = 1, k, ch;
 
 	h_init(&h, c);
 	if (i < 0 || argc - i > 2)
@@ -349,13 +352,16 @@ static int h_recv(struct esh_ctx *c, int argc, char **argv)
 	char name[ESH_PATH_MAX];
 	const char *url, *b, *e;
 	struct esh_io *f;
-	int nl = 0, r = 1;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int nl = 0, r = 1, o;
 
 	h_init(&h, c);
-	if (argc > 1 && !strcmp(argv[1], "-v")) {
+	while ((o = esh_getopt(c, &g, argc, argv, "v")) != -1) {
+		if (o == '?')
+			return esh_usage(c, "http");
 		h.verbose = 1;
-		argc--, argv++;
 	}
+	argc -= g.ind - 1, argv += g.ind - 1;
 	if (argc != 2 && argc != 3)
 		return esh_usage(c, "http");
 	url = argv[1];
@@ -601,33 +607,41 @@ static void httpd_task(void *arg)
  */
 static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 {
-	int i, port = 80, back = 0, quiet = 0;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int i, port = 80, back = 0, quiet = 0, o;
 	const char *dir = ".", *cmd = NULL;
 	struct httpd *d;
 	long size;
 	esh_int v;
 
-	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
-		if (!strcmp(argv[i], "-b"))
+	while ((o = esh_getopt(c, &g, argc, argv, "bqke:p:")) != -1) {
+		switch (o) {
+		case 'b':
 			back = 1;
-		else if (!strcmp(argv[i], "-q"))
+			break;
+		case 'q':
 			quiet = 1;
-		else if (!strcmp(argv[i], "-k")) {
+			break;
+		case 'k':
 			if (!bg) {
 				esh_eprintf(c, "httpd: none in the background\n");
 				return 1;
 			}
 			bg->stop = 1;
 			return 0;
-		} else if (!strcmp(argv[i], "-e") && i + 1 < argc) {
-			cmd = argv[++i];
-		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
-			if (esh_arg_int(c, argv[++i], &v) || v < 1 || v > 65535)
+		case 'e':
+			cmd = g.arg;
+			break;
+		case 'p':
+			if (esh_arg_int(c, g.arg, &v) || v < 1 || v > 65535)
 				return esh_usage(c, argv[0]);
 			port = v;
-		} else
+			break;
+		default:
 			return esh_usage(c, argv[0]);
+		}
 	}
+	i = g.ind;
 	if (i < argc)
 		dir = argv[i++];
 	if (i < argc)

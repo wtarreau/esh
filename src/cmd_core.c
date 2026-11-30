@@ -338,14 +338,15 @@ static int c_set(struct esh_ctx *c, int argc, char **argv)
 
 static int c_unset(struct esh_ctx *c, int argc, char **argv)
 {
-	int i = 1, fn = 0;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int i, fn = 0, o;
 
-	if (i < argc && !strcmp(argv[i], "-f")) {
-		fn = 1;
-		i++;
-	} else if (i < argc && !strcmp(argv[i], "-v"))
-		i++;
-	for (; i < argc; i++) {
+	while ((o = esh_getopt(c, &g, argc, argv, "fv")) != -1) {
+		if (o == '?')
+			return esh_usage(c, argv[0]);
+		fn = o == 'f';
+	}
+	for (i = g.ind; i < argc; i++) {
 		if (fn)
 			esh_func_unset(c, argv[i]);
 		else
@@ -463,27 +464,31 @@ static int c_source(struct esh_ctx *c, int argc, char **argv)
 static int c_read(struct esh_ctx *c, int argc, char **argv)
 {
 	struct esh_strbuf line = { NULL, 0, 0 };
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	const char *prompt = NULL, *ifs, *p, *s, *e;
-	int i, sep = 0, to = -1, r, nv;
+	int i, sep = 0, to = -1, r, nv, o;
 	esh_int v;
 
-	for (i = 1; i < argc; i++) {
-		if (!strcmp(argv[i], "-r")) {
-			;
-		} else if (!strcmp(argv[i], "-F") && i + 1 < argc) {
-			sep = argv[++i][0];
-		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
-			prompt = argv[++i];
-		} else if (!strcmp(argv[i], "-t") && i + 1 < argc) {
-			if (esh_arg_int(c, argv[++i], &v))
+	while ((o = esh_getopt(c, &g, argc, argv, "rF:p:t:")) != -1) {
+		switch (o) {
+		case 'r':
+			break;
+		case 'F':
+			sep = g.arg[0];
+			break;
+		case 'p':
+			prompt = g.arg;
+			break;
+		case 't':
+			if (esh_arg_int(c, g.arg, &v))
 				return 2;
 			to = v;
-		} else if (!strcmp(argv[i], "--")) {
-			i++;
 			break;
-		} else
-			break;
+		default:
+			return esh_usage(c, argv[0]);
+		}
 	}
+	i = g.ind;
 	r = esh_read_line(c, 0, &line, prompt, to);
 	nv = argc - i;
 	if (!nv) {

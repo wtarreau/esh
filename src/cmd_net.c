@@ -379,30 +379,31 @@ static int mq_str(struct esh_ctx *c, char *dst, int size, const char *src)
 
 static int mq_conn(struct esh_ctx *c, int argc, char **argv)
 {
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	char *colon;
 	esh_int v;
-	int i, r;
+	int r, o;
 
 	mq_lock();
 	ux_mqtt_close(&mq);
 	memset(&mqc, 0, sizeof(mqc));
 	mqc.port = 1883;
-	for (i = 1; i < argc - 1 && argv[i][0] == '-'; i += 2) {
-		if (!strcmp(argv[i], "-i"))
-			r = mq_str(c, mqc.id, sizeof(mqc.id), argv[i + 1]);
-		else if (!strcmp(argv[i], "-u"))
-			r = mq_str(c, mqc.user, sizeof(mqc.user), argv[i + 1]), mqc.has_user = 1;
-		else if (!strcmp(argv[i], "-P"))
-			r = mq_str(c, mqc.pass, sizeof(mqc.pass), argv[i + 1]), mqc.has_pass = 1;
-		else if (!strcmp(argv[i], "-k")) {
-			r = esh_arg_int(c, argv[i + 1], &v) || v < 0 || v > 65535;
+	while ((o = esh_getopt(c, &g, argc, argv, "i:u:P:k:")) != -1) {
+		if (o == 'i')
+			r = mq_str(c, mqc.id, sizeof(mqc.id), g.arg);
+		else if (o == 'u')
+			r = mq_str(c, mqc.user, sizeof(mqc.user), g.arg), mqc.has_user = 1;
+		else if (o == 'P')
+			r = mq_str(c, mqc.pass, sizeof(mqc.pass), g.arg), mqc.has_pass = 1;
+		else if (o == 'k') {
+			r = esh_arg_int(c, g.arg, &v) || v < 0 || v > 65535;
 			mqc.keep = v;
 		} else
 			r = 2;
 		if (r)
 			goto bad;
 	}
-	if (i != argc - 1 || mq_str(c, mqc.host, sizeof(mqc.host), argv[i]))
+	if (g.ind != argc - 1 || mq_str(c, mqc.host, sizeof(mqc.host), argv[g.ind]))
 		goto bad;
 	colon = strchr(mqc.host, ':');
 	if (colon) {
@@ -423,18 +424,19 @@ bad:
 static int mq_pub(struct esh_ctx *c, int argc, char **argv)
 {
 	struct esh_strbuf b = { NULL, 0, 0 };
-	int i, qos = 0, retain = 0, r;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int i, qos = 0, retain = 0, r, o;
 	ux_err_t e;
 
-	for (i = 1; i < argc && argv[i][0] == '-'; i++) {
-		if (!strcmp(argv[i], "-r"))
+	while ((o = esh_getopt(c, &g, argc, argv, "rq:")) != -1) {
+		if (o == 'r')
 			retain = 1;
-		else if (!strcmp(argv[i], "-q") && i + 1 < argc &&
-		         (!strcmp(argv[i + 1], "0") || !strcmp(argv[i + 1], "1")))
-			qos = argv[++i][0] - '0';
+		else if (o == 'q' && (!strcmp(g.arg, "0") || !strcmp(g.arg, "1")))
+			qos = g.arg[0] - '0';
 		else
 			return esh_usage(c, "mqtt");
 	}
+	i = g.ind;
 	if (argc - i < 2 || !*argv[i])
 		return esh_usage(c, "mqtt");
 	for (r = i + 1; r < argc; r++) {

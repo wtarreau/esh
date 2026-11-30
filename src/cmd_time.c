@@ -400,23 +400,25 @@ void esh_time_format(const char *tz, long long t, const char *fmt, char *buf, in
 static int c_date(struct esh_ctx *c, int argc, char **argv)
 {
 	const char *fmt = "%a %b %e %H:%M:%S %Z %Y", *when = NULL;
-	int i, utc = 0, set = 0, vars = 0, shown = 1;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	int i, utc = 0, set = 0, vars = 0, shown = 1, o;
 	long long now = esh_port_time(), t = now;
 	struct tm_ tm;
 	struct tz z;
 	char buf[128];
 
-	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
-		if (!strcmp(argv[i], "-u"))
+	while ((o = esh_getopt(c, &g, argc, argv, "uvd:s:")) != -1) {
+		if (o == 'u')
 			utc = 1;
-		else if (!strcmp(argv[i], "-v"))
+		else if (o == 'v')
 			vars = 1;
-		else if ((!strcmp(argv[i], "-d") || !strcmp(argv[i], "-s")) && i + 1 < argc && !when) {
-			set = argv[i][1] == 's';
-			when = argv[++i];
+		else if ((o == 'd' || o == 's') && !when) {
+			set = o == 's';
+			when = g.arg;
 		} else
 			return esh_usage(c, argv[0]);
 	}
+	i = g.ind;
 	if (vars)
 		shown = 0;
 	if (i < argc && argv[i][0] == '+') {

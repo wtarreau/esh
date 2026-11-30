@@ -573,19 +573,24 @@ static int head_io(struct esh_ctx *c, struct esh_io *io, long n)
  */
 static int lines_opt(struct esh_ctx *c, int argc, char **argv, esh_int *n)
 {
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	const char *v = NULL;
-	int i = 1;
+	int o;
 
 	*n = 10;
-	if (i < argc && !strcmp(argv[i], "-n") && i + 1 < argc)
-		v = argv[i + 1], i += 2;
-	else if (i < argc && !strncmp(argv[i], "-n", 2) && argv[i][2])
-		v = argv[i++] + 2;
-	else if (i < argc && argv[i][0] == '-' && argv[i][1] >= '0' && argv[i][1] <= '9')
-		v = argv[i++] + 1;
+	/* the old "-5" for "-n 5" */
+	if (argc > 1 && argv[1][0] == '-' && argv[1][1] >= '0' && argv[1][1] <= '9') {
+		v = argv[1] + 1;
+		g.ind = 2;
+	} else
+		while ((o = esh_getopt(c, &g, argc, argv, "n:")) != -1) {
+			if (o == '?')
+				return -1;
+			v = g.arg;
+		}
 	if (v && esh_arg_int(c, v, n))
 		return -1;
-	return *n < 0 ? -1 : i;
+	return *n < 0 ? -1 : g.ind;
 }
 
 /* head or tail's files (or stdin), each under a "==> name <==" line when
@@ -856,22 +861,17 @@ static int fg_file(struct esh_ctx *c, const char *f, const char *p, int flags, i
 static int c_fgrep(struct esh_ctx *c, int argc, char **argv)
 {
 	static const char opts[] = "vwcnih";
-	const char *p, *o;
-	int i, flags = 0, r = 0, named;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	const char *p;
+	int i, flags = 0, r = 0, named, o;
 	long total = 0;
 
-	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
-		if (!strcmp(argv[i], "--")) {
-			i++;
-			break;
-		}
-		for (o = argv[i] + 1; *o; o++) {
-			p = strchr(opts, *o);
-			if (!p)
-				return esh_usage(c, argv[0]);
-			flags |= 1 << (p - opts);
-		}
+	while ((o = esh_getopt(c, &g, argc, argv, opts)) != -1) {
+		if (o == '?')
+			return esh_usage(c, argv[0]);
+		flags |= 1 << (strchr(opts, o) - opts);
 	}
+	i = g.ind;
 	if (i >= argc)
 		return esh_usage(c, argv[0]);
 	p = argv[i++];

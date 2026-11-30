@@ -28,6 +28,7 @@ missing: cannot open
 status 2
 usage: fgrep [-vwcnih] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case, -h no file names)
 status 2
+fgrep: unknown option -q
 usage: fgrep [-vwcnih] string [file|-...] - lines holding the string (-v without, -w as a word, -c count, -n numbers, -i any case, -h no file names)
 status 2
 n=4
