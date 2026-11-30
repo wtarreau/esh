@@ -28,7 +28,6 @@
 #include "sh_port.h"
 
 #define MAX_JOBS  16
-#define CLOCK_SET 1704067200LL          /* 2024-01-01: the clock was set */
 
 struct job {
 	int id;                         /* 0: free slot */
@@ -239,7 +238,7 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 	if (is_time(when)) {
 		long long t;
 
-		if (now < CLOCK_SET) {
+		if (!ux_clock_valid(now)) {
 			sh_eprintf(c, "%s: the clock is not set (see ntp and date -s)\n", argv[0]);
 			return 1;
 		}

@@ -21,6 +21,7 @@
 #include "espux_hw.h"
 #include "espux_spi.h"
 #include "espux_rtc.h"
+#include "espux_sys.h"
 #include <time.h>
 #include "esh.h"
 #include "esh_priv.h"
@@ -622,8 +623,7 @@ static int c_rtc(struct sh_ctx *c, int argc, char **argv)
 		return sh_usage(c, argv[0]);
 	if (opt == 'w') {
 		t = port_time();
-		/* before 2024: never set */
-		if (t < 1704067200LL) {
+		if (!ux_clock_valid(t)) {
 			sh_eprintf(c, "rtc: the clock is not set (ntp, or date -s)\n");
 			return 1;
 		}
