@@ -248,8 +248,9 @@ static int spi_c_xfer(struct esh_ctx *c, int argc, char **argv)
 {
 	uint8_t tx[MAX_BYTES] __attribute__((aligned(4)));
 	uint8_t rx[MAX_BYTES] __attribute__((aligned(4)));
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	long hz = 1000000;
-	int i = 2, n, cs, mode = 0;
+	int n, cs, mode = 0, o;
 	ux_err_t e;
 	esh_int v;
 
@@ -262,17 +263,21 @@ static int spi_c_xfer(struct esh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	cs = v < 0 ? -1 : v;
-	for (; i + 1 < argc && argv[i][0] == '-' && argv[i][1] && !argv[i][2]; i += 2) {
-		if (esh_arg_int(c, argv[i + 1], &v))
+	/* the options after the chip select */
+	g.ind = 2;
+	while ((o = esh_getopt(c, &g, argc, argv, "f:m:")) != -1) {
+		if (o == '?')
+			return esh_usage(c, "spi");
+		if (esh_arg_int(c, g.arg, &v))
 			return 1;
-		if (argv[i][1] == 'f' && v >= 1000 && v <= 80000000)
+		if (o == 'f' && v >= 1000 && v <= 80000000)
 			hz = v;
-		else if (argv[i][1] == 'm' && v >= 0 && v <= 3)
+		else if (o == 'm' && v >= 0 && v <= 3)
 			mode = v;
 		else
 			return esh_usage(c, "spi");
 	}
-	n = get_bytes(c, "spi", argc, argv, i, tx);
+	n = get_bytes(c, "spi", argc, argv, g.ind, tx);
 	if (n <= 0)
 		return n ? 1 : esh_usage(c, "spi");
 	e = ux_spi_xfer(cs, hz, mode, tx, rx, n);
@@ -491,13 +496,20 @@ static float pwm_duty(struct esh_ctx *c, const char *s, unsigned long freq)
  */
 static int pwm_fade(struct esh_ctx *c, int argc, char **argv)
 {
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	struct pwm_pin *p;
-	int pin, sq = 0, a = 2;
+	int pin, sq = 0, a, o;
 	esh_int ms;
 	float d;
 
-	if (argc > 2 && !strcmp(argv[2], "-q"))
-		sq = 1, a = 3;
+	/* "pwm fade [-q] ...": the options after "fade" */
+	g.ind = 2;
+	while ((o = esh_getopt(c, &g, argc, argv, "q")) != -1) {
+		if (o == '?')
+			return esh_usage(c, argv[0]);
+		sq = 1;
+	}
+	a = g.ind;
 	if (argc != a + 3)
 		return esh_usage(c, argv[0]);
 	if (pin_arg(c, argv[a], &pin) || esh_arg_int(c, argv[a + 1], &ms))
@@ -618,11 +630,17 @@ static int c_pwm(struct esh_ctx *c, int argc, char **argv)
  */
 static int c_rtc(struct esh_ctx *c, int argc, char **argv)
 {
-	char opt = argc == 2 && argv[1][0] == '-' && !argv[1][2] ? argv[1][1] : 0;
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	long long t;
 	ux_err_t e;
+	int opt = 0, o;
 
-	if (argc > 2 || (argc == 2 && opt != 's' && opt != 'w'))
+	while ((o = esh_getopt(c, &g, argc, argv, "sw")) != -1) {
+		if (o == '?' || opt)
+			return esh_usage(c, argv[0]);
+		opt = o;
+	}
+	if (g.ind != argc)
 		return esh_usage(c, argv[0]);
 	if (opt == 'w') {
 		t = esh_port_time();
@@ -701,21 +719,25 @@ static int clcd_size(struct esh_ctx *c, const char *s, struct ux_hd_cfg *cfg)
 	return 0;
 }
 
-/* clcd i2c|gpio|595 COLSxROWS args... [-m map] */
+/* clcd i2c|gpio|595 [-m map] COLSxROWS args... */
 static int clcd_open(struct esh_ctx *c, int argc, char **argv)
 {
+	struct esh_getopt g = ESH_GETOPT_INIT;
 	struct ux_hd_cfg cfg;
 	ux_err_t e;
 	esh_int v;
-	int i, n;
+	int i, n, o;
 
 	memset(&cfg, 0, sizeof(cfg));
 	cfg.pins[2] = -1;
-	if (argc >= 4 && !strcmp(argv[argc - 2], "-m")) {
-		cfg.map = argv[argc - 1];
-		argc -= 2;
-	}
 	cfg.bus = argv[0][0] == 'i' ? UX_HD_I2C : argv[0][0] == 'g' ? UX_HD_GPIO : UX_HD_595;
+	while ((o = esh_getopt(c, &g, argc, argv, "m:")) != -1) {
+		if (o == '?')
+			return esh_usage(c, "clcd");
+		cfg.map = g.arg;
+	}
+	/* argv[1] the size, as without options */
+	argc -= g.ind - 1, argv += g.ind - 1;
 	n = argc - 2;
 	if (argc < 2 || clcd_size(c, argv[1], &cfg))
 		return argc < 2 ? esh_usage(c, "clcd") : 1;
@@ -829,10 +851,10 @@ static int clcd_close(struct esh_ctx *c, int argc, char **argv)
 }
 
 static const struct esh_subcmd clcd_sub[] = {
-	{ "i2c",    clcd_open,   "i2c COLSxROWS [addr] [-m map] - a PCF8574 backpack on the I2C bus "
+	{ "i2c",    clcd_open,   "i2c [-m map] COLSxROWS [addr] - a PCF8574 backpack on the I2C bus "
 	                         "(i2c pins first), at 0x27 by default" },
 	{ "gpio",   clcd_open,   "gpio COLSxROWS rs e d4 d5 d6 d7 - wired in 4 bits" },
-	{ "595",    clcd_open,   "595 COLSxROWS data clock [latch] [-m map] - through a 74HC595, "
+	{ "595",    clcd_open,   "595 [-m map] COLSxROWS data clock [latch] - through a 74HC595, "
 	                         "2 wires without latch" },
 	{ "print",  clcd_print,  "print x y text... - text at column x of line y (from 0)" },
 	{ "clear",  clcd_clear,  "clear - clears the display" },
@@ -855,14 +877,16 @@ static int c_clcd(struct esh_ctx *c, int argc, char **argv)
 		esh_puts(c, "none\n");
 		return 0;
 	}
-	esh_printf(c, "%s %dx%d", bus[cfg.bus], cfg.cols, cfg.rows);
+	/* as typed to set it up */
+	esh_printf(c, "%s", bus[cfg.bus]);
+	if (cfg.map)
+		esh_printf(c, " -m %s", cfg.map);
+	esh_printf(c, " %dx%d", cfg.cols, cfg.rows);
 	if (cfg.bus == UX_HD_I2C)
 		esh_printf(c, " 0x%02x", cfg.addr);
 	n = cfg.bus == UX_HD_GPIO ? 6 : cfg.pins[2] >= 0 ? 3 : 2;
 	for (i = 0; cfg.bus != UX_HD_I2C && i < n; i++)
 		esh_printf(c, " %d", cfg.pins[i]);
-	if (cfg.map)
-		esh_printf(c, " -m %s", cfg.map);
 	esh_puts(c, "\n");
 	return 0;
 }

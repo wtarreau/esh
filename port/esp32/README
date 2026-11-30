@@ -207,7 +207,7 @@ Commands of this port
     i2c write addr byte...
     rtc [-s|-w]                 DS1307/DS3231 clock on that bus: shows
                                 it, -s sets the clock, -w writes it
-    clcd i2c 16x2 [addr] [-m map]   HD44780 character LCD on a PCF8574
+    clcd i2c [-m map] 16x2 [addr]   HD44780 character LCD on a PCF8574
                                 backpack (0x27), after "i2c pins"; or
     clcd gpio 16x2 rs e d4 d5 d6 d7, clcd 595 16x2 data clock [latch]
                                 (74HC595, 2 wires without latch); then
