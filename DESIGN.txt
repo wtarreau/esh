@@ -25,7 +25,7 @@ the way they are.
   - Portable C99 with a thin port layer (include/sh_port.h). The core
     only uses a few string functions, strtol/atoi and an allocator; it
     has its own printf-like formatter.
-  - All the state lives in struct sh_ctx (except the registered command
+  - All the state lives in struct esh_ctx (except the registered command
     tables), which allows several sessions (UART + telnet) but is not a
     requirement: sharing one shell between consoles is fine too. It was
     kept because it is cheap. Removing it would only drop a parameter
@@ -49,9 +49,9 @@ the way they are.
   src/expr.c           integer expressions
   src/vars.c           variables, local frames, functions
   src/io.c             I/O objects, descriptors, console, printf helpers
-  src/format.c         sh_snprintf()/sh_vsnprintf()
+  src/format.c         esh_snprintf()/esh_vsnprintf()
   src/lineedit.c       line editor, history, completion
-  src/shell.c          contexts, command registry, REPL, sh_run/sh_source
+  src/shell.c          contexts, command registry, REPL, esh_run/esh_source
   src/util.c           string buffers, glob matching, misc helpers
   src/cmd_*.c          builtins: core, files, edit, net
   port/unix/           Unix port: compat.h (libc/nolibc), port_unix.c
@@ -73,12 +73,12 @@ the rest of a construct is simply skipped by parsing it.
   - No AST means no memory proportional to the script size besides the
     text itself, and no separate compiler. The price is that loops
     re-tokenize their body at each iteration: the source pointer is
-    saved at the loop start (struct sh_src is copied) and restored for
+    saved at the loop start (struct esh_src is copied) and restored for
     each iteration. This is fast enough on small targets for console
     use.
   - Functions keep a copy of their text (from "{" to "}" or the end of
     whatever compound command forms the body) and run it with
-    exec_text(). Functions are reference-counted so that redefining a
+    esh_exec_text(). Functions are reference-counted so that redefining a
     function while it runs is safe.
   - Words are returned by the lexer as raw spans (quotes included) and
     only expanded when the command really runs, so skipping never
@@ -92,7 +92,7 @@ the rest of a construct is simply skipped by parsing it.
     here-doc state (below) is saved and restored around this. This
     double parse is the main cost of the approach; it only affects
     compound commands that are executed.
-  - Here-documents: when "<<EOF" is parsed, heredoc_locate() searches
+  - Here-documents: when "<<EOF" is parsed, esh_heredoc_locate() searches
     the body after the end of the current line (or after the previous
     here-doc of the same line), and records in the source state where
     the body ends (hd_end) and where the operator was (hd_op). The lexer
@@ -100,17 +100,17 @@ the rest of a construct is simply skipped by parsing it.
     Bodies before hd_op (when a compound body is re-executed) are not
     affected.
   - Before running anything, a whole script (file, -c string, REPL
-    input, edit buffer) is parsed once with ex=0 by sh_check(): syntax
+    input, edit buffer) is parsed once with ex=0 by esh_check(): syntax
     errors are reported before anything runs, and the REPL uses the
-    same pass to detect incomplete input (SH_EINCOMPLETE), in which
+    same pass to detect incomplete input (ESH_EINCOMPLETE), in which
     case it reads more lines with the PS2 prompt. Unterminated quotes,
     missing fi/done/esac, here-docs without delimiter and trailing
     backslashes or operators are all detected this way.
 
 Errors and control flow are two separate states in the context:
 
-  - c->err (SH_ESYNTAX, SH_EINCOMPLETE, SH_EINTR, SH_EFATAL): unwinds
-    everything up to the top level, where sh_finish() reports and resets
+  - c->err (ESH_ESYNTAX, ESH_EINCOMPLETE, ESH_EINTR, ESH_EFATAL): unwinds
+    everything up to the top level, where esh_finish() reports and resets
     it. Fatal errors are bad ${..}, arithmetic errors in $((..)),
     runaway recursion; at the prompt they only abort the current line.
   - c->flow (FL_BREAK/CONTINUE with a count, FL_RETURN, FL_EXIT): turns
@@ -130,14 +130,14 @@ Errors and control flow are two separate states in the context:
     used "#3" for file handles, which required a special case here; it
     was replaced by Bourne-style descriptors, see section 7.)
   - The scanners for quotes, ${..}, $(..) and $((..)) are mutually
-    recursive; their depth is bounded by SH_MAX_NEST so that hostile
+    recursive; their depth is bounded by ESH_MAX_NEST so that hostile
     input cannot exhaust a small stack. Backquotes are not supported.
 
 
 5. Expansion and simplifications
 --------------------------------
 
-expand() works in four modes: X_FIELDS (command words: quote removal and
+esh_expand() works in four modes: X_FIELDS (command words: quote removal and
 field splitting), X_STR (assignments, redirection targets: one string),
 X_PAT (case patterns and ${x#pat}: quoted glob characters are escaped),
 X_HD (here-docs and arithmetic: only $ and \ are special).
@@ -154,7 +154,7 @@ Deliberate simplifications, to keep the code small:
     kept, which is convenient on a device. Only break/continue/return/
     exit are confined to $(..).
   - Pipelines run their stages sequentially: each stage's output is
-    collected in a memory buffer (bounded by SH_CAPTURE_MAX) which
+    collected in a memory buffer (bounded by ESH_CAPTURE_MAX) which
     becomes the next stage's input. There is no concurrency at all, so
     no scheduler is needed.
   - No eval, no background jobs, no arrays, no export/environment, no
@@ -183,15 +183,15 @@ expanded first (X_HD), then the text is evaluated.
 7. I/O objects, descriptors and redirections
 --------------------------------------------
 
-Everything a command reads or writes is a struct sh_io (getch/write/
+Everything a command reads or writes is a struct esh_io (getch/write/
 seek/close operations): the console, files, memory buffers, sockets, the
-null device. The context has a descriptor table c->fd[0..SH_MAX_FD-1].
-Commands only use their stdin/stdout/stderr (sh_getc(c, 0, ...),
-sh_write(c, 1, ...)); everything else is done by redirections, exactly
+null device. The context has a descriptor table c->fd[0..ESH_MAX_FD-1].
+Commands only use their stdin/stdout/stderr (esh_getc(c, 0, ...),
+esh_write(c, 1, ...)); everything else is done by redirections, exactly
 like in the Bourne shell. This principle replaced the initial "#3"
 handles which every command had to accept as an argument.
 
-  - I/O objects are reference-counted: sh_io_init() gives the creator
+  - I/O objects are reference-counted: esh_io_init() gives the creator
     one reference, each descriptor holds one. "exec 4>&3; exec 3>&-"
     leaves fd 4 working. close() is called on the last unref. Static
     objects (console, null device) have no close() and are immortal.
@@ -207,11 +207,11 @@ handles which every command had to accept as an argument.
     a variable (trailing newlines removed), "<@var" reads a variable.
     "/dev/null" and "/dev/tcp/host/port" are recognized by name.
   - $(..) installs a capture buffer on fd 1 with its own reference, so
-    "exec 4>&1" inside it is safe; bufio_take() copies the data if the
+    "exec 4>&1" inside it is safe; esh_bufio_take() copies the data if the
     buffer is still referenced.
-  - Files go through the port's file system (port_fs_*), with a small
+  - Files go through the port's file system (esh_port_fs_*), with a small
     read buffer in the core. Each context has a current directory
-    (c->cwd); sh_path() resolves names against it, so ports only see
+    (c->cwd); esh_path() resolves names against it, so ports only see
     clean paths from the root and cannot be escaped with "..".
 
 Console specifics:
@@ -222,12 +222,12 @@ Console specifics:
     ^D on an empty line is EOF, ^C interrupts; with a timeout, only the
     first key is waited for. "inkey" reads raw keys. Unread input is
     dropped at the end of the command line.
-  - ^C while commands run: sh_break() polls the console at most every
+  - ^C while commands run: esh_break() polls the console at most every
     50 ms without blocking. Other keys typed meanwhile are kept in a
     small type-ahead buffer. Loops, sleep, network waits and long
-    commands call sh_break(). Ports also get port_yield() there (feed
+    commands call esh_break(). Ports also get esh_port_yield() there (feed
     watchdogs).
-  - SH_STREAM_CRLF translates "\n" for serial/telnet consoles; the Unix
+  - ESH_STREAM_CRLF translates "\n" for serial/telnet consoles; the Unix
     terminal keeps OPOST for that.
 
 
@@ -244,15 +244,15 @@ Console specifics:
     level of "function call + $(..)" goes through it twice, so about
     2.2 kB (4 kB on x86_64).
     Large per-command arrays were moved to the heap and the biggest
-    parse functions are SH_NOINLINE so that their frames do not add up.
-    SH_MAX_DEPTH (calls, $(..), source) and SH_MAX_NEST (compound
+    parse functions are ESH_NOINLINE so that their frames do not add up.
+    ESH_MAX_DEPTH (calls, $(..), source) and ESH_MAX_NEST (compound
     commands, expansions, expressions, quote scanning) protect the
     stack: lower them on small targets (PORTING.txt). As frame sizes
-    vary between architectures, sh_set_stack() adds a guard: the
-    outermost exec_text() records the stack position, and the places
+    vary between architectures, esh_set_stack() adds a guard: the
+    outermost esh_exec_text() records the stack position, and the places
     that bound the depth also compare the stack used since then with
     the limit given by the port.
-  - Glob matching (pmatch()) is iterative and only backtracks on the
+  - Glob matching (esh_pmatch()) is iterative and only backtracks on the
     last '*', so it is linear and uses no stack.
   - Code size of the full core at -Os (measured with the bare
     cross-compilers, without libc): ESP8266 lx106 48.6 kB, rv32imc
@@ -269,16 +269,16 @@ exists because small libcs have reduced printf implementations (nolibc
 has no flags/precision/'*') or heavy ones. nolibc's snprintf was
 considered but is only ~250 bytes smaller and lacks what is needed. The
 printf builtin copies each conversion specification as is and lets
-sh_snprintf() do the work (see sb_printf()).
+esh_snprintf() do the work (see esh_sb_printf()).
 
 
 10. Ports
 ---------
 
-A port provides time, a file system, optionally sockets (SH_NET),
-and console streams (struct sh_stream: getch with timeout/poll, write,
+A port provides time, a file system, optionally sockets (ESH_NET),
+and console streams (struct esh_stream: getch with timeout/poll, write,
 optional mode() for raw/cooked switching and ctl() for stty). It creates
-one context per console with sh_new() and calls sh_repl().
+one context per console with esh_new() and calls esh_repl().
 
 Unix port specifics:
 
@@ -293,7 +293,7 @@ Unix port specifics:
     are accepted.
   - Files are plain descriptors (no stdio FILE).
   - Names which are neither functions nor builtins run external
-    programs (unix_exec(), registered with sh_set_notfound()). The
+    programs (unix_exec(), registered with esh_set_notfound()). The
     child inherits the terminal when stdin/stdout/stderr are the real
     console; otherwise its stdin is a memfd filled with the shell's
     stdin and its stdout/stderr go through pipes to the shell's fd 1/2,
@@ -312,14 +312,14 @@ shell blocks while waiting for input; the NONOS SDK is not suitable.
 11. Commands
 ------------
 
-  - A command is int fn(struct sh_ctx *, argc, argv) returning the exit
-    status, registered in a table with SH_CMD_TABLE() and sh_register().
-    sh_subcmd() dispatches "cmd sub args". The help string is the usage
-    line shown by "help cmd" and on errors (sh_usage()).
+  - A command is int fn(struct esh_ctx *, argc, argv) returning the exit
+    status, registered in a table with ESH_CMD_TABLE() and esh_register().
+    esh_subcmd() dispatches "cmd sub args". The help string is the usage
+    line shown by "help cmd" and on errors (esh_usage()).
   - Conventions: read stdin and write stdout (never take a descriptor
     argument, redirections are there for that); errors go to stderr
     with a message, a failure must never be silent; long operations
-    call sh_break(); numeric arguments use sh_arg_int() which also
+    call esh_break(); numeric arguments use esh_arg_int() which also
     accepts expressions ("mem read base+4"); results meant to be
     captured are printed alone (n=$(size f)), or stored in variables.
   - Lookup order: functions, builtins, then the port's notfound hook.
@@ -357,6 +357,18 @@ shell blocks while waiting for input; the NONOS SDK is not suitable.
   - Code style: Linux kernel style (tabs, K&R braces), comments where
     the code is not obvious, no dead runtime checks for impossible
     conditions (explain them in a comment instead).
+  - Names: esh is a library linked into other applications (to give
+    them a console and remote access, or as SHELL in ebasic), so every
+    symbol it exports starts with "esh_": the API (esh_new, esh_run,
+    esh_printf...), the hooks a port provides (esh_port_ms,
+    esh_port_fs_open...), the command tables of the ports (esh_hw_cmds)
+    and the core's internal functions shared between its files
+    (esh_lex_next, esh_sb_add...). Macros and types follow (ESH_*,
+    struct esh_ctx). Only the header file names (sh.h, sh_port.h...)
+    and their include guards stay. Before, the hooks' names (port_ms,
+    port_time, port_fs_*) were those of ebasic's, with other meanings,
+    and words such as expand() or pmatch() could clash with anything.
+    "nm -g --defined-only" on the objects checks it.
 
 
 14. Known limitations and ideas
@@ -365,7 +377,7 @@ shell blocks while waiting for input; the NONOS SDK is not suitable.
   - Only one console reads at a time in a context; there is no job
     control, so a command waiting on a socket blocks the console (^C
     still works).
-  - SH_MAX_FD is limited to 10 because redirections only parse a single
+  - ESH_MAX_FD is limited to 10 because redirections only parse a single
     digit.
   - No backquotes, no "local -", no "set -e", no traps.
   - Possible extensions: "read -u fd" style shortcuts if

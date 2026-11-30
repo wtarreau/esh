@@ -29,7 +29,7 @@ static struct esh_config cfg;
 
 /* ---- console: UART0 or the USB Serial/JTAG port (espux) ---- */
 
-#if SH_DISP
+#if ESH_DISP
 static volatile int con_lcd;    /* the console drawn on the display */
 static int typed_lcd;           /* the last key came from the BT keyboard */
 #endif
@@ -45,14 +45,14 @@ static int con_key(int to)
 		slice = to < 0 || to > 20 ? 20 : to;
 		c = ux_console_getc(slice);
 		if (c >= 0) {
-#if SH_DISP
+#if ESH_DISP
 			typed_lcd = 0;
 #endif
 			return c;
 		}
 		c = esh_bt_key();
 		if (c >= 0) {
-#if SH_DISP
+#if ESH_DISP
 			typed_lcd = 1;
 #endif
 			return c;
@@ -60,19 +60,19 @@ static int con_key(int to)
 		if (to >= 0) {
 			to -= slice;
 			if (to <= 0)
-				return SH_TIMEOUT;
+				return ESH_TIMEOUT;
 		}
 	}
 #else
 	int c = ux_console_getc(to);
 
-	return c < 0 ? SH_TIMEOUT : c;
+	return c < 0 ? ESH_TIMEOUT : c;
 #endif
 }
 
-static int con_getch(struct sh_stream *s, int to)
+static int con_getch(struct esh_stream *s, int to)
 {
-#if SH_DISP
+#if ESH_DISP
 	/* on the display: its answers first, then the keys, the cursor
 	 * blinking meanwhile
 	 */
@@ -80,29 +80,29 @@ static int con_getch(struct sh_stream *s, int to)
 
 	if (!con_lcd)
 		return con_key(to);
-	if ((c = sh_disp_con_reply()) >= 0)
+	if ((c = esh_disp_con_reply()) >= 0)
 		return c;
 	if (!to)
 		return con_key(0);
 	for (;;) {
-		sh_disp_con_cursor(on = !on);
+		esh_disp_con_cursor(on = !on);
 		slice = to < 0 || to > 400 ? 400 : to;
 		c = con_key(slice);
-		if (c != SH_TIMEOUT || (to >= 0 && (to -= slice) <= 0))
+		if (c != ESH_TIMEOUT || (to >= 0 && (to -= slice) <= 0))
 			break;
 	}
 	if (on)
-		sh_disp_con_cursor(0);
+		esh_disp_con_cursor(0);
 	return c;
 #else
 	return con_key(to);
 #endif
 }
 
-static int con_write(struct sh_stream *s, const void *buf, int len)
+static int con_write(struct esh_stream *s, const void *buf, int len)
 {
-#if SH_DISP
-	if (con_lcd && sh_disp_con_write(buf, len) >= 0)
+#if ESH_DISP
+	if (con_lcd && esh_disp_con_write(buf, len) >= 0)
 		return len;
 #endif
 	return ux_console_write(buf, len);
@@ -110,44 +110,44 @@ static int con_write(struct sh_stream *s, const void *buf, int len)
 
 /* stty speed */
 /* "esh ready", with the firmware's version when it gives one */
-static void banner(struct sh_ctx *c)
+static void banner(struct esh_ctx *c)
 {
 	if (cfg.version)
-		sh_printf(c, "esh %s ready. Type 'help' for commands.\n", cfg.version);
+		esh_printf(c, "esh %s ready. Type 'help' for commands.\n", cfg.version);
 	else
-		sh_puts(c, "esh ready. Type 'help' for commands.\n");
+		esh_puts(c, "esh ready. Type 'help' for commands.\n");
 }
 
-static int con_ctl(struct sh_stream *s, int op, long *val)
+static int con_ctl(struct esh_stream *s, int op, long *val)
 {
 	long v;
 
 	/* the UART and the USB port never change the bytes */
-	if (op == SH_CTL_BINARY)
+	if (op == ESH_CTL_BINARY)
 		return 0;
-#if SH_DISP
+#if ESH_DISP
 	/* the display's width, for the line editor */
-	if (op == SH_CTL_GET_COLS) {
+	if (op == ESH_CTL_GET_COLS) {
 		if (!con_lcd)
 			return -1;
-		*val = sh_disp_con_cols();
+		*val = esh_disp_con_cols();
 		return 0;
 	}
 #endif
-	if (op == SH_CTL_GET_SPEED) {
+	if (op == ESH_CTL_GET_SPEED) {
 		v = ux_console_speed();
 		if (v < 0)
 			return -1;
 		*val = v;
 		return 0;
 	}
-	if (op != SH_CTL_SET_SPEED)
+	if (op != ESH_CTL_SET_SPEED)
 		return -1;
 	return ux_console_set_speed(*val) == UX_OK ? 0 : -1;
 }
 
-static struct sh_stream con = {
-	con_getch, con_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, con_ctl
+static struct esh_stream con = {
+	con_getch, con_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, con_ctl
 };
 
 /* messages from esh, lines ending with LF: on the console it reads,
@@ -170,12 +170,12 @@ static void msg(const char *s)
 		con.write(&con, s, strlen(s));
 }
 
-#if SH_DISP
+#if ESH_DISP
 /* ctty [lcd [8|16] | serial]: where the console's text goes, the keys
  * coming from everywhere; alone: where the last key came from (the
  * Bluetooth keyboard types on the display)
  */
-static int c_ctty(struct sh_ctx *c, int argc, char **argv)
+static int c_ctty(struct esh_ctx *c, int argc, char **argv)
 {
 	int lcd, fh = 16;
 
@@ -185,34 +185,34 @@ static int c_ctty(struct sh_ctx *c, int argc, char **argv)
 		lcd = 1;
 		if (argc == 3) {
 			if (strcmp(argv[2], "8") && strcmp(argv[2], "16"))
-				return sh_usage(c, argv[0]);
+				return esh_usage(c, argv[0]);
 			fh = argv[2][0] == '8' ? 8 : 16;
 		}
 	} else if (!strcmp(argv[1], "serial") && argc == 2)
 		lcd = 0;
 	else
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (lcd == con_lcd && argc < 3)
 		return 0;
-	if (lcd && sh_disp_con_open(fh) < 0) {
-		sh_eprintf(c, "ctty: no display\n");
+	if (lcd && esh_disp_con_open(fh) < 0) {
+		esh_eprintf(c, "ctty: no display\n");
 		return 1;
 	}
 	if (!lcd) {
 		con_lcd = 0;
-		sh_disp_con_close();
+		esh_disp_con_close();
 		ux_console_write("\r\n", 2);
 	} else
 		con_lcd = 1;
 	return 0;
 }
 
-SH_CMD_TABLE(ctty_cmds,
+ESH_CMD_TABLE(esh_ctty_cmds,
 	{ "ctty", c_ctty, "ctty [lcd [8|16] | serial] - the console on the display or the serial port" },
 );
 #endif
 
-struct sh_stream *esh_console(void)
+struct esh_stream *esh_boot_console(void)
 {
 	return cfg.console == ESH_CONSOLE_NONE ? NULL : &con;
 }
@@ -223,21 +223,21 @@ int esh_stack(void)
 }
 
 /* a shell on stream s, with the configured settings */
-struct sh_ctx *esh_new_shell(struct sh_stream *s)
+struct esh_ctx *esh_new_shell(struct esh_stream *s)
 {
-	struct sh_ctx *c = sh_new(s);
+	struct esh_ctx *c = esh_new(s);
 
 	if (c) {
-		sh_set_stack(c, cfg.stack - STACK_RESERVE);
+		esh_set_stack(c, cfg.stack - STACK_RESERVE);
 		if (cfg.tz && *cfg.tz)
-			sh_setvar(c, "TZ", cfg.tz);
+			esh_setvar(c, "TZ", cfg.tz);
 	}
 	return c;
 }
 
 static void console_task(void *arg)
 {
-	struct sh_ctx *c = esh_new_shell(&con);
+	struct esh_ctx *c = esh_new_shell(&con);
 	void *f;
 
 	if (!c) {
@@ -249,13 +249,13 @@ static void console_task(void *arg)
 	 */
 	if (cfg.autorun && esh_buttons_held())
 		msg("esh: button held, autorun skipped\n");
-	else if (cfg.autorun && (f = port_fs_open(cfg.autorun, "r"))) {
-		port_fs_close(f);
-		sh_source(c, cfg.autorun, 0, NULL);
+	else if (cfg.autorun && (f = esh_port_fs_open(cfg.autorun, "r"))) {
+		esh_port_fs_close(f);
+		esh_source(c, cfg.autorun, 0, NULL);
 	}
 	banner(c);
 	for (;;)
-		sh_repl(c);	/* "exit" starts a new prompt */
+		esh_repl(c);	/* "exit" starts a new prompt */
 }
 
 /* ---- telnet password ---- */
@@ -312,7 +312,7 @@ static void pw_init(void)
 #if UX_HAVE_NET
 
 struct tsession {
-	struct sh_stream s;
+	struct esh_stream s;
 	int sock, tstate, len, pos;
 	int binary;                     /* no CR handling, IAC doubled */
 	unsigned char buf[128];
@@ -323,7 +323,7 @@ static SemaphoreHandle_t sessions;	/* free session slots */
 /* bytes from the client, without the telnet commands; the LF or NUL that
  * clients send after CR is dropped, but in binary mode
  */
-static int tel_getch(struct sh_stream *s, int timeout_ms)
+static int tel_getch(struct esh_stream *s, int timeout_ms)
 {
 	struct tsession *t = s->priv;
 	unsigned char ch;
@@ -364,30 +364,30 @@ static int tel_getch(struct sh_stream *s, int timeout_ms)
 				break;
 			}
 		}
-		n = port_sock_recv(t->sock, t->buf, sizeof(t->buf), timeout_ms);
-		if (n == SH_TIMEOUT)
-			return SH_TIMEOUT;
+		n = esh_port_sock_recv(t->sock, t->buf, sizeof(t->buf), timeout_ms);
+		if (n == ESH_TIMEOUT)
+			return ESH_TIMEOUT;
 		if (n <= 0)
-			return SH_EOF;
+			return ESH_EOF;
 		t->len = n;
 		t->pos = 0;
 	}
 }
 
-static int tel_write(struct sh_stream *s, const void *buf, int len)
+static int tel_write(struct esh_stream *s, const void *buf, int len)
 {
 	struct tsession *t = s->priv;
 	const unsigned char *p = buf, *e;
 	int n, done = 0;
 
 	if (!t->binary)
-		return port_sock_send(t->sock, buf, len);
+		return esh_port_sock_send(t->sock, buf, len);
 	/* 255 is telnet's IAC: sent twice */
 	while (done < len) {
 		e = memchr(p + done, 255, len - done);
 		n = e ? e - (p + done) + 1 : len - done;
-		if (port_sock_send(t->sock, p + done, n) != n ||
-		    (e && port_sock_send(t->sock, e, 1) != 1))
+		if (esh_port_sock_send(t->sock, p + done, n) != n ||
+		    (e && esh_port_sock_send(t->sock, e, 1) != 1))
 			return -1;
 		done += n;
 	}
@@ -397,19 +397,19 @@ static int tel_write(struct sh_stream *s, const void *buf, int len)
 /* binary mode: asked to the client (WILL and DO TRANSMIT-BINARY), so that
  * it neither adds nor removes anything around CR
  */
-static int tel_ctl(struct sh_stream *s, int op, long *val)
+static int tel_ctl(struct esh_stream *s, int op, long *val)
 {
 	struct tsession *t = s->priv;
 	unsigned char nego[6] = { 255, 251, 0, 255, 253, 0 };
 
-	if (op != SH_CTL_BINARY)
+	if (op != ESH_CTL_BINARY)
 		return -1;
 	if (!*val) {
 		nego[1] = 252;
 		nego[4] = 254;
 	}
 	t->binary = 0;
-	port_sock_send(t->sock, nego, sizeof(nego));
+	esh_port_sock_send(t->sock, nego, sizeof(nego));
 	t->binary = *val != 0;
 	return 0;
 }
@@ -462,15 +462,15 @@ static void session_task(void *arg)
 	/* IAC WILL ECHO, IAC WILL SUPPRESS-GO-AHEAD: character mode */
 	static const unsigned char nego[] = { 255, 251, 1, 255, 251, 3 };
 	struct tsession *t = arg;
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 
-	port_sock_send(t->sock, nego, sizeof(nego));
+	esh_port_sock_send(t->sock, nego, sizeof(nego));
 	if (!tel_login(t) && (c = esh_new_shell(&t->s))) {
 		banner(c);
-		sh_repl(c);
-		sh_destroy(c);
+		esh_repl(c);
+		esh_destroy(c);
 	}
-	port_sock_close(t->sock);
+	esh_port_sock_close(t->sock);
 	free(t);
 	xSemaphoreGive(sessions);
 	vTaskDelete(NULL);
@@ -482,10 +482,10 @@ static void telnet_task(void *arg)
 	char peer[24];
 	int l, sock;
 
-	while ((l = port_tcp_listen(cfg.telnet_port)) < 0)
+	while ((l = esh_port_tcp_listen(cfg.telnet_port)) < 0)
 		ux_sleep_ms(1000);
 	for (;;) {
-		sock = port_tcp_accept(l, -1, peer, sizeof(peer));
+		sock = esh_port_tcp_accept(l, -1, peer, sizeof(peer));
 		if (sock < 0)
 			continue;
 		t = NULL;
@@ -495,19 +495,19 @@ static void telnet_task(void *arg)
 				xSemaphoreGive(sessions);
 		}
 		if (!t) {
-			port_sock_send(sock, "esh: too many sessions\r\n", 24);
-			port_sock_close(sock);
+			esh_port_sock_send(sock, "esh: too many sessions\r\n", 24);
+			esh_port_sock_close(sock);
 			continue;
 		}
 		t->sock = sock;
 		t->s.getch = tel_getch;
 		t->s.write = tel_write;
 		t->s.ctl = tel_ctl;
-		t->s.flags = SH_STREAM_TTY | SH_STREAM_CRLF;
+		t->s.flags = ESH_STREAM_TTY | ESH_STREAM_CRLF;
 		t->s.priv = t;
 		if (xTaskCreate(session_task, "esh-telnet", UX_STACK(cfg.stack), t, 1, NULL) != pdPASS) {
 			xSemaphoreGive(sessions);
-			port_sock_close(sock);
+			esh_port_sock_close(sock);
 			free(t);
 		}
 	}
@@ -526,11 +526,11 @@ int esh_start(const struct esh_config *conf)
 	started = 1;
 	cfg = conf ? *conf : def;
 	if (cfg.version)
-		sh_version = cfg.version;
+		esh_version = cfg.version;
 	esh_fs_init();
-	esp_cmds_register();
-#if SH_DISP
-	sh_register(&ctty_cmds);
+	esh_esp_cmds_register();
+#if ESH_DISP
+	esh_register(&esh_ctty_cmds);
 #endif
 	/* the application's settings stay if it installed the driver; a
 	 * large input buffer for pasted scripts otherwise
@@ -552,7 +552,7 @@ int esh_start(const struct esh_config *conf)
 			char buf[64];
 
 			pw_init();
-			sh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
+			esh_snprintf(buf, sizeof(buf), "esh: telnet password: %s%s\n", password,
 			            pw_saved ? "" : " (not saved)");
 			msg(buf);
 		}

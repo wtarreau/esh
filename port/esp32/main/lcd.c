@@ -45,45 +45,45 @@ static void lock(int on)
 		xSemaphoreGiveRecursive(lcd_lock);
 }
 
-static const struct sh_display lcd = { UX_LCD_W, UX_LCD_H, draw, light, lock, 0 };
+static const struct esh_display lcd = { UX_LCD_W, UX_LCD_H, draw, light, lock, 0 };
 
-static int c_lcd(struct sh_ctx *c, int argc, char **argv)
+static int c_lcd(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int v;
+	esh_int v;
 
 	if (argc == 1) {
-		sh_printf(c, "%dx%d, backlight %d%%\n", UX_LCD_W, UX_LCD_H, bright < 0 ? 0 : bright);
+		esh_printf(c, "%dx%d, backlight %d%%\n", UX_LCD_W, UX_LCD_H, bright < 0 ? 0 : bright);
 		return 0;
 	}
 	if (argc == 2 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off")))
 		v = argv[1][1] == 'n' ? 100 : 0;
 	else if (argc == 3 && !strcmp(argv[1], "bright")) {
-		if (sh_arg_int(c, argv[2], &v))
+		if (esh_arg_int(c, argv[2], &v))
 			return 1;
 		if (v < 0 || v > 100) {
-			sh_eprintf(c, "lcd: bright 0 to 100\n");
+			esh_eprintf(c, "lcd: bright 0 to 100\n");
 			return 1;
 		}
 	} else
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	bright = v;
 	return ux_lcd_backlight(v) == UX_OK ? 0 : 1;
 }
 
-SH_CMD_TABLE(lcd_cmds,
+ESH_CMD_TABLE(esh_lcd_cmds,
 	{ "lcd", c_lcd, "lcd [on|off|bright pct] - the display's backlight (\"disp\" draws)" },
 );
 
 /* sets the display up and clears it, the backlight off until the first
  * drawing; before the SD card, so that the display does not answer it
  */
-int lcd_init(void)
+int esh_lcd_init(void)
 {
 	lcd_lock = xSemaphoreCreateRecursiveMutex();
 	if (!lcd_lock || ux_lcd_open(NULL) != UX_OK)
 		return -1;
-	sh_disp_device(&lcd);
-	sh_register(&lcd_cmds);
+	esh_disp_device(&lcd);
+	esh_register(&esh_lcd_cmds);
 	return 0;
 }
 

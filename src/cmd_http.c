@@ -17,14 +17,14 @@
 #include "espux_url.h"
 #include "espux_http.h"
 
-#if SH_NET
+#if ESH_NET
 
 #define HTTP_IDLE_MS 10000
 #define HTTP_HDRS    4                  /* -H at most */
 
 struct http {
 	struct ux_http u;               /* espux's client (lib/http.c) */
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	int verbose;                    /* recv -v: progress dots */
 	int dots;
 	unsigned long t0;
@@ -33,35 +33,35 @@ struct http {
 static int hc_connect(void *a, const char *host, int port)
 {
 	(void)a;
-	return port_tcp_connect(host, port);
+	return esh_port_tcp_connect(host, port);
 }
 
 static int hc_recv(void *a, int s, void *buf, int len, int ms)
 {
-	int n = port_sock_recv(s, buf, len, ms);
+	int n = esh_port_sock_recv(s, buf, len, ms);
 
 	(void)a;
-	return n == SH_TIMEOUT ? UX_ETIMEOUT : n;
+	return n == ESH_TIMEOUT ? UX_ETIMEOUT : n;
 }
 
 static int hc_send(void *a, int s, const void *buf, int len)
 {
 	(void)a;
-	return port_sock_send(s, buf, len);
+	return esh_port_sock_send(s, buf, len);
 }
 
 static void hc_close(void *a, int s)
 {
 	(void)a;
-	port_sock_close(s);
+	esh_port_sock_close(s);
 }
 
 static int hc_break(void *a)
 {
-	return sh_break(((struct http *)a)->c);
+	return esh_break(((struct http *)a)->c);
 }
 
-static void h_init(struct http *h, struct sh_ctx *c)
+static void h_init(struct http *h, struct esh_ctx *c)
 {
 	static char agent[40];
 
@@ -75,8 +75,8 @@ static void h_init(struct http *h, struct sh_ctx *c)
 	h->u.brk = hc_break;
 	h->u.arg = h;
 	h->u.idle_ms = HTTP_IDLE_MS;
-	sh_snprintf(agent, sizeof(agent), "esh%s%s", sh_version ? "/" : "",
-	            sh_version ? sh_version : "");
+	esh_snprintf(agent, sizeof(agent), "esh%s%s", esh_version ? "/" : "",
+	            esh_version ? esh_version : "");
 	h->u.agent = agent;
 }
 
@@ -94,25 +94,25 @@ static int h_err(struct http *h, int e, const char *url)
 	case UX_EINTR:
 		return 130;
 	case UX_ENOTSUP:
-		sh_eprintf(h->c, "http: no HTTPS, only http:// URLs\n");
+		esh_eprintf(h->c, "http: no HTTPS, only http:// URLs\n");
 		break;
 	case UX_EINVAL:
-		sh_eprintf(h->c, "http: bad URL: %s\n", url);
+		esh_eprintf(h->c, "http: bad URL: %s\n", url);
 		break;
 	case UX_E2BIG:
-		sh_eprintf(h->c, "http: request too long\n");
+		esh_eprintf(h->c, "http: request too long\n");
 		break;
 	case UX_ENOENT:
 		/* the host of the URL */
 		for (p = q = url + 7; *q && *q != '/' && *q != ':' && *q != '?'; q++)
 			;
-		sh_eprintf(h->c, "http: cannot connect to %.*s\n", (int)(q - p), p);
+		esh_eprintf(h->c, "http: cannot connect to %.*s\n", (int)(q - p), p);
 		break;
 	case UX_ETIMEOUT:
-		sh_eprintf(h->c, "http: no answer from the server\n");
+		esh_eprintf(h->c, "http: no answer from the server\n");
 		break;
 	default:
-		sh_eprintf(h->c, "http: the connection was lost\n");
+		esh_eprintf(h->c, "http: the connection was lost\n");
 	}
 	return 1;
 }
@@ -127,7 +127,7 @@ static int h_request(struct http *h, const char *method, const char *url, const 
 {
 	int e;
 
-	sh_setvar_int(h->c, "HTTPSTS", 0);
+	esh_setvar_int(h->c, "HTTPSTS", 0);
 	e = ux_http_request(&h->u, method, url, type, blen, (const char *const *)hdrs, nhdrs);
 	return e ? h_err(h, e, url) : 0;
 }
@@ -140,21 +140,21 @@ static int h_reply(struct http *h)
 	int e = ux_http_reply(&h->u);
 
 	if (e == UX_EIO) {
-		sh_eprintf(h->c, "http: not an HTTP answer\n");
+		esh_eprintf(h->c, "http: not an HTTP answer\n");
 		return 1;
 	}
 	if (e)
 		return h_err(h, e, NULL);
-	sh_setvar_int(h->c, "HTTPSTS", h->u.status);
+	esh_setvar_int(h->c, "HTTPSTS", h->u.status);
 	if (h->u.status < 200 || h->u.status > 299) {
-		sh_eprintf(h->c, "http: %d %s\n", h->u.status, h->u.reason);
+		esh_eprintf(h->c, "http: %d %s\n", h->u.status, h->u.reason);
 		return 1;
 	}
 	return 0;
 }
 
 /* the body, to fd or to the file f: 0, or 1 on errors (130 on ^C). It
- * goes through a buffer of SH_XFER_BUF bytes, else 4 kB, as the memory
+ * goes through a buffer of ESH_XFER_BUF bytes, else 4 kB, as the memory
  * allows, filled before being written: few large writes, whole sectors on
  * FAT, are much faster on SD cards than many small ones.
  */
@@ -169,20 +169,20 @@ static void h_dots(struct http *h, long n)
 	while (clen < 0 ? n >= (h->dots + 1) * 32768L :
 	       clen >= 65536 && h->dots < 32 &&
 	       n >= (long)((long long)clen * (h->dots + 1) / 32)) {
-		sh_write(h->c, 1, ".", 1);
+		esh_write(h->c, 1, ".", 1);
 		h->dots++;
 	}
 }
 
-static int h_body(struct http *h, int fd, struct sh_io *f)
+static int h_body(struct http *h, int fd, struct esh_io *f)
 {
 	char small[256], *buf;
-	int size = SH_XFER_BUF, len = 0, r = 0, w;
+	int size = ESH_XFER_BUF, len = 0, r = 0, w;
 	long n = 0;
 
-	buf = sh_malloc_xfer(size);
+	buf = esh_malloc_xfer(size);
 	if (!buf && size > 4096)
-		buf = sh_malloc_xfer(size = 4096);
+		buf = esh_malloc_xfer(size = 4096);
 	if (!buf) {
 		buf = small;
 		size = sizeof(small);
@@ -197,9 +197,9 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 		}
 		/* the buffer is full, or the body is over (r <= 0) */
 		if (len) {
-			w = f ? f->ops->write(f, buf, len) : sh_write(h->c, fd, buf, len);
+			w = f ? f->ops->write(f, buf, len) : esh_write(h->c, fd, buf, len);
 			if (w != len) {
-				sh_eprintf(h->c, "http: cannot write the body\n");
+				esh_eprintf(h->c, "http: cannot write the body\n");
 				r = -1000;
 				break;
 			}
@@ -212,9 +212,9 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 			break;
 	}
 	if (buf != small)
-		sh_free(buf);
+		esh_free(buf);
 	if (r == UX_EIO) {
-		sh_eprintf(h->c, "http: the answer is truncated\n");
+		esh_eprintf(h->c, "http: the answer is truncated\n");
 		return 1;
 	}
 	if (r == -1000)
@@ -222,10 +222,10 @@ static int h_body(struct http *h, int fd, struct sh_io *f)
 	if (r < 0)
 		return h_err(h, r, NULL);
 	if (h->verbose && h->dots)
-		sh_write(h->c, 1, "\n", 1);
+		esh_write(h->c, 1, "\n", 1);
 	if (h->verbose)
-		sh_printf(h->c, "%ld bytes received in %lu s\n", n,
-		          (port_ms() - h->t0 + 500) / 1000);
+		esh_printf(h->c, "%ld bytes received in %lu s\n", n,
+		          (esh_port_ms() - h->t0 + 500) / 1000);
 	return 0;
 }
 
@@ -258,7 +258,7 @@ static int h_opts(int argc, char **argv, const char **type,
 	return i < argc ? i : -1;
 }
 
-static int h_get(struct sh_ctx *c, int argc, char **argv)
+static int h_get(struct esh_ctx *c, int argc, char **argv)
 {
 	struct http h;
 	const char *type = NULL;
@@ -267,7 +267,7 @@ static int h_get(struct sh_ctx *c, int argc, char **argv)
 
 	h_init(&h, c);
 	if (i < 0 || i + 1 != argc)
-		return sh_usage(c, "http");
+		return esh_usage(c, "http");
 	if (h_request(&h, "GET", argv[i], NULL, -1, hdrs, n)) {
 		h_close(&h);
 		return 1;
@@ -278,39 +278,39 @@ static int h_get(struct sh_ctx *c, int argc, char **argv)
 /* the body of POST or PUT: the argument, the input file streamed, or
  * any other input (a pipe...) collected first
  */
-static int h_post(struct sh_ctx *c, int argc, char **argv)
+static int h_post(struct esh_ctx *c, int argc, char **argv)
 {
 	struct http h;
 	int put = argv[0][1] == 'u';
 	const char *type = put ? "application/octet-stream" : "application/x-www-form-urlencoded";
 	char *hdrs[HTTP_HDRS], *data = NULL, buf[256];
-	struct sh_io *in = NULL;
+	struct esh_io *in = NULL;
 	long len, cur, n;
 	int nh, i = h_opts(argc, argv, &type, hdrs, &nh), r = 1, k, ch;
 
 	h_init(&h, c);
 	if (i < 0 || argc - i > 2)
-		return sh_usage(c, "http");
+		return esh_usage(c, "http");
 	if (argc - i == 2) {
 		data = argv[i + 1];
 		len = strlen(data);
 	} else {
-		in = sh_get_io(c, 0);
-		if (!in || sh_fd_is_console(c, 0)) {
-			sh_eprintf(c, "http: give the data, or redirect the input\n");
+		in = esh_get_io(c, 0);
+		if (!in || esh_fd_is_console(c, 0)) {
+			esh_eprintf(c, "http: give the data, or redirect the input\n");
 			return 1;
 		}
-		if (in->ops->seek && (cur = in->ops->seek(in, 0, SH_SEEK_CUR)) >= 0 &&
-		    (len = in->ops->seek(in, 0, SH_SEEK_END)) >= cur &&
-		    in->ops->seek(in, cur, SH_SEEK_SET) == cur) {
+		if (in->ops->seek && (cur = in->ops->seek(in, 0, ESH_SEEK_CUR)) >= 0 &&
+		    (len = in->ops->seek(in, 0, ESH_SEEK_END)) >= cur &&
+		    in->ops->seek(in, cur, ESH_SEEK_SET) == cur) {
 			len -= cur;
 		} else {
-			data = sh_malloc(SH_CAPTURE_MAX);
+			data = esh_malloc(ESH_CAPTURE_MAX);
 			if (!data)
 				return 1;
-			for (len = 0; (ch = sh_io_getc(in, -1)) >= 0; data[len++] = ch) {
-				if (len == SH_CAPTURE_MAX) {
-					sh_eprintf(c, "http: more than %d bytes in, use a file\n", SH_CAPTURE_MAX);
+			for (len = 0; (ch = esh_io_getc(in, -1)) >= 0; data[len++] = ch) {
+				if (len == ESH_CAPTURE_MAX) {
+					esh_eprintf(c, "http: more than %d bytes in, use a file\n", ESH_CAPTURE_MAX);
 					goto out;
 				}
 			}
@@ -322,11 +322,11 @@ static int h_post(struct sh_ctx *c, int argc, char **argv)
 	if (!in && h_send(&h, data, len))
 		goto out;
 	for (n = 0; in && n < len; n += k) {
-		for (k = 0; k < (int)sizeof(buf) && n + k < len && (ch = sh_io_getc(in, -1)) >= 0; k++)
+		for (k = 0; k < (int)sizeof(buf) && n + k < len && (ch = esh_io_getc(in, -1)) >= 0; k++)
 			buf[k] = ch;
 		if (!k || h_send(&h, buf, k))
 			goto out;
-		if (sh_break(c)) {
+		if (esh_break(c)) {
 			r = 130;
 			goto out;
 		}
@@ -335,7 +335,7 @@ static int h_post(struct sh_ctx *c, int argc, char **argv)
 out:
 	h_close(&h);
 	if (data && data != argv[argc - 1])
-		sh_free(data);
+		esh_free(data);
 	return r;
 }
 
@@ -343,12 +343,12 @@ out:
  * the last part of the URL's path. The file is only written once the
  * server said yes. -v shows the progress, then the size and the time.
  */
-static int h_recv(struct sh_ctx *c, int argc, char **argv)
+static int h_recv(struct esh_ctx *c, int argc, char **argv)
 {
 	struct http h;
-	char name[SH_PATH_MAX];
+	char name[ESH_PATH_MAX];
 	const char *url, *b, *e;
-	struct sh_io *f;
+	struct esh_io *f;
 	int nl = 0, r = 1;
 
 	h_init(&h, c);
@@ -357,68 +357,68 @@ static int h_recv(struct sh_ctx *c, int argc, char **argv)
 		argc--, argv++;
 	}
 	if (argc != 2 && argc != 3)
-		return sh_usage(c, "http");
+		return esh_usage(c, "http");
 	url = argv[1];
 	*name = 0;
 	if (argc == 3)
-		nl = sh_snprintf(name, sizeof(name), "%s", argv[2]);
+		nl = esh_snprintf(name, sizeof(name), "%s", argv[2]);
 	if (!nl || name[nl - 1] == '/') {
 		for (e = url; *e && *e != '?'; e++)
 			;
 		for (b = e; b > url && b[-1] != '/'; b--)
 			;
 		if (b <= url + 7 || b == e || nl + (e - b) >= (int)sizeof(name)) {
-			sh_eprintf(c, "http: no file name in the URL, give one\n");
+			esh_eprintf(c, "http: no file name in the URL, give one\n");
 			return 1;
 		}
 		memcpy(name + nl, b, e - b);
 		name[nl + (e - b)] = 0;
 	}
-	h.t0 = port_ms();
+	h.t0 = esh_port_ms();
 	if ((r = h_request(&h, "GET", url, NULL, -1, NULL, 0)) || (r = h_reply(&h))) {
 		h_close(&h);
 		return r;
 	}
-	f = sh_file_open(c, name, "w");
+	f = esh_file_open(c, name, "w");
 	if (!f) {
 		h_close(&h);
-		sh_eprintf(c, "http: cannot create %s\n", name);
+		esh_eprintf(c, "http: cannot create %s\n", name);
 		return 1;
 	}
 	r = h_body(&h, -1, f);
-	sh_io_unref(f);
+	esh_io_unref(f);
 	h_close(&h);
 	return r;
 }
 
 /* http send url file: PUT */
-static int h_sendf(struct sh_ctx *c, int argc, char **argv)
+static int h_sendf(struct esh_ctx *c, int argc, char **argv)
 {
 	struct http h;
 	char buf[256];
-	struct sh_io *f;
+	struct esh_io *f;
 	long len, n;
 	int k, ch, r = 1;
 
 	h_init(&h, c);
 	if (argc != 3)
-		return sh_usage(c, "http");
-	f = sh_file_open(c, argv[2], "r");
-	if (!f || !f->ops->seek || (len = f->ops->seek(f, 0, SH_SEEK_END)) < 0 ||
-	    f->ops->seek(f, 0, SH_SEEK_SET) != 0) {
-		sh_eprintf(c, "%s: cannot open\n", argv[2]);
+		return esh_usage(c, "http");
+	f = esh_file_open(c, argv[2], "r");
+	if (!f || !f->ops->seek || (len = f->ops->seek(f, 0, ESH_SEEK_END)) < 0 ||
+	    f->ops->seek(f, 0, ESH_SEEK_SET) != 0) {
+		esh_eprintf(c, "%s: cannot open\n", argv[2]);
 		if (f)
-			sh_io_unref(f);
+			esh_io_unref(f);
 		return 1;
 	}
 	if (h_request(&h, "PUT", argv[1], "application/octet-stream", len, NULL, 0))
 		goto out;
 	for (n = 0; n < len; n += k) {
-		for (k = 0; k < (int)sizeof(buf) && (ch = sh_io_getc(f, -1)) >= 0; k++)
+		for (k = 0; k < (int)sizeof(buf) && (ch = esh_io_getc(f, -1)) >= 0; k++)
 			buf[k] = ch;
 		if (!k || h_send(&h, buf, k))
 			goto out;
-		if (sh_break(c)) {
+		if (esh_break(c)) {
 			r = 130;
 			goto out;
 		}
@@ -426,11 +426,11 @@ static int h_sendf(struct sh_ctx *c, int argc, char **argv)
 	r = h_reply(&h);
 out:
 	h_close(&h);
-	sh_io_unref(f);
+	esh_io_unref(f);
 	return r;
 }
 
-static const struct sh_subcmd http_sub[] = {
+static const struct esh_subcmd http_sub[] = {
 	{ "get",  h_get,   "get [-H header] url - prints the body" },
 	{ "post", h_post,  "post [-t type] [-H header] url [data] - data or the input as a form" },
 	{ "put",  h_post,  "put [-t type] [-H header] url [data] - data or the input" },
@@ -438,9 +438,9 @@ static const struct sh_subcmd http_sub[] = {
 	{ "send", h_sendf, "send url file - PUT of a file" },
 };
 
-static int c_http(struct sh_ctx *c, int argc, char **argv)
+static int c_http(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 /* ---- URL encoding (espux's lib/url.c) ---- */
@@ -448,7 +448,7 @@ static int c_http(struct sh_ctx *c, int argc, char **argv)
 /* the arguments joined by spaces, encoded or decoded ('+' is a space),
  * in pieces which never split a %XX
  */
-static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
+static int c_urlenc(struct esh_ctx *c, int argc, char **argv)
 {
 	int dec = argv[0][3] == 'd', i, len, n;
 	const char *p;
@@ -456,16 +456,16 @@ static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
 
 	for (i = 1; i < argc; i++) {
 		if (i > 1)
-			sh_puts(c, dec ? " " : "%20");
+			esh_puts(c, dec ? " " : "%20");
 		for (p = argv[i]; *p; p += n) {
 			len = strlen(p);
 			n = len > 64 ? 64 : len;
 			if (dec && n < len && (p[n - 1] == '%' || p[n - 2] == '%'))
 				n -= p[n - 1] == '%' ? 1 : 2;
-			sh_write(c, 1, o, dec ? ux_url_dec(o, p, n) : ux_url_enc(o, sizeof(o), p, n));
+			esh_write(c, 1, o, dec ? ux_url_dec(o, p, n) : ux_url_enc(o, sizeof(o), p, n));
 		}
 	}
-	sh_puts(c, "\n");
+	esh_puts(c, "\n");
 	return 0;
 }
 
@@ -475,44 +475,44 @@ static int c_urlenc(struct sh_ctx *c, int argc, char **argv)
 
 static int hd_recv(void *a, int s, void *buf, int len, int ms)
 {
-	int r = port_sock_recv(s, buf, len, ms);
+	int r = esh_port_sock_recv(s, buf, len, ms);
 
 	(void)a;
-	return r == SH_TIMEOUT ? -1 : r;
+	return r == ESH_TIMEOUT ? -1 : r;
 }
 
 static int hd_send(void *a, int s, const void *buf, int len)
 {
 	(void)a;
-	return port_sock_send(s, buf, len);
+	return esh_port_sock_send(s, buf, len);
 }
 
 static void *hd_open(void *a, const char *path, long *size)
 {
 	(void)a;
-	return port_fs_stat(path, size) == 0 ? port_fs_open(path, "r") : NULL;
+	return esh_port_fs_stat(path, size) == 0 ? esh_port_fs_open(path, "r") : NULL;
 }
 
 static int hd_read(void *a, void *f, void *buf, int len)
 {
 	(void)a;
-	return port_fs_read(f, buf, len);
+	return esh_port_fs_read(f, buf, len);
 }
 
 static void hd_close(void *a, void *f)
 {
 	(void)a;
-	port_fs_close(f);
+	esh_port_fs_close(f);
 }
 
 struct httpd {
 	int lsock;
 	volatile int stop;
-	char root[SH_PATH_MAX];
+	char root[ESH_PATH_MAX];
 	/* -e: the command making the pages, run in the shell c (in the
 	 * background, a shell of its own, destroyed at the end)
 	 */
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	const char *cmd;
 	char *body;             /* its output, kept for ux_httpd_serve() */
 	char cmdbuf[1];         /* the command's text, kept here */
@@ -529,24 +529,24 @@ static const char *hd_page(void *a, const char *path, const char *query, int *st
 	static const char nomem[] = "out of memory\n";
 	struct httpd *d = a;
 	const char *v;
-	sh_int st;
+	esh_int st;
 
-	sh_setvar(d->c, "HTTP_PATH", path);
-	sh_setvar(d->c, "HTTP_QUERY", query);
-	sh_unsetvar(d->c, "HTTP_TYPE");
-	sh_unsetvar(d->c, "HTTP_STATUS");
-	d->body = sh_capture(d->c, d->cmd, strlen(d->cmd), len);
+	esh_setvar(d->c, "HTTP_PATH", path);
+	esh_setvar(d->c, "HTTP_QUERY", query);
+	esh_unsetvar(d->c, "HTTP_TYPE");
+	esh_unsetvar(d->c, "HTTP_STATUS");
+	d->body = esh_capture(d->c, d->cmd, strlen(d->cmd), len);
 	if (!d->body) {
 		*status = 500;
 		*len = sizeof(nomem) - 1;
 		return nomem;
 	}
-	if (sh_status(d->c))
+	if (esh_status(d->c))
 		*status = 500;
-	v = sh_getvar(d->c, "HTTP_STATUS");
-	if (v && *v && !sh_eval(d->c, v, &st) && st >= 100 && st <= 599)
+	v = esh_getvar(d->c, "HTTP_STATUS");
+	if (v && *v && !esh_eval(d->c, v, &st) && st >= 100 && st <= 599)
 		*status = st;
-	v = sh_getvar(d->c, "HTTP_TYPE");
+	v = esh_getvar(d->c, "HTTP_TYPE");
 	if (v && *v)
 		*type = v;
 	return d->body;
@@ -557,27 +557,27 @@ static struct httpd *bg;                /* the one in the background */
 /* serves until stop is set or ^C on c (when given); each request is
  * logged on c if log
  */
-static void httpd_loop(struct httpd *d, struct sh_ctx *c, int log)
+static void httpd_loop(struct httpd *d, struct esh_ctx *c, int log)
 {
 	struct ux_httpd h = { hd_recv, hd_send, hd_open, hd_read, hd_close, d, d->root,
 	                      d->cmd ? hd_page : NULL };
 	char peer[48], req[64];
 	int s, st;
 
-	while (!d->stop && !(c && sh_break(c))) {
-		s = port_tcp_accept(d->lsock, 200, peer, sizeof(peer));
-		if (s == SH_TIMEOUT)
+	while (!d->stop && !(c && esh_break(c))) {
+		s = esh_port_tcp_accept(d->lsock, 200, peer, sizeof(peer));
+		if (s == ESH_TIMEOUT)
 			continue;
 		if (s < 0)
 			break;
 		st = ux_httpd_serve(&h, s, req, sizeof(req));
-		port_sock_close(s);
-		sh_free(d->body);
+		esh_port_sock_close(s);
+		esh_free(d->body);
 		d->body = NULL;
 		if (c && log)
-			sh_printf(c, "%s %s %d\n", peer, req, st);
+			esh_printf(c, "%s %s %d\n", peer, req, st);
 	}
-	port_sock_close(d->lsock);
+	esh_port_sock_close(d->lsock);
 }
 
 static void httpd_task(void *arg)
@@ -588,8 +588,8 @@ static void httpd_task(void *arg)
 	if (bg == d)
 		bg = NULL;
 	if (d->cmd)
-		sh_destroy(d->c);
-	sh_free(d);
+		esh_destroy(d->c);
+	esh_free(d);
 }
 
 /* httpd [-b] [-q] [-p port] [-e cmd] [dir]: serves the files of dir (the
@@ -599,13 +599,13 @@ static void httpd_task(void *arg)
  * stops the one in the background. Connections are served one after the
  * other, each given 5 s for its request, a few waiting (2 on the ESP).
  */
-static int c_httpd(struct sh_ctx *c, int argc, char **argv)
+static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 {
 	int i, port = 80, back = 0, quiet = 0;
 	const char *dir = ".", *cmd = NULL;
 	struct httpd *d;
 	long size;
-	sh_int v;
+	esh_int v;
 
 	for (i = 1; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
 		if (!strcmp(argv[i], "-b"))
@@ -614,7 +614,7 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 			quiet = 1;
 		else if (!strcmp(argv[i], "-k")) {
 			if (!bg) {
-				sh_eprintf(c, "httpd: none in the background\n");
+				esh_eprintf(c, "httpd: none in the background\n");
 				return 1;
 			}
 			bg->stop = 1;
@@ -622,70 +622,70 @@ static int c_httpd(struct sh_ctx *c, int argc, char **argv)
 		} else if (!strcmp(argv[i], "-e") && i + 1 < argc) {
 			cmd = argv[++i];
 		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
-			if (sh_arg_int(c, argv[++i], &v) || v < 1 || v > 65535)
-				return sh_usage(c, argv[0]);
+			if (esh_arg_int(c, argv[++i], &v) || v < 1 || v > 65535)
+				return esh_usage(c, argv[0]);
 			port = v;
 		} else
-			return sh_usage(c, argv[0]);
+			return esh_usage(c, argv[0]);
 	}
 	if (i < argc)
 		dir = argv[i++];
 	if (i < argc)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (back && bg) {
-		sh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
+		esh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
 		return 1;
 	}
-	d = sh_malloc(sizeof(*d) + (cmd ? strlen(cmd) : 0));
+	d = esh_malloc(sizeof(*d) + (cmd ? strlen(cmd) : 0));
 	if (!d)
 		return 1;
 	d->stop = 0;
 	d->c = c;
 	d->cmd = cmd ? strcpy(d->cmdbuf, cmd) : NULL;
 	d->body = NULL;
-	if (!sh_path(c, dir, d->root, sizeof(d->root)) || port_fs_stat(d->root, &size) != 1) {
-		sh_eprintf(c, "httpd: not a directory: %s\n", dir);
-		sh_free(d);
+	if (!esh_path(c, dir, d->root, sizeof(d->root)) || esh_port_fs_stat(d->root, &size) != 1) {
+		esh_eprintf(c, "httpd: not a directory: %s\n", dir);
+		esh_free(d);
 		return 1;
 	}
-	d->lsock = port_tcp_listen(port);
+	d->lsock = esh_port_tcp_listen(port);
 	if (d->lsock < 0) {
-		sh_eprintf(c, "httpd: cannot listen on port %d\n", port);
-		sh_free(d);
+		esh_eprintf(c, "httpd: cannot listen on port %d\n", port);
+		esh_free(d);
 		return 1;
 	}
 	if (back) {
 		/* the command runs in a shell of the background, which a
 		 * shell task's stack allows
 		 */
-		if (cmd && (!(d->c = port_bg_shell()) || sh_copy_env(d->c, c))) {
-			sh_destroy(d->c);
-			port_sock_close(d->lsock);
-			sh_free(d);
-			sh_eprintf(c, "httpd: no background shell here\n");
+		if (cmd && (!(d->c = esh_port_bg_shell()) || esh_copy_env(d->c, c))) {
+			esh_destroy(d->c);
+			esh_port_sock_close(d->lsock);
+			esh_free(d);
+			esh_eprintf(c, "httpd: no background shell here\n");
 			return 1;
 		}
 		bg = d;
-		if (port_spawn("httpd", httpd_task, d, cmd ? 0 : HTTPD_STACK) < 0) {
+		if (esh_port_spawn("httpd", httpd_task, d, cmd ? 0 : HTTPD_STACK) < 0) {
 			bg = NULL;
 			if (cmd)
-				sh_destroy(d->c);
-			port_sock_close(d->lsock);
-			sh_free(d);
-			sh_eprintf(c, "httpd: no background here\n");
+				esh_destroy(d->c);
+			esh_port_sock_close(d->lsock);
+			esh_free(d);
+			esh_eprintf(c, "httpd: no background here\n");
 			return 1;
 		}
 		return 0;
 	}
 	if (!quiet)
-		sh_printf(c, "serving %s on port %d, ^C stops\n", cmd ? cmd : d->root, port);
+		esh_printf(c, "serving %s on port %d, ^C stops\n", cmd ? cmd : d->root, port);
 	httpd_loop(d, c, !quiet);
-	sh_free(d);
+	esh_free(d);
 	return 0;
 }
 
-SH_CMD_TABLE(sh_http_cmds,
-	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS", SH_SUB(http_sub) },
+ESH_CMD_TABLE(esh_http_cmds,
+	{ "http",      c_http,   "http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS", ESH_SUB(http_sub) },
 	{ "urlencode", c_urlenc, "urlencode string... - encodes for a URL or a form (%XX)" },
 	{ "urldecode", c_urlenc, "urldecode string... - decodes %XX and '+'" },
 	{ "httpd",     c_httpd,  "httpd [-b] [-q] [-p port] [-e cmd] [dir] | -k - serves files over "

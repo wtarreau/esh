@@ -5,14 +5,14 @@
 #include "sh_priv.h"
 #include "sh_port.h"
 
-static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
+static const char *x_dollar(struct esh_ctx *c, const char *p, const char *e,
                             struct fields *f, int mode, int quoted);
 
 /* a character of the field for globbing: quoted, it matches itself */
 static void pat_add(struct fields *f, int ch, int quoted)
 {
 	if (quoted && ch && strchr("*?[]\\", ch))
-		sb_addc(&f->pat, '\\');
+		esh_sb_addc(&f->pat, '\\');
 	else if (!quoted && (ch == '*' || ch == '?'))
 		f->wild = 1;
 	else if (!quoted && ch == '[')
@@ -20,14 +20,14 @@ static void pat_add(struct fields *f, int ch, int quoted)
 	else if (!quoted && ch == ']' && (f->wild & 2))
 		/* "[" alone, as in "[ -f x ]", lists no directory */
 		f->wild = 1;
-	sb_addc(&f->pat, ch);
+	esh_sb_addc(&f->pat, ch);
 }
 
 static void addlit(struct fields *f, int ch, int mode)
 {
 	if (mode == X_PAT && ch && strchr("*?[]\\", ch))
-		sb_addc(&f->b, '\\');
-	sb_addc(&f->b, ch);
+		esh_sb_addc(&f->b, '\\');
+	esh_sb_addc(&f->b, ch);
 	if (mode == X_FIELDS)
 		pat_add(f, ch, 1);
 	f->open = 1;
@@ -46,9 +46,9 @@ static int glob_cb(void *arg, const char *name, long size)
 
 	(void)size;
 	if ((name[0] != '.' || g->dot) &&
-	    pmatch(g->pat, g->pat + strlen(g->pat), name, name + strlen(name))) {
-		sb_add(&g->f->b, g->dir, g->dl);
-		sb_add(&g->f->b, name, strlen(name) + 1);
+	    esh_pmatch(g->pat, g->pat + strlen(g->pat), name, name + strlen(name))) {
+		esh_sb_add(&g->f->b, g->dir, g->dl);
+		esh_sb_add(&g->f->b, name, strlen(name) + 1);
 		g->f->n++;
 	}
 	return 0;
@@ -58,10 +58,10 @@ static int glob_cb(void *arg, const char *name, long size)
  * name order: 0 if none, the field then being kept as it is. Only the
  * last component may hold wildcards: "*.esh", "dir/a*".
  */
-static int glob(struct sh_ctx *c, struct fields *f)
+static int glob(struct esh_ctx *c, struct fields *f)
 {
-	char dir[SH_PATH_MAX], path[SH_PATH_MAX];
-	const char *pat = sb_str(&f->pat), *slash = strrchr(pat, '/'), *s;
+	char dir[ESH_PATH_MAX], path[ESH_PATH_MAX];
+	const char *pat = esh_sb_str(&f->pat), *slash = strrchr(pat, '/'), *s;
 	struct glob g = { f, pat, dir, 0, 0 };
 	int n0 = f->n, end = f->b.len;
 
@@ -81,12 +81,12 @@ static int glob(struct sh_ctx *c, struct fields *f)
 		g.pat = slash + 1;
 		/* "/" stays, "dir/" is listed as "dir" */
 		dir[g.dl - 1] = g.dl > 1 ? 0 : '/';
-		if (!sh_path(c, dir, path, sizeof(path)))
+		if (!esh_path(c, dir, path, sizeof(path)))
 			return 0;
 		dir[g.dl - 1] = '/';
 	}
 	g.dot = g.pat[0] == '.';
-	if (port_fs_list(slash ? path : c->cwd, glob_cb, &g) < 0 || f->n == n0) {
+	if (esh_port_fs_list(slash ? path : c->cwd, glob_cb, &g) < 0 || f->n == n0) {
 		f->b.len = end;
 		f->n = n0;
 		return 0;
@@ -98,19 +98,19 @@ static int glob(struct sh_ctx *c, struct fields *f)
 }
 
 /* the end of a field, globbed if it holds an unquoted wildcard */
-static void close_field(struct sh_ctx *c, struct fields *f)
+static void close_field(struct esh_ctx *c, struct fields *f)
 {
 	if (f->open && f->wild == 1 && glob(c, f))
 		f->open = 0;
 	else
-		fields_close(f);
+		esh_fields_close(f);
 	f->pat.len = 0;
 	f->wild = 0;
 	f->start = f->b.len;
 }
 
 /* appends a value; unquoted values are split on IFS in X_FIELDS mode */
-static void emit(struct sh_ctx *c, struct fields *f, const char *v, int n, int quoted, int mode)
+static void emit(struct esh_ctx *c, struct fields *f, const char *v, int n, int quoted, int mode)
 {
 	const char *ifs;
 	int i;
@@ -120,43 +120,43 @@ static void emit(struct sh_ctx *c, struct fields *f, const char *v, int n, int q
 			for (i = 0; i < n; i++)
 				addlit(f, v[i], mode);
 		else
-			sb_add(&f->b, v, n);
+			esh_sb_add(&f->b, v, n);
 		for (i = 0; mode == X_FIELDS && i < n; i++)
 			pat_add(f, v[i], 1);
 		if (quoted || n)
 			f->open = 1;
 		return;
 	}
-	ifs = sh_getvar(c, "IFS");
+	ifs = esh_getvar(c, "IFS");
 	if (!ifs)
 		ifs = " \t\n";
 	for (i = 0; i < n; i++) {
 		if (v[i] && strchr(ifs, v[i])) {
 			close_field(c, f);
 		} else {
-			sb_addc(&f->b, v[i]);
+			esh_sb_addc(&f->b, v[i]);
 			pat_add(f, v[i], 0);
 			f->open = 1;
 		}
 	}
 }
 
-static void emits(struct sh_ctx *c, struct fields *f, const char *v, int quoted, int mode)
+static void emits(struct esh_ctx *c, struct fields *f, const char *v, int quoted, int mode)
 {
 	emit(c, f, v, strlen(v), quoted, mode);
 }
 
-static const char *lookup(struct sh_ctx *c, const char *n, int len)
+static const char *lookup(struct esh_ctx *c, const char *n, int len)
 {
 	int i;
 
 	if (len == 1) {
 		switch (*n) {
 		case '?':
-			sh_snprintf(c->num, sizeof(c->num), "%d", c->status);
+			esh_snprintf(c->num, sizeof(c->num), "%d", c->status);
 			return c->num;
 		case '#':
-			sh_snprintf(c->num, sizeof(c->num), "%d", c->argc);
+			esh_snprintf(c->num, sizeof(c->num), "%d", c->argc);
 			return c->num;
 		case '0':
 			return c->arg0 ? c->arg0 : "esh";
@@ -170,11 +170,11 @@ static const char *lookup(struct sh_ctx *c, const char *n, int len)
 		}
 		return (i >= 1 && i <= c->argc) ? c->argv[i - 1] : NULL;
 	}
-	return sh_getvarn(c, n, len);
+	return esh_getvarn(c, n, len);
 }
 
 /* $@ and $* */
-static void x_args(struct sh_ctx *c, struct fields *f, int mode, int quoted, int at)
+static void x_args(struct esh_ctx *c, struct fields *f, int mode, int quoted, int at)
 {
 	int i;
 
@@ -190,60 +190,60 @@ static void x_args(struct sh_ctx *c, struct fields *f, int mode, int quoted, int
 	}
 }
 
-char *expand_str(struct sh_ctx *c, const char *p, const char *e, int mode, int *len)
+char *esh_expand_str(struct esh_ctx *c, const char *p, const char *e, int mode, int *len)
 {
 	struct fields f = { { NULL, 0, 0 }, 0, 0, { NULL, 0, 0 }, 0, 0 };
 
-	expand(c, p, e, mode, &f);
+	esh_expand(c, p, e, mode, &f);
 	if (len)
 		*len = f.b.len;
-	return sb_take(&f.b);
+	return esh_sb_take(&f.b);
 }
 
-static void x_arith(struct sh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
+static void x_arith(struct esh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
 {
-	char *s = expand_str(c, p, e, X_HD, NULL), buf[24];
-	sh_int v = 0;
+	char *s = esh_expand_str(c, p, e, X_HD, NULL), buf[24];
+	esh_int v = 0;
 
 	if (!s)
 		return;
-	if (!c->err && sh_eval(c, s, &v)) {
+	if (!c->err && esh_eval(c, s, &v)) {
 		c->status = 1;
-		c->err = SH_EFATAL;
+		c->err = ESH_EFATAL;
 	}
-	sh_free(s);
-	sh_snprintf(buf, sizeof(buf), "%ld", v);
+	esh_free(s);
+	esh_snprintf(buf, sizeof(buf), "%ld", v);
 	emits(c, f, buf, quoted, mode);
 }
 
-static void x_subst(struct sh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
+static void x_subst(struct esh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
 {
 	int len;
-	char *s = sh_capture(c, p, e - p, &len);
+	char *s = esh_capture(c, p, e - p, &len);
 
 	if (!s)
 		return;
 	while (len > 0 && s[len - 1] == '\n')
 		len--;
 	emit(c, f, s, len, quoted, mode);
-	sh_free(s);
+	esh_free(s);
 }
 
-static void x_strip(struct sh_ctx *c, struct fields *f, const char *v, const char *pat,
+static void x_strip(struct esh_ctx *c, struct fields *f, const char *v, const char *pat,
                     int suffix, int longest, int mode, int quoted)
 {
 	int n = strlen(v), pl = strlen(pat), i;
 
 	if (!suffix) {
 		for (i = longest ? n : 0; longest ? i >= 0 : i <= n; i += longest ? -1 : 1) {
-			if (pmatch(pat, pat + pl, v, v + i)) {
+			if (esh_pmatch(pat, pat + pl, v, v + i)) {
 				emit(c, f, v + i, n - i, quoted, mode);
 				return;
 			}
 		}
 	} else {
 		for (i = longest ? 0 : n; longest ? i <= n : i >= 0; i += longest ? 1 : -1) {
-			if (pmatch(pat, pat + pl, v + i, v + n)) {
+			if (esh_pmatch(pat, pat + pl, v + i, v + n)) {
 				emit(c, f, v, i, quoted, mode);
 				return;
 			}
@@ -252,27 +252,27 @@ static void x_strip(struct sh_ctx *c, struct fields *f, const char *v, const cha
 	emit(c, f, v, n, quoted, mode);
 }
 
-static int x_evalpart(struct sh_ctx *c, const char *p, const char *e, sh_int *v)
+static int x_evalpart(struct esh_ctx *c, const char *p, const char *e, esh_int *v)
 {
-	char *s = expand_str(c, p, e, X_HD, NULL);
+	char *s = esh_expand_str(c, p, e, X_HD, NULL);
 	int r;
 
 	if (!s)
 		return -1;
-	r = sh_eval(c, s, v);
-	sh_free(s);
+	r = esh_eval(c, s, v);
+	esh_free(s);
 	if (r)
-		c->err = SH_EFATAL;
+		c->err = ESH_EFATAL;
 	return r;
 }
 
 /* ${v:off} and ${v:off:len} */
-static void x_substr(struct sh_ctx *c, struct fields *f, const char *v, const char *p,
+static void x_substr(struct esh_ctx *c, struct fields *f, const char *v, const char *p,
                      const char *e, int mode, int quoted)
 {
 	const char *q;
 	int n = strlen(v), depth = 0;
-	sh_int off, len;
+	esh_int off, len;
 
 	for (q = p; q < e; q++) {
 		if (*q == '(')
@@ -305,11 +305,11 @@ static void x_substr(struct sh_ctx *c, struct fields *f, const char *v, const ch
 }
 
 /* ${...}: p,e delimit the text between the braces */
-static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
+static void x_brace(struct esh_ctx *c, const char *p, const char *e, struct fields *f, int mode, int quoted)
 {
 	const char *n, *v;
 	char *tmp = NULL, *w = NULL, op;
-	struct sh_strbuf jb = { NULL, 0, 0 };
+	struct esh_strbuf jb = { NULL, 0, 0 };
 	int hash = 0, colon = 0, nl, set, i, longest;
 
 	if (*p == '#' && e - p > 1) {
@@ -317,8 +317,8 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 		p++;
 	}
 	n = p;
-	if (p < e && is_name1(*p))
-		while (p < e && is_namec(*p))
+	if (p < e && esh_is_name1(*p))
+		while (p < e && esh_is_namec(*p))
 			p++;
 	else if (p < e && *p >= '0' && *p <= '9')
 		while (p < e && *p >= '0' && *p <= '9')
@@ -331,14 +331,14 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 	if (nl == 1 && (*n == '@' || *n == '*')) {
 		for (i = 0; i < c->argc; i++) {
 			if (i)
-				sb_addc(&jb, ' ');
-			sb_adds(&jb, c->argv[i]);
+				esh_sb_addc(&jb, ' ');
+			esh_sb_adds(&jb, c->argv[i]);
 		}
-		v = c->argc ? sb_str(&jb) : NULL;
+		v = c->argc ? esh_sb_str(&jb) : NULL;
 	} else
 		v = lookup(c, n, nl);
 	if (hash) {
-		sh_snprintf(c->num, sizeof(c->num), "%d", v ? (int)strlen(v) : 0);
+		esh_snprintf(c->num, sizeof(c->num), "%d", v ? (int)strlen(v) : 0);
 		emits(c, f, c->num, quoted, mode);
 		goto out;
 	}
@@ -348,7 +348,7 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 		goto out;
 	}
 	/* the value may change while expanding words below: keep a copy */
-	if (v && !(tmp = sh_strdup(v)))
+	if (v && !(tmp = esh_strdup(v)))
 		goto out;
 	v = tmp;
 	op = *p;
@@ -365,7 +365,7 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 	if (op == '#' || op == '%') {
 		longest = p < e && *p == op;
 		p += longest;
-		w = expand_str(c, p, e, X_PAT, NULL);
+		w = esh_expand_str(c, p, e, X_PAT, NULL);
 		if (w)
 			x_strip(c, f, v ? v : "", w, op == '%', longest, mode, quoted);
 		goto out;
@@ -376,21 +376,21 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 	case '+':
 		if (set == (op == '+')) {
 			if (quoted) {
-				w = expand_str(c, p, e, X_STR, &i);
+				w = esh_expand_str(c, p, e, X_STR, &i);
 				if (w)
 					emit(c, f, w, i, 1, mode);
 			} else
-				expand(c, p, e, mode, f);
+				esh_expand(c, p, e, mode, f);
 		} else if (op == '-')
 			emits(c, f, v, quoted, mode);
 		break;
 	case '=':
 		if (!set) {
-			if (!is_name1(*n))
+			if (!esh_is_name1(*n))
 				goto bad;
-			w = expand_str(c, p, e, X_STR, &i);
+			w = esh_expand_str(c, p, e, X_STR, &i);
 			if (w) {
-				sh_setvarn(c, n, nl, w, i);
+				esh_setvarn(c, n, nl, w, i);
 				emit(c, f, w, i, quoted, mode);
 			}
 		} else
@@ -398,9 +398,9 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 		break;
 	case '?':
 		if (!set) {
-			w = expand_str(c, p, e, X_STR, NULL);
-			sh_eprintf(c, "%.*s: %s\n", nl, n, w && *w ? w : "parameter not set");
-			c->err = SH_EFATAL;
+			w = esh_expand_str(c, p, e, X_STR, NULL);
+			esh_eprintf(c, "%.*s: %s\n", nl, n, w && *w ? w : "parameter not set");
+			c->err = ESH_EFATAL;
 		} else
 			emits(c, f, v, quoted, mode);
 		break;
@@ -409,15 +409,15 @@ static void x_brace(struct sh_ctx *c, const char *p, const char *e, struct field
 	}
 	goto out;
 bad:
-	sh_eprintf(c, "bad substitution\n");
-	c->err = SH_EFATAL;
+	esh_eprintf(c, "bad substitution\n");
+	c->err = ESH_EFATAL;
 out:
-	sb_free(&jb);
-	sh_free(tmp);
-	sh_free(w);
+	esh_sb_free(&jb);
+	esh_free(tmp);
+	esh_free(w);
 }
 
-static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
+static const char *x_dollar(struct esh_ctx *c, const char *p, const char *e,
                             struct fields *f, int mode, int quoted)
 {
 	const char *q, *v;
@@ -428,7 +428,7 @@ static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
 		return p;
 	}
 	if (*p == '(') {
-		q = scan_parens(p, e);
+		q = esh_scan_parens(p, e);
 		if (!q)
 			return e;
 		if (p + 1 < e && p[1] == '(' && q - p >= 4 && q[-2] == ')')
@@ -438,7 +438,7 @@ static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
 		return q;
 	}
 	if (*p == '{') {
-		q = scan_dollar(p - 1, e);
+		q = esh_scan_dollar(p - 1, e);
 		if (!q)
 			return e;
 		x_brace(c, p + 1, q - 1, f, mode, quoted);
@@ -454,8 +454,8 @@ static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
 			emits(c, f, v, quoted, mode);
 		return p + 1;
 	}
-	if (is_name1(*p)) {
-		for (q = p; q < e && is_namec(*q); q++)
+	if (esh_is_name1(*p)) {
+		for (q = p; q < e && esh_is_namec(*q); q++)
 			;
 		v = lookup(c, p, q - p);
 		if (v)
@@ -467,7 +467,7 @@ static const char *x_dollar(struct sh_ctx *c, const char *p, const char *e,
 }
 
 /* inside double quotes; p is after the opening quote */
-static const char *x_dq(struct sh_ctx *c, const char *p, const char *e, struct fields *f, int mode)
+static const char *x_dq(struct esh_ctx *c, const char *p, const char *e, struct fields *f, int mode)
 {
 	/* "$@" with no arguments yields no field at all */
 	int open = !(e - p >= 3 && !memcmp(p, "$@\"", 3) && !c->argc);
@@ -490,25 +490,25 @@ static const char *x_dq(struct sh_ctx *c, const char *p, const char *e, struct f
 	return p < e ? p + 1 : p;
 }
 
-void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fields *f)
+void esh_expand(struct esh_ctx *c, const char *p, const char *e, int mode, struct fields *f)
 {
 	const char *q;
 
-	if (++c->nest > SH_MAX_NEST || stack_low(c)) {
-		sh_eprintf(c, "expansion too deep\n");
-		c->err = SH_EFATAL;
+	if (++c->nest > ESH_MAX_NEST || esh_stack_low(c)) {
+		esh_eprintf(c, "expansion too deep\n");
+		c->err = ESH_EFATAL;
 	}
 	while (p < e && !c->err) {
 		if (mode == X_HD) {
 			/* here-docs and arithmetic: only $ and \ are special */
 			if (*p == '\\' && p + 1 < e && strchr("$`\\\n", p[1])) {
 				if (p[1] != '\n')
-					sb_addc(&f->b, p[1]);
+					esh_sb_addc(&f->b, p[1]);
 				p += 2;
 			} else if (*p == '$')
 				p = x_dollar(c, p, e, f, mode, 1);
 			else
-				sb_addc(&f->b, *p++);
+				esh_sb_addc(&f->b, *p++);
 			continue;
 		}
 		switch (*p) {
@@ -537,14 +537,14 @@ void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fie
 		}
 		if (mode == X_FIELDS)
 			pat_add(f, *p, 0);
-		sb_addc(&f->b, *p++);
+		esh_sb_addc(&f->b, *p++);
 		f->open = 1;
 	}
 	c->nest--;
 }
 
-void expand_word(struct sh_ctx *c, const char *p, const char *e, struct fields *f)
+void esh_expand_word(struct esh_ctx *c, const char *p, const char *e, struct fields *f)
 {
-	expand(c, p, e, X_FIELDS, f);
+	esh_expand(c, p, e, X_FIELDS, f);
 	close_field(c, f);
 }

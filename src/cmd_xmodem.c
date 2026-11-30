@@ -13,19 +13,19 @@
  * name and size, and ends the batch with an empty one.
  *
  * The transfer uses the session's console, switched to binary mode for
- * its duration (SH_CTL_BINARY). ^C before the first block, or the
+ * its duration (ESH_CTL_BINARY). ^C before the first block, or the
  * terminal program cancelling, stops it.
  */
 #include "sh_priv.h"
 
-#if SH_XMODEM
+#if ESH_XMODEM
 
 enum { SOH = 1, STX = 2, EOT = 4, ACK = 6, NAK = 21, CAN = 24, SUB = 26 };
 
 struct xm {
-	struct sh_ctx *c;
-	struct sh_stream *s;
-	struct sh_io *f;                /* the file, NULL until opened */
+	struct esh_ctx *c;
+	struct esh_stream *s;
+	struct esh_io *f;                /* the file, NULL until opened */
 	unsigned char *buf;                   /* 1024 bytes */
 };
 
@@ -44,7 +44,7 @@ static void xm_putc(struct xm *x, int ch)
 static void xm_binary(struct xm *x, long on)
 {
 	if (x->s->ctl)
-		x->s->ctl(x->s, SH_CTL_BINARY, &on);
+		x->s->ctl(x->s, ESH_CTL_BINARY, &on);
 }
 
 /* skips what the other side still sends, until 1 s of silence */
@@ -97,7 +97,7 @@ static const char *xm_base(const char *s)
 /* messages around the transfer, on the console */
 static void xm_msg(struct xm *x, const char *msg)
 {
-	sh_fdprintf(x->c, 2, "%s\n", msg);
+	esh_fdprintf(x->c, 2, "%s\n", msg);
 }
 
 /* ---- receiving ---- */
@@ -128,7 +128,7 @@ static int xm_write(struct xm *x, const char *name, unsigned len, long n, long t
 	if (!len)
 		return 0;
 	/* created only now: a cancelled transfer leaves the file alone */
-	if (!x->f && !(x->f = sh_file_open(x->c, name, "w")))
+	if (!x->f && !(x->f = esh_file_open(x->c, name, "w")))
 		return -1;
 	return x->f->ops->write(x->f, (const char *)x->buf, len) != (int)len ? -1 : (int)len;
 }
@@ -156,21 +156,21 @@ static int xm_header(struct xm *x, char *name, int size, long *total)
 	return 0;
 }
 
-static int c_xrecv(struct sh_ctx *c, int argc, char **argv)
+static int c_xrecv(struct esh_ctx *c, int argc, char **argv)
 {
-	struct xm x = { .c = c, .s = sh_console(c) };
-	char name[SH_PATH_MAX];
+	struct xm x = { .c = c, .s = esh_console(c) };
+	char name[ESH_PATH_MAX];
 	unsigned blk = 1, len = 0, size;
 	int ch, num, crc = 1, tries = 0, got = 0, ymodem = 0, named, r = 1;
 	long n = 0, total = -1;
 
 	if (argc > 2)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	*name = 0;
 	if (argc == 2)
-		sh_snprintf(name, sizeof(name), "%s", argv[1]);
+		esh_snprintf(name, sizeof(name), "%s", argv[1]);
 	named = *name && name[strlen(name) - 1] != '/';
-	x.buf = sh_malloc(1024);
+	x.buf = esh_malloc(1024);
 	if (!x.buf)
 		return 1;
 	/* only YMODEM gives a name, which is seen at its first block */
@@ -195,7 +195,7 @@ static int c_xrecv(struct sh_ctx *c, int argc, char **argv)
 			xm_putc(&x, CAN);
 			goto fail;
 		}
-		if (ch == SH_EOF)
+		if (ch == ESH_EOF)
 			goto fail;
 		if (ch < 0) {
 			if (got && ++tries > 10)
@@ -234,7 +234,7 @@ static int c_xrecv(struct sh_ctx *c, int argc, char **argv)
 				/* XMODEM gives no name */
 				xm_cancel(&x);
 				xm_binary(&x, 0);
-				sh_eprintf(c, "xrecv: XMODEM gives no name: xrecv file\n");
+				esh_eprintf(c, "xrecv: XMODEM gives no name: xrecv file\n");
 				goto out;
 			}
 			/* the previous block is kept until now for the padding */
@@ -274,7 +274,7 @@ static int c_xrecv(struct sh_ctx *c, int argc, char **argv)
 		goto fail;
 	n += ch;
 	/* an empty file is created too */
-	if (!x.f && !(x.f = sh_file_open(c, name, "w")))
+	if (!x.f && !(x.f = esh_file_open(c, name, "w")))
 		goto fail;
 	/* YMODEM ends the batch with an empty block 0; only one file here */
 	if (ymodem) {
@@ -291,18 +291,18 @@ static int c_xrecv(struct sh_ctx *c, int argc, char **argv)
 		}
 	}
 	xm_binary(&x, 0);
-	sh_eprintf(c, "%ld bytes received in %s\n", n, name);
+	esh_eprintf(c, "%ld bytes received in %s\n", n, name);
 	r = 0;
 	goto out;
 cancel:
 	xm_cancel(&x);
 fail:
 	xm_binary(&x, 0);
-	sh_eprintf(c, "xrecv: transfer failed\n");
+	esh_eprintf(c, "xrecv: transfer failed\n");
 out:
 	if (x.f)
-		sh_io_unref(x.f);
-	sh_free(x.buf);
+		esh_io_unref(x.f);
+	esh_free(x.buf);
 	return r;
 }
 
@@ -319,7 +319,7 @@ static int xm_wait_req(struct xm *x, int s, int sum)
 		ch = xm_getc(x, 1000);
 		if (ch == 'C' || (sum && ch == NAK))
 			return ch == 'C';
-		if (ch == 3 || ch == CAN || ch == SH_EOF)
+		if (ch == 3 || ch == CAN || ch == ESH_EOF)
 			return -1;
 	}
 	return -1;
@@ -350,7 +350,7 @@ static int xm_block(struct xm *x, unsigned blk, int size, int crc)
 		while (ch >= 0 && ch != ACK && ch != NAK && ch != CAN);
 		if (ch == ACK)
 			return 0;
-		if (ch == CAN || ch == SH_EOF)
+		if (ch == CAN || ch == ESH_EOF)
 			return -1;
 	}
 	xm_cancel(x);
@@ -365,7 +365,7 @@ static long xm_send(struct xm *x, int crc)
 	long n = 0;
 
 	for (;; blk++) {
-		for (len = 0; len < (int)size && (ch = sh_io_getc(x->f, -1)) >= 0; len++)
+		for (len = 0; len < (int)size && (ch = esh_io_getc(x->f, -1)) >= 0; len++)
 			x->buf[len] = ch;
 		if (!len)
 			break;
@@ -380,31 +380,31 @@ static long xm_send(struct xm *x, int crc)
 		ch = xm_getc(x, 5000);
 		if (ch == ACK)
 			return n;
-		if (ch == SH_EOF)
+		if (ch == ESH_EOF)
 			break;
 	}
 	xm_cancel(x);
 	return -1;
 }
 
-static int c_xsend(struct sh_ctx *c, int argc, char **argv)
+static int c_xsend(struct esh_ctx *c, int argc, char **argv)
 {
-	struct xm x = { .c = c, .s = sh_console(c) };
+	struct xm x = { .c = c, .s = esh_console(c) };
 	int y = argv[0][0] == 'y', crc;
 	long n = -1, size = -1;
 
 	if (argc != 2)
-		return sh_usage(c, argv[0]);
-	x.f = sh_file_open(c, argv[1], "r");
+		return esh_usage(c, argv[0]);
+	x.f = esh_file_open(c, argv[1], "r");
 	if (!x.f) {
-		sh_eprintf(c, "%s: cannot open\n", argv[1]);
+		esh_eprintf(c, "%s: cannot open\n", argv[1]);
 		return 1;
 	}
-	if (x.f->ops->seek && (size = x.f->ops->seek(x.f, 0, SH_SEEK_END)) >= 0)
-		x.f->ops->seek(x.f, 0, SH_SEEK_SET);
-	x.buf = sh_malloc(1024);
+	if (x.f->ops->seek && (size = x.f->ops->seek(x.f, 0, ESH_SEEK_END)) >= 0)
+		x.f->ops->seek(x.f, 0, ESH_SEEK_SET);
+	x.buf = esh_malloc(1024);
 	if (!x.buf) {
-		sh_io_unref(x.f);
+		esh_io_unref(x.f);
 		return 1;
 	}
 	xm_msg(&x, y ? "Receive with YMODEM now, ^C cancels" : "Receive with XMODEM now, ^C cancels");
@@ -415,9 +415,9 @@ static int c_xsend(struct sh_ctx *c, int argc, char **argv)
 	if (y) {
 		/* block 0: name and size, then the receiver asks again */
 		memset(x.buf, 0, 128);
-		sh_snprintf((char *)x.buf, 100, "%s", xm_base(argv[1]));
+		esh_snprintf((char *)x.buf, 100, "%s", xm_base(argv[1]));
 		if (size >= 0)
-			sh_snprintf((char *)x.buf + strlen((char *)x.buf) + 1, 20, "%ld", size);
+			esh_snprintf((char *)x.buf + strlen((char *)x.buf) + 1, 20, "%ld", size);
 		if (xm_block(&x, 0, 128, 1) < 0 || xm_wait_req(&x, 10, 0) < 0)
 			goto done;
 	}
@@ -431,15 +431,15 @@ static int c_xsend(struct sh_ctx *c, int argc, char **argv)
 done:
 	xm_binary(&x, 0);
 	if (n >= 0)
-		sh_eprintf(c, "%ld bytes sent\n", n);
+		esh_eprintf(c, "%ld bytes sent\n", n);
 	else
-		sh_eprintf(c, "%s: transfer failed\n", argv[0]);
-	sh_io_unref(x.f);
-	sh_free(x.buf);
+		esh_eprintf(c, "%s: transfer failed\n", argv[0]);
+	esh_io_unref(x.f);
+	esh_free(x.buf);
 	return n < 0;
 }
 
-SH_CMD_TABLE(sh_xmodem_cmds,
+ESH_CMD_TABLE(esh_xmodem_cmds,
 	{ "xrecv", c_xrecv, "xrecv [file | dir/] - receives a file with XMODEM or YMODEM" },
 	{ "xsend", c_xsend, "xsend file - sends a file with XMODEM" },
 	{ "ysend", c_xsend, "ysend file - sends a file with YMODEM" },

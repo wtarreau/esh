@@ -3,7 +3,7 @@
  */
 #include "sh_priv.h"
 
-static int sb_grow(struct sh_strbuf *b, int need)
+static int sb_grow(struct esh_strbuf *b, int need)
 {
 	int cap;
 	char *s;
@@ -13,7 +13,7 @@ static int sb_grow(struct sh_strbuf *b, int need)
 	cap = b->cap ? b->cap : 32;
 	while (cap < b->len + need + 1)
 		cap *= 2;
-	s = sh_realloc(b->s, cap);
+	s = esh_realloc(b->s, cap);
 	if (!s)
 		return -1;
 	b->s = s;
@@ -21,7 +21,7 @@ static int sb_grow(struct sh_strbuf *b, int need)
 	return 0;
 }
 
-int sb_add(struct sh_strbuf *b, const char *p, int n)
+int esh_sb_add(struct esh_strbuf *b, const char *p, int n)
 {
 	if (sb_grow(b, n))
 		return -1;
@@ -32,36 +32,36 @@ int sb_add(struct sh_strbuf *b, const char *p, int n)
 }
 
 /* appends formatted text */
-int sb_printf(struct sh_strbuf *b, const char *fmt, ...)
+int esh_sb_printf(struct esh_strbuf *b, const char *fmt, ...)
 {
 	va_list ap;
 	int n;
 
 	va_start(ap, fmt);
-	n = sh_vsnprintf(NULL, 0, fmt, ap);
+	n = esh_vsnprintf(NULL, 0, fmt, ap);
 	va_end(ap);
 	if (n <= 0 || sb_grow(b, n))
 		return n;
 	va_start(ap, fmt);
-	sh_vsnprintf(b->s + b->len, n + 1, fmt, ap);
+	esh_vsnprintf(b->s + b->len, n + 1, fmt, ap);
 	va_end(ap);
 	b->len += n;
 	return n;
 }
 
-int sb_addc(struct sh_strbuf *b, int ch)
+int esh_sb_addc(struct esh_strbuf *b, int ch)
 {
 	char c = ch;
-	return sb_add(b, &c, 1);
+	return esh_sb_add(b, &c, 1);
 }
 
-int sb_adds(struct sh_strbuf *b, const char *s)
+int esh_sb_adds(struct esh_strbuf *b, const char *s)
 {
-	return sb_add(b, s, strlen(s));
+	return esh_sb_add(b, s, strlen(s));
 }
 
 /* always returns a valid NUL-terminated string */
-char *sb_str(struct sh_strbuf *b)
+char *esh_sb_str(struct esh_strbuf *b)
 {
 	if (!b->s) {
 		if (sb_grow(b, 0))
@@ -72,7 +72,7 @@ char *sb_str(struct sh_strbuf *b)
 }
 
 /* hands the allocated string over to the caller (never NULL unless OOM) */
-char *sb_take(struct sh_strbuf *b)
+char *esh_sb_take(struct esh_strbuf *b)
 {
 	char *s;
 
@@ -86,33 +86,33 @@ char *sb_take(struct sh_strbuf *b)
 	return s;
 }
 
-void sb_free(struct sh_strbuf *b)
+void esh_sb_free(struct esh_strbuf *b)
 {
-	sh_free(b->s);
+	esh_free(b->s);
 	b->s = NULL;
 	b->len = b->cap = 0;
 }
 
 /* terminates the current field if one was started */
-void fields_close(struct fields *f)
+void esh_fields_close(struct fields *f)
 {
 	if (!f->open)
 		return;
-	sb_add(&f->b, "", 1);
+	esh_sb_add(&f->b, "", 1);
 	f->n++;
 	f->open = 0;
 }
 
-void fields_free(struct fields *f)
+void esh_fields_free(struct fields *f)
 {
-	sb_free(&f->b);
-	sb_free(&f->pat);
+	esh_sb_free(&f->b);
+	esh_sb_free(&f->pat);
 	f->n = f->open = f->wild = f->start = 0;
 }
 
-char *sh_strndup(const char *s, int n)
+char *esh_strndup(const char *s, int n)
 {
-	char *d = sh_malloc(n + 1);
+	char *d = esh_malloc(n + 1);
 
 	if (d) {
 		memcpy(d, s, n);
@@ -121,26 +121,26 @@ char *sh_strndup(const char *s, int n)
 	return d;
 }
 
-char *sh_strdup(const char *s)
+char *esh_strdup(const char *s)
 {
-	return sh_strndup(s, strlen(s));
+	return esh_strndup(s, strlen(s));
 }
 
-int is_name1(int ch)
+int esh_is_name1(int ch)
 {
 	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
 }
 
-int is_namec(int ch)
+int esh_is_namec(int ch)
 {
-	return is_name1(ch) || (ch >= '0' && ch <= '9');
+	return esh_is_name1(ch) || (ch >= '0' && ch <= '9');
 }
 
-int is_name(const char *s)
+int esh_is_name(const char *s)
 {
-	if (!is_name1(*s))
+	if (!esh_is_name1(*s))
 		return 0;
-	while (is_namec(*s))
+	while (esh_is_namec(*s))
 		s++;
 	return !*s;
 }
@@ -197,7 +197,7 @@ static int pmatch_one(const char **pp, const char *pe, unsigned char ch)
 /* glob match of pattern [p,pe) against string [s,se): * ? [a-z] [!x] \\x.
  * Iterative, only the last '*' is backtracked: linear time and stack.
  */
-int pmatch(const char *p, const char *pe, const char *s, const char *se)
+int esh_pmatch(const char *p, const char *pe, const char *s, const char *se)
 {
 	const char *sp = NULL, *ss = NULL;
 
@@ -224,24 +224,24 @@ int pmatch(const char *p, const char *pe, const char *s, const char *se)
 }
 
 /* backslash escapes of echo -e and printf. Returns 1 if \c was met. */
-int sh_unescape(const char *s, struct sh_strbuf *out)
+int esh_unescape(const char *s, struct esh_strbuf *out)
 {
 	int v, n;
 
 	for (; *s; s++) {
 		if (*s != '\\' || !s[1]) {
-			sb_addc(out, *s);
+			esh_sb_addc(out, *s);
 			continue;
 		}
 		switch (*++s) {
-		case 'n': sb_addc(out, '\n'); break;
-		case 't': sb_addc(out, '\t'); break;
-		case 'r': sb_addc(out, '\r'); break;
-		case 'a': sb_addc(out, '\a'); break;
-		case 'b': sb_addc(out, '\b'); break;
-		case 'f': sb_addc(out, '\f'); break;
-		case 'v': sb_addc(out, '\v'); break;
-		case 'e': sb_addc(out, 27); break;
+		case 'n': esh_sb_addc(out, '\n'); break;
+		case 't': esh_sb_addc(out, '\t'); break;
+		case 'r': esh_sb_addc(out, '\r'); break;
+		case 'a': esh_sb_addc(out, '\a'); break;
+		case 'b': esh_sb_addc(out, '\b'); break;
+		case 'f': esh_sb_addc(out, '\f'); break;
+		case 'v': esh_sb_addc(out, '\v'); break;
+		case 'e': esh_sb_addc(out, 27); break;
 		case 'c': return 1;
 		case 'x':
 			for (v = n = 0; n < 2 && s[1]; n++) {
@@ -253,25 +253,25 @@ int sh_unescape(const char *s, struct sh_strbuf *out)
 				s++;
 			}
 			if (!n)
-				sb_add(out, "\\x", 2);
+				esh_sb_add(out, "\\x", 2);
 			else
-				sb_addc(out, v);
+				esh_sb_addc(out, v);
 			break;
 		case '0':
 			for (v = n = 0; n < 3 && s[1] >= '0' && s[1] <= '7'; n++)
 				v = v * 8 + *++s - '0';
-			sb_addc(out, v);
+			esh_sb_addc(out, v);
 			break;
-		case '\\': sb_addc(out, '\\'); break;
+		case '\\': esh_sb_addc(out, '\\'); break;
 		default:
-			sb_addc(out, '\\');
-			sb_addc(out, *s);
+			esh_sb_addc(out, '\\');
+			esh_sb_addc(out, *s);
 		}
 	}
 	return 0;
 }
 
-int sh_parse_int(const char *s, sh_int *v)
+int esh_parse_int(const char *s, esh_int *v)
 {
 	unsigned long r = 0;
 	int neg = 0, base = 10, nd = 0, d;
@@ -306,36 +306,36 @@ int sh_parse_int(const char *s, sh_int *v)
 		s++;
 	if (*s || !nd)
 		return -1;
-	*v = neg ? -(sh_int)r : (sh_int)r;
+	*v = neg ? -(esh_int)r : (esh_int)r;
 	return 0;
 }
 
-int sh_arg_int(struct sh_ctx *c, const char *s, sh_int *v)
+int esh_arg_int(struct esh_ctx *c, const char *s, esh_int *v)
 {
-	if (!sh_parse_int(s, v))
+	if (!esh_parse_int(s, v))
 		return 0;
-	return sh_eval(c, s, v);
+	return esh_eval(c, s, v);
 }
 
-void sh_hexdump(struct sh_ctx *c, unsigned long addr, const void *buf, int len)
+void esh_hexdump(struct esh_ctx *c, unsigned long addr, const void *buf, int len)
 {
 	const unsigned char *p = buf;
 	char line[80];
 	int i, j, n;
 
 	for (i = 0; i < len; i += 16) {
-		n = sh_snprintf(line, sizeof(line), "%08lx ", addr + i);
+		n = esh_snprintf(line, sizeof(line), "%08lx ", addr + i);
 		for (j = 0; j < 16; j++) {
 			if (i + j < len)
-				n += sh_snprintf(line + n, sizeof(line) - n, " %02x", p[i + j]);
+				n += esh_snprintf(line + n, sizeof(line) - n, " %02x", p[i + j]);
 			else
-				n += sh_snprintf(line + n, sizeof(line) - n, "   ");
+				n += esh_snprintf(line + n, sizeof(line) - n, "   ");
 		}
 		line[n++] = ' ';
 		line[n++] = ' ';
 		for (j = 0; j < 16 && i + j < len; j++)
 			line[n++] = (p[i + j] >= 32 && p[i + j] < 127) ? p[i + j] : '.';
 		line[n++] = '\n';
-		sh_write(c, 1, line, n);
+		esh_write(c, 1, line, n);
 	}
 }

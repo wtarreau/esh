@@ -27,7 +27,7 @@
 #include "esh.h"
 #include "board.h"
 
-#if CONFIG_UX_OLED_SSD1306 && SH_DISP
+#if CONFIG_UX_OLED_SSD1306 && ESH_DISP
 
 static struct ux_oled oled;
 static int found, on, contrast = 50, inverted;
@@ -49,7 +49,7 @@ static void light(int pct)
 		on = 1;
 }
 
-static const struct sh_display disp = {
+static const struct esh_display disp = {
 	CONFIG_UX_OLED_W, CONFIG_UX_OLED_H, draw, light, NULL, 1
 };
 
@@ -100,53 +100,53 @@ static int probe(int tries)
 	return 0;
 }
 
-static int onoff(struct sh_ctx *c, const char *s)
+static int onoff(struct esh_ctx *c, const char *s)
 {
 	if (!strcmp(s, "on"))
 		return 1;
 	if (!strcmp(s, "off"))
 		return 0;
-	sh_eprintf(c, "oled: on or off: %s\n", s);
+	esh_eprintf(c, "oled: on or off: %s\n", s);
 	return -1;
 }
 
-static int c_oled(struct sh_ctx *c, int argc, char **argv)
+static int c_oled(struct esh_ctx *c, int argc, char **argv)
 {
 	ux_err_t e;
-	sh_int v;
+	esh_int v;
 	int b;
 
 	if (argc == 3 && !strcmp(argv[1], "addr")) {
-		if (sh_arg_int(c, argv[2], &v))
+		if (esh_arg_int(c, argv[2], &v))
 			return 1;
 		if (v < 0x08 || v > 0x77) {
-			sh_eprintf(c, "oled: address 0x08 to 0x77\n");
+			esh_eprintf(c, "oled: address 0x08 to 0x77\n");
 			return 1;
 		}
 		addr = v;
 		found = 0;
 	}
 	if (!found && probe(1)) {
-		sh_eprintf(c, "oled: no panel at 0x%02x on I2C (SDA %d, SCL %d)\n", addr,
+		esh_eprintf(c, "oled: no panel at 0x%02x on I2C (SDA %d, SCL %d)\n", addr,
 			   CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL);
 		return 1;
 	}
 	if (argc == 1 || (argc == 3 && !strcmp(argv[1], "addr"))) {
-		sh_printf(c, "%dx%d at 0x%02x, %s, contrast %d%%%s\n", oled.cfg.w, oled.cfg.h,
+		esh_printf(c, "%dx%d at 0x%02x, %s, contrast %d%%%s\n", oled.cfg.w, oled.cfg.h,
 			  oled.cfg.addr, on ? "on" : "off", contrast, inverted ? ", inverted" : "");
 		return 0;
 	}
 	if (argc == 2) {
 		if ((b = onoff(c, argv[1])) < 0)
-			return sh_usage(c, argv[0]);
+			return esh_usage(c, argv[0]);
 		e = ux_oled_power(&oled, b);
 		if (e == UX_OK)
 			on = b;
 	} else if (argc == 3 && !strcmp(argv[1], "contrast")) {
-		if (sh_arg_int(c, argv[2], &v))
+		if (esh_arg_int(c, argv[2], &v))
 			return 1;
 		if (v < 0 || v > 100) {
-			sh_eprintf(c, "oled: contrast 0 to 100\n");
+			esh_eprintf(c, "oled: contrast 0 to 100\n");
 			return 1;
 		}
 		e = ux_oled_contrast(&oled, v);
@@ -159,17 +159,17 @@ static int c_oled(struct sh_ctx *c, int argc, char **argv)
 		if (e == UX_OK)
 			inverted = b;
 	} else
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (e != UX_OK) {
 		/* gone: looked for again next time */
 		found = 0;
-		sh_eprintf(c, "oled: no answer on the I2C bus\n");
+		esh_eprintf(c, "oled: no answer on the I2C bus\n");
 		return 1;
 	}
 	return 0;
 }
 
-SH_CMD_TABLE(oled_cmds,
+ESH_CMD_TABLE(oled_cmds,
 	{ "oled", c_oled, "oled [on|off|contrast pct|invert on|off|addr a] - the OLED "
 	                  "panel (\"disp\" draws)" },
 );
@@ -179,8 +179,8 @@ SH_CMD_TABLE(oled_cmds,
  */
 int oled_init(void)
 {
-	sh_disp_device(&disp);
-	sh_register(&oled_cmds);
+	esh_disp_device(&disp);
+	esh_register(&oled_cmds);
 	return probe(10);
 }
 

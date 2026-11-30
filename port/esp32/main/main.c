@@ -111,48 +111,48 @@ static int sd_check(void)
 	return ux_sd_check() == UX_OK ? 0 : -1;
 }
 
-static int sd_info(struct sh_ctx *c, int argc, char **argv)
+static int sd_info(struct esh_ctx *c, int argc, char **argv)
 {
 	struct ux_sd_info i;
 
 	if (ux_sd_info(&i) != UX_OK) {
-		sh_puts(c, "no card\n");
+		esh_puts(c, "no card\n");
 		return 1;
 	}
-	sh_printf(c, "%s, %s, %lu MB\n", i.name, i.type, i.mb);
+	esh_printf(c, "%s, %s, %lu MB\n", i.name, i.type, i.mb);
 	return 0;
 }
 
-static int sd_cmd_mount(struct sh_ctx *c, int argc, char **argv)
+static int sd_cmd_mount(struct esh_ctx *c, int argc, char **argv)
 {
 	if (sd_check()) {
-		sh_eprintf(c, "sd: no card, or not FAT formatted\n");
+		esh_eprintf(c, "sd: no card, or not FAT formatted\n");
 		return 1;
 	}
 	return 0;
 }
 
 /* the card is mounted again when used next */
-static int sd_cmd_unmount(struct sh_ctx *c, int argc, char **argv)
+static int sd_cmd_unmount(struct esh_ctx *c, int argc, char **argv)
 {
 	return ux_sd_unmount() == UX_OK ? 0 : 1;
 }
 
-static const struct sh_subcmd sd_sub[] = {
+static const struct esh_subcmd sd_sub[] = {
 	{ "info",    sd_info,        "info - the card's name, type and size" },
 	{ "mount",   sd_cmd_mount,   "mount - use the card inserted now, as /sd" },
 	{ "unmount", sd_cmd_unmount, "unmount - before removing the card (close its files first)" },
 };
 
-static int c_sd(struct sh_ctx *c, int argc, char **argv)
+static int c_sd(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc == 1)
 		return sd_info(c, argc, argv);
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
-SH_CMD_TABLE(sd_cmds,
-	{ "sd", c_sd, "sd [info|mount|unmount] - the SD card, seen as /sd", SH_SUB(sd_sub) },
+ESH_CMD_TABLE(esh_sd_cmds,
+	{ "sd", c_sd, "sd [info|mount|unmount] - the SD card, seen as /sd", ESH_SUB(sd_sub) },
 );
 #endif
 
@@ -178,10 +178,10 @@ void app_main(void)
 
 #if CONFIG_UX_LCD_ILI9341
 	/* before the SD card, which it would disturb otherwise */
-	if (lcd_init())
+	if (esh_lcd_init())
 		printf("esh: the LCD cannot be set up\n");
 #endif
-#if CONFIG_UX_OLED_SSD1306 && SH_DISP
+#if CONFIG_UX_OLED_SSD1306 && ESH_DISP
 	if (oled_init())
 		printf("esh: no OLED on I2C (SDA %d, SCL %d)\n", CONFIG_UX_OLED_SDA, CONFIG_UX_OLED_SCL);
 #endif
@@ -198,7 +198,7 @@ void app_main(void)
 	if (ux_sd_init(SD_DIR, 5, NULL) != UX_OK)
 		printf("esh: the SD card cannot be set up\n");
 	else {
-		sh_register(&sd_cmds);
+		esh_register(&esh_sd_cmds);
 		esh_mount("sd", SD_DIR, 0, sd_fs_info, sd_check);
 		if (sd_check())
 			printf("esh: no SD card (it is used when inserted)\n");

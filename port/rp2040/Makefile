@@ -26,13 +26,13 @@ q         = \"$(strip $(1))\"
 DEFS     := -I$(TOP)/include -I$(TOP)/src -I$(TOP)/port/esp32/components/esh \
             -I$(TOP)/port/esp32/components/esh/include -I$(TOP)/port/esp32/main \
             -I$(E)/include -I$(E)/lib -I$(E)/drivers -I$(E)/platform/rp2040 \
-            -I$(VERDIR) -DSH_NET=0 \
+            -I$(VERDIR) -DESH_NET=0 \
             -DCONFIG_ESH_CONSOLE_USB=1 -DCONFIG_ESH_UART_BAUD=115200 \
             -DCONFIG_ESH_TELNET_PORT=0 -DCONFIG_ESH_SESSIONS=1 \
             -DCONFIG_ESH_STACK=$(strip $(STACK)) \
             -DCONFIG_ESH_NTP_SERVER=\"\" -DCONFIG_ESH_TZ=$(call q,$(TZ)) \
             -DCONFIG_ESH_I2C_SDA=22 -DCONFIG_ESH_I2C_SCL=23 \
-            -DSH_XFER_BUF=2048
+            -DESH_XFER_BUF=2048
 ifeq ($(strip $(OLED)),1)
 DEFS     += -DCONFIG_UX_OLED_SSD1306=1 -DCONFIG_UX_OLED_W=72 -DCONFIG_UX_OLED_H=40 \
             -DCONFIG_UX_OLED_ADDR=0x3c -DCONFIG_UX_OLED_SDA=22 -DCONFIG_UX_OLED_SCL=23 \

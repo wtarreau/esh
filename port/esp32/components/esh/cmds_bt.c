@@ -30,68 +30,68 @@
 /* the break of pairing: ^C in the shell */
 static int brk(void *arg)
 {
-	return sh_break(arg);
+	return esh_break(arg);
 }
 
 /* pairing's progress */
 static void pair_cb(void *arg, enum ux_btkb_event ev, const char *info)
 {
-	struct sh_ctx *c = arg;
+	struct esh_ctx *c = arg;
 
 	if (ev == UX_BTKB_FOUND)
-		sh_printf(c, "pairing with %s\n", *info ? info : "a keyboard");
+		esh_printf(c, "pairing with %s\n", *info ? info : "a keyboard");
 	else
-		sh_printf(c, "type %s then Enter on the keyboard\n", info);
+		esh_printf(c, "type %s then Enter on the keyboard\n", info);
 }
 
-static int loaded(struct sh_ctx *c)
+static int loaded(struct esh_ctx *c)
 {
 	if (ux_btkb_loaded())
 		return 1;
-	sh_eprintf(c, "bt: Bluetooth was unloaded, reboot to use it again\n");
+	esh_eprintf(c, "bt: Bluetooth was unloaded, reboot to use it again\n");
 	return 0;
 }
 
-static int b_status(struct sh_ctx *c, int argc, char **argv)
+static int b_status(struct esh_ctx *c, int argc, char **argv)
 {
 	int on = ux_btkb_connected();
 
 	if (!ux_btkb_loaded())
-		sh_puts(c, "unloaded\n");
+		esh_puts(c, "unloaded\n");
 	else
-		sh_printf(c, "%s, layout %s\n", on ? "keyboard connected" : "no keyboard",
+		esh_printf(c, "%s, layout %s\n", on ? "keyboard connected" : "no keyboard",
 		          ux_btkb_get_layout() == UX_KB_FR ? "fr" : "us");
-	sh_setvar(c, "BT_KEYBOARD", on ? "1" : "0");
+	esh_setvar(c, "BT_KEYBOARD", on ? "1" : "0");
 	return !on;
 }
 
-static int b_pair(struct sh_ctx *c, int argc, char **argv)
+static int b_pair(struct esh_ctx *c, int argc, char **argv)
 {
 	if (!loaded(c))
 		return 1;
-	sh_puts(c, "looking for keyboards in pairing mode...\n");
+	esh_puts(c, "looking for keyboards in pairing mode...\n");
 	switch (ux_btkb_pair(pair_cb, c, brk, c)) {
 	case UX_OK:
-		sh_puts(c, "keyboard connected\n");
+		esh_puts(c, "keyboard connected\n");
 		return 0;
 	case UX_ENOENT:
-		sh_eprintf(c, "bt: no keyboard found\n");
+		esh_eprintf(c, "bt: no keyboard found\n");
 		return 1;
 	case UX_EIO:
-		sh_eprintf(c, "bt: pairing failed\n");
+		esh_eprintf(c, "bt: pairing failed\n");
 		return 1;
 	case UX_ETIMEOUT:
-		sh_eprintf(c, "bt: no connection\n");
+		esh_eprintf(c, "bt: no connection\n");
 		return 1;
 	case UX_EINTR:
 		return 1;
 	default:
-		sh_eprintf(c, "bt: Bluetooth is not running\n");
+		esh_eprintf(c, "bt: Bluetooth is not running\n");
 		return 1;
 	}
 }
 
-static int b_forget(struct sh_ctx *c, int argc, char **argv)
+static int b_forget(struct esh_ctx *c, int argc, char **argv)
 {
 	if (!loaded(c))
 		return 1;
@@ -99,33 +99,33 @@ static int b_forget(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static int b_layout(struct sh_ctx *c, int argc, char **argv)
+static int b_layout(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc == 1) {
-		sh_printf(c, "%s\n", ux_btkb_get_layout() == UX_KB_FR ? "fr" : "us");
+		esh_printf(c, "%s\n", ux_btkb_get_layout() == UX_KB_FR ? "fr" : "us");
 		return 0;
 	}
 	if (argc != 2 || (strcmp(argv[1], "us") && strcmp(argv[1], "fr")))
-		return sh_usage(c, "bt");
+		return esh_usage(c, "bt");
 	ux_btkb_layout(strcmp(argv[1], "fr") ? UX_KB_US : UX_KB_FR);
 	return 0;
 }
 
-static int b_unload(struct sh_ctx *c, int argc, char **argv)
+static int b_unload(struct esh_ctx *c, int argc, char **argv)
 {
 	long freed;
 
 	if (!loaded(c))
 		return 1;
 	if (ux_btkb_unload(&freed) != UX_OK) {
-		sh_eprintf(c, "bt: cannot unload now\n");
+		esh_eprintf(c, "bt: cannot unload now\n");
 		return 1;
 	}
-	sh_printf(c, "Bluetooth unloaded until reboot, %ld kB freed\n", freed >> 10);
+	esh_printf(c, "Bluetooth unloaded until reboot, %ld kB freed\n", freed >> 10);
 	return 0;
 }
 
-static const struct sh_subcmd bt_sub[] = {
+static const struct esh_subcmd bt_sub[] = {
 	{ "status", b_status, "status - the keyboard connected or not, $BT_KEYBOARD" },
 	{ "pair",   b_pair,   "pair - pairs with the nearest keyboard in pairing mode" },
 	{ "forget", b_forget, "forget - forgets the keyboard paired" },
@@ -133,15 +133,15 @@ static const struct sh_subcmd bt_sub[] = {
 	{ "unload", b_unload, "unload - stops Bluetooth until reboot, freeing its memory" },
 };
 
-static int c_bt(struct sh_ctx *c, int argc, char **argv)
+static int c_bt(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc == 1)
 		return b_status(c, argc, argv);
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
-SH_CMD_TABLE(bt_cmds,
-	{ "bt", c_bt, "bt [status|pair|forget|layout|unload] - Bluetooth keyboard", SH_SUB(bt_sub) },
+ESH_CMD_TABLE(esh_bt_cmds,
+	{ "bt", c_bt, "bt [status|pair|forget|layout|unload] - Bluetooth keyboard", ESH_SUB(bt_sub) },
 );
 
 void esh_bt_register(void)
@@ -156,7 +156,7 @@ void esh_bt_register(void)
 #else
 	ux_btkb_start("esh", UX_KB_US);
 #endif
-	sh_register(&bt_cmds);
+	esh_register(&esh_bt_cmds);
 }
 
 /* a byte typed on the keyboard, <0 if none */

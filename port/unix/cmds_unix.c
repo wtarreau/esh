@@ -11,7 +11,7 @@
 #include "sh.h"
 #include "port_unix.h"
 
-struct sh_stream *unix_stdio_stream;
+struct esh_stream *unix_stdio_stream;
 
 /* ---- memory access, with bad addresses turned into errors ---- */
 
@@ -85,46 +85,46 @@ union mval {
 	unsigned char raw[8];
 };
 
-static int width_arg(struct sh_ctx *c, int argc, char **argv, int i, int *w)
+static int width_arg(struct esh_ctx *c, int argc, char **argv, int i, int *w)
 {
-	sh_int v = sizeof(long);
+	esh_int v = sizeof(long);
 
-	if (argc > i && sh_arg_int(c, argv[i], &v))
+	if (argc > i && esh_arg_int(c, argv[i], &v))
 		return -1;
 	if (v != 1 && v != 2 && v != 4 && v != 8) {
-		sh_eprintf(c, "width must be 1, 2, 4 or 8\n");
+		esh_eprintf(c, "width must be 1, 2, 4 or 8\n");
 		return -1;
 	}
 	*w = v;
 	return 0;
 }
 
-static int m_read(struct sh_ctx *c, int argc, char **argv)
+static int m_read(struct esh_ctx *c, int argc, char **argv)
 {
 	union mval u;
 	uint64_t v;
-	sh_int a;
+	esh_int a;
 	int w;
 
-	if (argc < 2 || sh_arg_int(c, argv[1], &a) || width_arg(c, argc, argv, 2, &w))
-		return sh_usage(c, "mem");
+	if (argc < 2 || esh_arg_int(c, argv[1], &a) || width_arg(c, argc, argv, 2, &w))
+		return esh_usage(c, "mem");
 	if (mem_copy(u.raw, (void *)a, w, w)) {
-		sh_eprintf(c, "mem: bad address 0x%lx\n", a);
+		esh_eprintf(c, "mem: bad address 0x%lx\n", a);
 		return 1;
 	}
 	v = w == 1 ? u.b : w == 2 ? u.h : w == 4 ? u.w : u.q;
-	sh_printf(c, "0x%0*llx\n", w * 2, (unsigned long long)v);
+	esh_printf(c, "0x%0*llx\n", w * 2, (unsigned long long)v);
 	return 0;
 }
 
-static int m_write(struct sh_ctx *c, int argc, char **argv)
+static int m_write(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int a, v;
+	esh_int a, v;
 	union mval u;
 	int w;
 
-	if (argc < 3 || sh_arg_int(c, argv[1], &a) || sh_arg_int(c, argv[2], &v) || width_arg(c, argc, argv, 3, &w))
-		return sh_usage(c, "mem");
+	if (argc < 3 || esh_arg_int(c, argv[1], &a) || esh_arg_int(c, argv[2], &v) || width_arg(c, argc, argv, 3, &w))
+		return esh_usage(c, "mem");
 	switch (w) {
 	case 1: u.b = v; break;
 	case 2: u.h = v; break;
@@ -132,58 +132,58 @@ static int m_write(struct sh_ctx *c, int argc, char **argv)
 	default: u.q = v;
 	}
 	if (mem_copy((void *)a, u.raw, w, w)) {
-		sh_eprintf(c, "mem: bad address 0x%lx\n", a);
+		esh_eprintf(c, "mem: bad address 0x%lx\n", a);
 		return 1;
 	}
 	return 0;
 }
 
-static int m_dump(struct sh_ctx *c, int argc, char **argv)
+static int m_dump(struct esh_ctx *c, int argc, char **argv)
 {
 	unsigned char buf[16];
-	sh_int a, len = 64;
+	esh_int a, len = 64;
 	int n;
 
-	if (argc < 2 || sh_arg_int(c, argv[1], &a) || (argc > 2 && sh_arg_int(c, argv[2], &len)))
-		return sh_usage(c, "mem");
+	if (argc < 2 || esh_arg_int(c, argv[1], &a) || (argc > 2 && esh_arg_int(c, argv[2], &len)))
+		return esh_usage(c, "mem");
 	for (; len > 0; len -= n, a += n) {
 		n = len > 16 ? 16 : len;
 		if (mem_copy(buf, (void *)a, 0, n)) {
-			sh_eprintf(c, "mem: bad address 0x%lx\n", a);
+			esh_eprintf(c, "mem: bad address 0x%lx\n", a);
 			return 1;
 		}
-		sh_hexdump(c, a, buf, n);
-		if (sh_break(c))
+		esh_hexdump(c, a, buf, n);
+		if (esh_break(c))
 			return 130;
 	}
 	return 0;
 }
 
-static int m_alloc(struct sh_ctx *c, int argc, char **argv)
+static int m_alloc(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int n;
+	esh_int n;
 	void *p;
 
-	if (argc != 2 || sh_arg_int(c, argv[1], &n) || n <= 0)
-		return sh_usage(c, "mem");
+	if (argc != 2 || esh_arg_int(c, argv[1], &n) || n <= 0)
+		return esh_usage(c, "mem");
 	p = calloc(1, n);
 	if (!p)
 		return 1;
-	sh_printf(c, "0x%lx\n", (unsigned long)p);
+	esh_printf(c, "0x%lx\n", (unsigned long)p);
 	return 0;
 }
 
-static int m_free(struct sh_ctx *c, int argc, char **argv)
+static int m_free(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int a;
+	esh_int a;
 
-	if (argc != 2 || sh_arg_int(c, argv[1], &a))
-		return sh_usage(c, "mem");
+	if (argc != 2 || esh_arg_int(c, argv[1], &a))
+		return esh_usage(c, "mem");
 	free((void *)a);
 	return 0;
 }
 
-static const struct sh_subcmd mem_sub[] = {
+static const struct esh_subcmd mem_sub[] = {
 	{ "read",  m_read,  "read addr [width]" },
 	{ "write", m_write, "write addr value [width]" },
 	{ "dump",  m_dump,  "dump addr [len]" },
@@ -191,39 +191,39 @@ static const struct sh_subcmd mem_sub[] = {
 	{ "free",  m_free,  "free addr" },
 };
 
-static int c_mem(struct sh_ctx *c, int argc, char **argv)
+static int c_mem(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 #ifndef NOLIBC
 
 /* BASIC style */
-static int c_peek(struct sh_ctx *c, int argc, char **argv)
+static int c_peek(struct esh_ctx *c, int argc, char **argv)
 {
 	unsigned char v;
-	sh_int a;
+	esh_int a;
 
-	if (argc != 2 || sh_arg_int(c, argv[1], &a))
-		return sh_usage(c, argv[0]);
+	if (argc != 2 || esh_arg_int(c, argv[1], &a))
+		return esh_usage(c, argv[0]);
 	if (mem_copy(&v, (void *)a, 1, 1)) {
-		sh_eprintf(c, "peek: bad address 0x%lx\n", a);
+		esh_eprintf(c, "peek: bad address 0x%lx\n", a);
 		return 1;
 	}
-	sh_printf(c, "%d\n", v);
+	esh_printf(c, "%d\n", v);
 	return 0;
 }
 
-static int c_poke(struct sh_ctx *c, int argc, char **argv)
+static int c_poke(struct esh_ctx *c, int argc, char **argv)
 {
 	unsigned char b;
-	sh_int a, v;
+	esh_int a, v;
 
-	if (argc != 3 || sh_arg_int(c, argv[1], &a) || sh_arg_int(c, argv[2], &v))
-		return sh_usage(c, argv[0]);
+	if (argc != 3 || esh_arg_int(c, argv[1], &a) || esh_arg_int(c, argv[2], &v))
+		return esh_usage(c, argv[0]);
 	b = v;
 	if (mem_copy((void *)a, &b, 1, 1)) {
-		sh_eprintf(c, "poke: bad address 0x%lx\n", a);
+		esh_eprintf(c, "poke: bad address 0x%lx\n", a);
 		return 1;
 	}
 	return 0;
@@ -231,85 +231,85 @@ static int c_poke(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- x86 model specific registers through /dev/cpu/N/msr ---- */
 
-static int msr_open(struct sh_ctx *c, int argc, char **argv, int i, int mode)
+static int msr_open(struct esh_ctx *c, int argc, char **argv, int i, int mode)
 {
 	char path[64];
-	sh_int cpu = 0;
+	esh_int cpu = 0;
 	int fd;
 
-	if (argc > i && sh_arg_int(c, argv[i], &cpu))
+	if (argc > i && esh_arg_int(c, argv[i], &cpu))
 		return -1;
 	snprintf(path, sizeof(path), "/dev/cpu/%ld/msr", cpu);
 	fd = open(path, mode);
 	if (fd < 0)
-		sh_eprintf(c, "%s: %s\n", path, strerror(errno));
+		esh_eprintf(c, "%s: %s\n", path, strerror(errno));
 	return fd;
 }
 
-static int r_read(struct sh_ctx *c, int argc, char **argv)
+static int r_read(struct esh_ctx *c, int argc, char **argv)
 {
 	uint64_t v;
-	sh_int reg;
+	esh_int reg;
 	int fd, r;
 
-	if (argc < 2 || sh_arg_int(c, argv[1], &reg))
-		return sh_usage(c, "msr");
+	if (argc < 2 || esh_arg_int(c, argv[1], &reg))
+		return esh_usage(c, "msr");
 	if ((fd = msr_open(c, argc, argv, 2, O_RDONLY)) < 0)
 		return 1;
 	r = pread(fd, &v, 8, reg) != 8;
 	close(fd);
 	if (r) {
-		sh_eprintf(c, "msr: cannot read 0x%lx\n", reg);
+		esh_eprintf(c, "msr: cannot read 0x%lx\n", reg);
 		return 1;
 	}
-	sh_printf(c, "0x%016llx\n", (unsigned long long)v);
+	esh_printf(c, "0x%016llx\n", (unsigned long long)v);
 	return 0;
 }
 
-static int r_write(struct sh_ctx *c, int argc, char **argv)
+static int r_write(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int reg, val;
+	esh_int reg, val;
 	uint64_t v;
 	int fd, r;
 
-	if (argc < 3 || sh_arg_int(c, argv[1], &reg) || sh_arg_int(c, argv[2], &val))
-		return sh_usage(c, "msr");
+	if (argc < 3 || esh_arg_int(c, argv[1], &reg) || esh_arg_int(c, argv[2], &val))
+		return esh_usage(c, "msr");
 	if ((fd = msr_open(c, argc, argv, 3, O_WRONLY)) < 0)
 		return 1;
 	v = val;
 	r = pwrite(fd, &v, 8, reg) != 8;
 	close(fd);
 	if (r) {
-		sh_eprintf(c, "msr: cannot write 0x%lx\n", reg);
+		esh_eprintf(c, "msr: cannot write 0x%lx\n", reg);
 		return 1;
 	}
 	return 0;
 }
 
-static const struct sh_subcmd msr_sub[] = {
+static const struct esh_subcmd msr_sub[] = {
 	{ "read",  r_read,  "read reg [cpu]" },
 	{ "write", r_write, "write reg value [cpu]" },
 };
 
-static int c_msr(struct sh_ctx *c, int argc, char **argv)
+static int c_msr(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 #endif /* !NOLIBC */
 
-SH_CMD_TABLE(unix_cmds,
-	{ "mem",  c_mem,  "mem read|write|dump|alloc|free ... - access process memory", SH_SUB(mem_sub) },
+ESH_CMD_TABLE(unix_cmds,
+	{ "mem",  c_mem,  "mem read|write|dump|alloc|free ... - access process memory", ESH_SUB(mem_sub) },
 #ifndef NOLIBC
 	{ "peek", c_peek, "peek addr - read a byte (decimal)" },
 	{ "poke", c_poke, "poke addr value - write a byte" },
-	{ "msr",  c_msr,  "msr read|write reg [value] [cpu] - x86 model specific registers", SH_SUB(msr_sub) },
+	{ "msr",  c_msr,  "msr read|write reg [value] [cpu] - x86 model specific registers", ESH_SUB(msr_sub) },
 #endif
 );
 
 void unix_cmds_register(void)
 {
-	sh_register(&unix_cmds);
+	esh_register(&unix_cmds);
 }
 
 /* ---- external programs ---- */
@@ -319,7 +319,7 @@ static int find_exe(const char *name, char *path, size_t size)
 	const char *p, *q, *env;
 
 	if (strchr(name, '/')) {
-		sh_snprintf(path, size, "%s", name);
+		esh_snprintf(path, size, "%s", name);
 		return access(path, X_OK) == 0;
 	}
 	env = getenv("PATH");
@@ -327,7 +327,7 @@ static int find_exe(const char *name, char *path, size_t size)
 		q = strchr(p, ':');
 		if (!q)
 			q = p + strlen(p);
-		sh_snprintf(path, size, "%.*s/%s", (int)(q - p), q > p ? p : ".", name);
+		esh_snprintf(path, size, "%.*s/%s", (int)(q - p), q > p ? p : ".", name);
 		if (!access(path, X_OK))
 			return 1;
 	}
@@ -340,12 +340,12 @@ static int find_exe(const char *name, char *path, size_t size)
  * with the shell's stdin, and its output and errors go through pipes to the
  * shell's fd 1 and 2 (which may be redirections, captures or sockets).
  */
-int unix_exec(struct sh_ctx *c, int argc, char **argv)
+int unix_exec(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_stream *con = sh_console(c);
+	struct esh_stream *con = esh_console(c);
 	int real = con == unix_stdio_stream;
-	int in_con = sh_fd_is_console(c, 0), out_con = real && sh_fd_is_console(c, 1);
-	int err_con = real && sh_fd_is_console(c, 2), tty = real && (con->flags & SH_STREAM_TTY);
+	int in_con = esh_fd_is_console(c, 0), out_con = real && esh_fd_is_console(c, 1);
+	int err_con = real && esh_fd_is_console(c, 2), tty = real && (con->flags & ESH_STREAM_TTY);
 	int pp[2][2] = { { -1, -1 }, { -1, -1 } }, st, ch, n, i, open_fds;
 	struct pollfd pf[2];
 	int tin = -1;
@@ -360,12 +360,12 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 		/* the input is fully collected first: no deadlock with the output pipes */
 		tin = memfd_create("esh-stdin", 0);
 		if (tin < 0) {
-			sh_eprintf(c, "%s: cannot create input file\n", argv[0]);
+			esh_eprintf(c, "%s: cannot create input file\n", argv[0]);
 			return 1;
 		}
 		n = 0;
 		do {
-			ch = sh_getc(c, 0, -1);
+			ch = esh_getc(c, 0, -1);
 			if (ch >= 0)
 				ibuf[n++] = ch;
 			if (n && (ch < 0 || n == (int)sizeof(ibuf))) {
@@ -377,7 +377,7 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 		lseek(tin, 0, SEEK_SET);
 	}
 	if ((!out_con && pipe(pp[0])) || (!err_con && pipe(pp[1]))) {
-		sh_eprintf(c, "%s: %s\n", argv[0], strerror(errno));
+		esh_eprintf(c, "%s: %s\n", argv[0], strerror(errno));
 		st = 1;
 		goto out;
 	}
@@ -422,7 +422,7 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 				continue;
 			n = read(pf[i].fd, buf, sizeof(buf));
 			if (n > 0) {
-				sh_write(c, i + 1, buf, n);
+				esh_write(c, i + 1, buf, n);
 				n = 1;
 				continue;
 			}
@@ -430,7 +430,7 @@ int unix_exec(struct sh_ctx *c, int argc, char **argv)
 			open_fds--;
 			n = 1;
 		}
-		if (sh_break(c))
+		if (esh_break(c))
 			kill(pid, SIGINT);
 	}
 	st = 127;

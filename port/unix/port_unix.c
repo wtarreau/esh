@@ -10,7 +10,7 @@
 
 /* ---- time ---- */
 
-unsigned long port_ms(void)
+unsigned long esh_port_ms(void)
 {
 	struct timespec ts;
 
@@ -18,7 +18,7 @@ unsigned long port_ms(void)
 	return ts.tv_sec * 1000UL + ts.tv_nsec / 1000000;
 }
 
-void port_sleep_ms(unsigned long ms)
+void esh_port_sleep_ms(unsigned long ms)
 {
 	struct timespec ts;
 
@@ -28,23 +28,23 @@ void port_sleep_ms(unsigned long ms)
 		;
 }
 
-void port_yield(void)
+void esh_port_yield(void)
 {
 }
 
 /* no threads in this port (it also builds with nolibc) */
-int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 {
 	(void)name, (void)fn, (void)arg, (void)stack;
 	return -1;
 }
 
-struct sh_ctx *port_bg_shell(void)
+struct esh_ctx *esh_port_bg_shell(void)
 {
 	return NULL;
 }
 
-long long port_time(void)
+long long esh_port_time(void)
 {
 	struct timespec ts;
 
@@ -52,7 +52,7 @@ long long port_time(void)
 	return ts.tv_sec;
 }
 
-int port_settime(long long t)
+int esh_port_settime(long long t)
 {
 	struct timespec ts = { .tv_sec = t };
 
@@ -82,7 +82,7 @@ static const char *sys_path(const char *n, int root_ok)
 	return p[-1] == '/' ? NULL : n;
 }
 
-void *port_fs_open(const char *name, const char *mode)
+void *esh_port_fs_open(const char *name, const char *mode)
 {
 	struct stat st;
 	int flags, fd;
@@ -108,7 +108,7 @@ void *port_fs_open(const char *name, const char *mode)
 	return FD2H(fd);
 }
 
-int port_fs_read(void *f, void *buf, int len)
+int esh_port_fs_read(void *f, void *buf, int len)
 {
 	int n;
 
@@ -118,7 +118,7 @@ int port_fs_read(void *f, void *buf, int len)
 	return n;
 }
 
-int port_fs_write(void *f, const void *buf, int len)
+int esh_port_fs_write(void *f, const void *buf, int len)
 {
 	const char *p = buf;
 	int done = 0, n;
@@ -134,38 +134,38 @@ int port_fs_write(void *f, const void *buf, int len)
 	return done;
 }
 
-long port_fs_seek(void *f, long off, int whence)
+long esh_port_fs_seek(void *f, long off, int whence)
 {
-	return lseek(H2FD(f), off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END);
+	return lseek(H2FD(f), off, whence == ESH_SEEK_SET ? SEEK_SET : whence == ESH_SEEK_CUR ? SEEK_CUR : SEEK_END);
 }
 
-void port_fs_close(void *f)
+void esh_port_fs_close(void *f)
 {
 	close(H2FD(f));
 }
 
-int port_fs_remove(const char *name)
+int esh_port_fs_remove(const char *name)
 {
 	return sys_path(name, 0) ? unlink(name) : -1;
 }
 
-int port_fs_rename(const char *from, const char *to)
+int esh_port_fs_rename(const char *from, const char *to)
 {
 	return (sys_path(from, 0) && sys_path(to, 0)) ? rename(from, to) : -1;
 }
 
-int port_fs_mkdir(const char *name)
+int esh_port_fs_mkdir(const char *name)
 {
 	return sys_path(name, 0) ? mkdir(name, 0777) : -1;
 }
 
-int port_fs_rmdir(const char *name)
+int esh_port_fs_rmdir(const char *name)
 {
 	return sys_path(name, 0) ? rmdir(name) : -1;
 }
 
 /* plain files and directories only */
-int port_fs_stat(const char *name, long *size)
+int esh_port_fs_stat(const char *name, long *size)
 {
 	const char *p = sys_path(name, 1);
 	struct stat st;
@@ -180,7 +180,7 @@ int port_fs_stat(const char *name, long *size)
 	return 0;
 }
 
-int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
+int esh_port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
 {
 	const char *dp = sys_path(dir, 1), *name;
 	struct dir_it *d;
@@ -188,7 +188,7 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	long size;
 	int n = 0, i, j, r;
 
-	if (!dp || port_fs_stat(dir, &size) != 1 || !(d = dir_open(dp)))
+	if (!dp || esh_port_fs_stat(dir, &size) != 1 || !(d = dir_open(dp)))
 		return -1;
 	while ((name = dir_next(d))) {
 		if (name[0] == '.')
@@ -213,8 +213,8 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	for (i = 0; i < n; i++) {
 		if (strlen(dir) + strlen(names[i]) + 2 > sizeof(path))
 			continue;
-		sh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]);
-		r = port_fs_stat(path, &size);
+		esh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]);
+		r = esh_port_fs_stat(path, &size);
 		if (r >= 0 && cb(arg, names[i], r ? -1 : size))
 			break;
 	}
@@ -224,7 +224,7 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	return 0;
 }
 
-int port_fs_info(const char *dir, long *total, long *used)
+int esh_port_fs_info(const char *dir, long *total, long *used)
 {
 	const char *p = sys_path(dir, 1);
 
@@ -299,11 +299,11 @@ static void fmt_peer(const struct sockaddr_in *sa, char *buf, int len)
 {
 	uint32_t a = ntohl(sa->sin_addr.s_addr);
 
-	sh_snprintf(buf, len, "%u.%u.%u.%u:%u", (unsigned)(a >> 24), (unsigned)(a >> 16) & 255,
+	esh_snprintf(buf, len, "%u.%u.%u.%u:%u", (unsigned)(a >> 24), (unsigned)(a >> 16) & 255,
 	            (unsigned)(a >> 8) & 255, (unsigned)a & 255, (unsigned)ntohs(sa->sin_port));
 }
 
-int port_tcp_connect(const char *host, int port)
+int esh_port_tcp_connect(const char *host, int port)
 {
 	struct sockaddr_in sa;
 	int s;
@@ -330,7 +330,7 @@ static int bind_any(int s, int port)
 	return bind(s, (void *)&sa, sizeof(sa));
 }
 
-int port_tcp_listen(int port)
+int esh_port_tcp_listen(int port)
 {
 	int s = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -343,14 +343,14 @@ int port_tcp_listen(int port)
 	return s;
 }
 
-int port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
+int esh_port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
 {
 	struct sockaddr_in sa;
 	socklen_t sl = sizeof(sa);
 	int s, r = wait_fd(lsock, timeout_ms);
 
 	if (r == 0)
-		return SH_TIMEOUT;
+		return ESH_TIMEOUT;
 	if (r < 0)
 		return -1;
 	s = accept(lsock, (void *)&sa, &sl);
@@ -359,7 +359,7 @@ int port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
 	return s;
 }
 
-int port_udp_open(int port)
+int esh_port_udp_open(int port)
 {
 	int s = socket(AF_INET, SOCK_DGRAM, 0);
 
@@ -372,7 +372,7 @@ int port_udp_open(int port)
 	return s;
 }
 
-int port_sock_send(int s, const void *buf, int len)
+int esh_port_sock_send(int s, const void *buf, int len)
 {
 	const char *p = buf;
 	int done = 0, n;
@@ -388,12 +388,12 @@ int port_sock_send(int s, const void *buf, int len)
 	return done;
 }
 
-int port_sock_recv(int s, void *buf, int len, int timeout_ms)
+int esh_port_sock_recv(int s, void *buf, int len, int timeout_ms)
 {
 	int r = wait_fd(s, timeout_ms);
 
 	if (r == 0)
-		return SH_TIMEOUT;
+		return ESH_TIMEOUT;
 	if (r < 0)
 		return -1;
 	do
@@ -402,7 +402,7 @@ int port_sock_recv(int s, void *buf, int len, int timeout_ms)
 	return r;
 }
 
-int port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
+int esh_port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
 {
 	struct sockaddr_in sa;
 
@@ -411,7 +411,7 @@ int port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
 	return sendto(s, buf, len, 0, (void *)&sa, sizeof(sa));
 }
 
-int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
+int esh_port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
 {
 	struct sockaddr_in sa;
 	socklen_t sl = sizeof(sa);
@@ -419,7 +419,7 @@ int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int
 	int r = wait_fd(s, timeout_ms);
 
 	if (r == 0)
-		return SH_TIMEOUT;
+		return ESH_TIMEOUT;
 	if (r < 0)
 		return -1;
 	r = recvfrom(s, buf, len, 0, (void *)&sa, &sl);
@@ -433,7 +433,7 @@ int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int
 	return r;
 }
 
-void port_sock_close(int s)
+void esh_port_sock_close(int s)
 {
 	close(s);
 }
@@ -443,7 +443,7 @@ void port_sock_close(int s)
 #endif
 
 /* one task: telnet sessions are served one after the other */
-void port_lock(int take)
+void esh_port_lock(int take)
 {
 	(void)take;
 }
@@ -460,13 +460,13 @@ static long now_us(void)
  * holds the user's group, and put their own id; else a raw socket, for
  * root
  */
-int port_ping(const char *host, int timeout_ms, long *us)
+int esh_port_ping(const char *host, int timeout_ms, long *us)
 {
 	static uint16_t seq;
 	struct sockaddr_in sa;
 	uint8_t pkt[UX_ICMP_LEN], buf[128];
 	long t0, left;
-	int s, n, raw = 0, r = SH_TIMEOUT;
+	int s, n, raw = 0, r = ESH_TIMEOUT;
 
 	*us = 0;
 	if (resolve(host, 0, SOCK_DGRAM, &sa))
@@ -483,7 +483,7 @@ int port_ping(const char *host, int timeout_ms, long *us)
 	/* a send refused (no route...): no reply either */
 	if (sendto(s, pkt, sizeof(pkt), 0, (void *)&sa, sizeof(sa)) != sizeof(pkt)) {
 		close(s);
-		return SH_TIMEOUT;
+		return ESH_TIMEOUT;
 	}
 	/* other ICMP packets may come first: until ours or the time is out */
 	while ((left = timeout_ms - (now_us() - t0) / 1000) > 0 && wait_fd(s, left) > 0) {
@@ -500,7 +500,7 @@ int port_ping(const char *host, int timeout_ms, long *us)
 
 /* ---- console streams ---- */
 
-static int us_getc(struct sh_stream *s, int timeout_ms)
+static int us_getc(struct esh_stream *s, int timeout_ms)
 {
 	struct ustream *u = s->priv;
 	unsigned char ch;
@@ -539,12 +539,12 @@ static int us_getc(struct sh_stream *s, int timeout_ms)
 		}
 		n = wait_fd(u->in, timeout_ms);
 		if (n == 0)
-			return SH_TIMEOUT;
+			return ESH_TIMEOUT;
 		if (n < 0)
-			return SH_EOF;
+			return ESH_EOF;
 		n = read(u->in, u->buf, sizeof(u->buf));
 		if (n <= 0)
-			return SH_EOF;
+			return ESH_EOF;
 		u->len = n;
 		u->pos = 0;
 	}
@@ -552,7 +552,7 @@ static int us_getc(struct sh_stream *s, int timeout_ms)
 
 static int us_write_raw(struct ustream *u, const char *p, int len);
 
-static int us_write(struct sh_stream *s, const void *buf, int len)
+static int us_write(struct esh_stream *s, const void *buf, int len)
 {
 	struct ustream *u = s->priv;
 	const char *p = buf;
@@ -587,7 +587,7 @@ static int us_write_raw(struct ustream *u, const char *p, int len)
 	return done;
 }
 
-static void us_mode(struct sh_stream *s, int raw)
+static void us_mode(struct esh_stream *s, int raw)
 {
 	struct ustream *u = s->priv;
 	struct termios t;
@@ -651,18 +651,18 @@ static int us_binary(struct ustream *u, int on)
 }
 
 /* "stty" on a terminal: get or set the line speed; binary mode */
-static int us_ctl(struct sh_stream *s, int op, long *val)
+static int us_ctl(struct esh_stream *s, int op, long *val)
 {
 	struct ustream *u = s->priv;
 	struct termios t;
 	unsigned int i;
 
-	if (op == SH_CTL_BINARY)
+	if (op == ESH_CTL_BINARY)
 		return us_binary(u, *val != 0);
 	if (!u->tty || tcgetattr(u->in, &t))
 		return -1;
 #ifdef TIOCGWINSZ
-	if (op == SH_CTL_GET_COLS) {
+	if (op == ESH_CTL_GET_COLS) {
 		struct winsize ws;
 
 		if (ioctl(u->out, TIOCGWINSZ, &ws) || !ws.ws_col)
@@ -671,7 +671,7 @@ static int us_ctl(struct sh_stream *s, int op, long *val)
 		return 0;
 	}
 #endif
-	if (op == SH_CTL_GET_SPEED) {
+	if (op == ESH_CTL_GET_SPEED) {
 		for (i = 0; i < sizeof(speeds) / sizeof(speeds[0]); i++) {
 			if (speeds[i].code == cfgetospeed(&t)) {
 				*val = speeds[i].baud;
@@ -680,7 +680,7 @@ static int us_ctl(struct sh_stream *s, int op, long *val)
 		}
 		return -1;
 	}
-	if (op != SH_CTL_SET_SPEED)
+	if (op != ESH_CTL_SET_SPEED)
 		return -1;
 	for (i = 0; i < sizeof(speeds) / sizeof(speeds[0]); i++)
 		if (speeds[i].baud == *val)
@@ -697,7 +697,7 @@ static int us_ctl(struct sh_stream *s, int op, long *val)
 	return 0;
 }
 
-void ustream_init_stdio(struct ustream *u, struct sh_stream *s)
+void ustream_init_stdio(struct ustream *u, struct esh_stream *s)
 {
 	memset(u, 0, sizeof(*u));
 	memset(s, 0, sizeof(*s));
@@ -708,11 +708,11 @@ void ustream_init_stdio(struct ustream *u, struct sh_stream *s)
 	s->write = us_write;
 	s->mode = us_mode;
 	s->ctl = us_ctl;
-	s->flags = u->tty ? SH_STREAM_TTY : 0;
+	s->flags = u->tty ? ESH_STREAM_TTY : 0;
 	s->priv = u;
 }
 
-void ustream_init_telnet(struct ustream *u, struct sh_stream *s, int sock)
+void ustream_init_telnet(struct ustream *u, struct esh_stream *s, int sock)
 {
 	/* IAC WILL ECHO, IAC WILL SUPPRESS-GO-AHEAD: character mode */
 	static const unsigned char nego[] = { 255, 251, 1, 255, 251, 3 };
@@ -725,7 +725,7 @@ void ustream_init_telnet(struct ustream *u, struct sh_stream *s, int sock)
 	s->write = us_write;
 	s->mode = NULL;
 	s->ctl = us_ctl;
-	s->flags = SH_STREAM_TTY | SH_STREAM_CRLF;
+	s->flags = ESH_STREAM_TTY | ESH_STREAM_CRLF;
 	s->priv = u;
 	us_write(s, nego, sizeof(nego));
 }

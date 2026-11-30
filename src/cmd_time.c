@@ -7,7 +7,7 @@
  */
 #include "sh_priv.h"
 
-#if SH_CLOCK
+#if ESH_CLOCK
 
 struct tm_ {
 	int year, mon, mday;            /* 1970.., 1..12, 1..31 */
@@ -240,9 +240,9 @@ static void tz_from(const char *s, struct tz *z)
 }
 
 /* $TZ of the context */
-static void get_tz(struct sh_ctx *c, struct tz *z, int utc)
+static void get_tz(struct esh_ctx *c, struct tz *z, int utc)
 {
-	tz_from(utc ? NULL : sh_getvar(c, "TZ"), z);
+	tz_from(utc ? NULL : esh_getvar(c, "TZ"), z);
 }
 
 static void local(const struct tz *z, long long t, struct tm_ *tm)
@@ -285,34 +285,34 @@ static int fmt_time(char *buf, int size, const char *f, const struct tm_ *tm, lo
 			continue;
 		}
 		switch (*++f) {
-		case 'Y': w = sh_snprintf(o, left, "%d", tm->year); break;
-		case 'y': w = sh_snprintf(o, left, "%02d", tm->year % 100); break;
-		case 'm': w = sh_snprintf(o, left, "%02d", tm->mon); break;
-		case 'd': w = sh_snprintf(o, left, "%02d", tm->mday); break;
-		case 'e': w = sh_snprintf(o, left, "%2d", tm->mday); break;
-		case 'H': w = sh_snprintf(o, left, "%02d", tm->hour); break;
-		case 'I': w = sh_snprintf(o, left, "%02d", (tm->hour + 11) % 12 + 1); break;
-		case 'M': w = sh_snprintf(o, left, "%02d", tm->min); break;
-		case 'S': w = sh_snprintf(o, left, "%02d", tm->sec); break;
-		case 'p': w = sh_snprintf(o, left, "%s", tm->hour < 12 ? "AM" : "PM"); break;
-		case 'j': w = sh_snprintf(o, left, "%03d", tm->yday + 1); break;
-		case 'u': w = sh_snprintf(o, left, "%d", tm->wday ? tm->wday : 7); break;
-		case 'w': w = sh_snprintf(o, left, "%d", tm->wday); break;
-		case 'a': w = sh_snprintf(o, left, "%.3s", wdays + tm->wday * 3); break;
-		case 'b': w = sh_snprintf(o, left, "%.3s", months + (tm->mon - 1) * 3); break;
-		case 'Z': w = sh_snprintf(o, left, "%.*s", tm->zlen, tm->zone); break;
+		case 'Y': w = esh_snprintf(o, left, "%d", tm->year); break;
+		case 'y': w = esh_snprintf(o, left, "%02d", tm->year % 100); break;
+		case 'm': w = esh_snprintf(o, left, "%02d", tm->mon); break;
+		case 'd': w = esh_snprintf(o, left, "%02d", tm->mday); break;
+		case 'e': w = esh_snprintf(o, left, "%2d", tm->mday); break;
+		case 'H': w = esh_snprintf(o, left, "%02d", tm->hour); break;
+		case 'I': w = esh_snprintf(o, left, "%02d", (tm->hour + 11) % 12 + 1); break;
+		case 'M': w = esh_snprintf(o, left, "%02d", tm->min); break;
+		case 'S': w = esh_snprintf(o, left, "%02d", tm->sec); break;
+		case 'p': w = esh_snprintf(o, left, "%s", tm->hour < 12 ? "AM" : "PM"); break;
+		case 'j': w = esh_snprintf(o, left, "%03d", tm->yday + 1); break;
+		case 'u': w = esh_snprintf(o, left, "%d", tm->wday ? tm->wday : 7); break;
+		case 'w': w = esh_snprintf(o, left, "%d", tm->wday); break;
+		case 'a': w = esh_snprintf(o, left, "%.3s", wdays + tm->wday * 3); break;
+		case 'b': w = esh_snprintf(o, left, "%.3s", months + (tm->mon - 1) * 3); break;
+		case 'Z': w = esh_snprintf(o, left, "%.*s", tm->zlen, tm->zone); break;
 		case 'z':
 			off = tm->off < 0 ? -tm->off : tm->off;
-			w = sh_snprintf(o, left, "%c%02ld%02ld", tm->off < 0 ? '-' : '+', off / 3600, off / 60 % 60);
+			w = esh_snprintf(o, left, "%c%02ld%02ld", tm->off < 0 ? '-' : '+', off / 3600, off / 60 % 60);
 			break;
-		case 's': w = sh_snprintf(o, left, "%ld", (long)t); break;
-		case 'F': w = sh_snprintf(o, left, "%d-%02d-%02d", tm->year, tm->mon, tm->mday); break;
-		case 'T': w = sh_snprintf(o, left, "%02d:%02d:%02d", tm->hour, tm->min, tm->sec); break;
-		case 'R': w = sh_snprintf(o, left, "%02d:%02d", tm->hour, tm->min); break;
-		case 'n': w = sh_snprintf(o, left, "\n"); break;
-		case 't': w = sh_snprintf(o, left, "\t"); break;
-		case '%': w = sh_snprintf(o, left, "%%"); break;
-		default:  w = sh_snprintf(o, left, "%%%c", *f); break;
+		case 's': w = esh_snprintf(o, left, "%ld", (long)t); break;
+		case 'F': w = esh_snprintf(o, left, "%d-%02d-%02d", tm->year, tm->mon, tm->mday); break;
+		case 'T': w = esh_snprintf(o, left, "%02d:%02d:%02d", tm->hour, tm->min, tm->sec); break;
+		case 'R': w = esh_snprintf(o, left, "%02d:%02d", tm->hour, tm->min); break;
+		case 'n': w = esh_snprintf(o, left, "\n"); break;
+		case 't': w = esh_snprintf(o, left, "\t"); break;
+		case '%': w = esh_snprintf(o, left, "%%"); break;
+		default:  w = esh_snprintf(o, left, "%%%c", *f); break;
 		}
 		n += w < left ? w : left - 1;
 	}
@@ -347,10 +347,10 @@ static int parse_time(const struct tz *z, const char *s, long long now, long lon
 	int y, mo, d, h = 0, mi = 0, sec = 0;
 	struct tm_ tm;
 	const char *p;
-	sh_int v;
+	esh_int v;
 
 	if (*s == '@') {
-		if (sh_parse_int(s + 1, &v))
+		if (esh_parse_int(s + 1, &v))
 			return -1;
 		*t = v;
 		return 0;
@@ -377,7 +377,7 @@ static int parse_time(const struct tz *z, const char *s, long long now, long lon
 /* for the ports (e.g. a scheduler): the time given as "date -d" takes it
  * in zone tz, "HH:MM" being on the day of ref; 0 if valid
  */
-int sh_time_parse(const char *tz, const char *spec, long long ref, long long *t)
+int esh_time_parse(const char *tz, const char *spec, long long ref, long long *t)
 {
 	struct tz z;
 
@@ -386,7 +386,7 @@ int sh_time_parse(const char *tz, const char *spec, long long ref, long long *t)
 }
 
 /* t as formatted by "date +fmt" in zone tz */
-void sh_time_format(const char *tz, long long t, const char *fmt, char *buf, int size)
+void esh_time_format(const char *tz, long long t, const char *fmt, char *buf, int size)
 {
 	struct tm_ tm;
 	struct tz z;
@@ -397,11 +397,11 @@ void sh_time_format(const char *tz, long long t, const char *fmt, char *buf, int
 }
 
 /* date [-u] [-d time | -s time] [+format] */
-static int c_date(struct sh_ctx *c, int argc, char **argv)
+static int c_date(struct esh_ctx *c, int argc, char **argv)
 {
 	const char *fmt = "%a %b %e %H:%M:%S %Z %Y", *when = NULL;
 	int i, utc = 0, set = 0, vars = 0, shown = 1;
-	long long now = port_time(), t = now;
+	long long now = esh_port_time(), t = now;
 	struct tm_ tm;
 	struct tz z;
 	char buf[128];
@@ -415,7 +415,7 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 			set = argv[i][1] == 's';
 			when = argv[++i];
 		} else
-			return sh_usage(c, argv[0]);
+			return esh_usage(c, argv[0]);
 	}
 	if (vars)
 		shown = 0;
@@ -424,14 +424,14 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 		shown = 1;
 	}
 	if (i < argc)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	get_tz(c, &z, utc);
 	if (when && parse_time(&z, when, now, &t)) {
-		sh_eprintf(c, "date: invalid time: %s (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)\n", when);
+		esh_eprintf(c, "date: invalid time: %s (YYYY-MM-DD [HH:MM[:SS]], HH:MM[:SS] or @seconds)\n", when);
 		return 2;
 	}
-	if (set && port_settime(t)) {
-		sh_eprintf(c, "date: cannot set the clock\n");
+	if (set && esh_port_settime(t)) {
+		esh_eprintf(c, "date: cannot set the clock\n");
 		return 1;
 	}
 	local(&z, t, &tm);
@@ -439,25 +439,25 @@ static int c_date(struct sh_ctx *c, int argc, char **argv)
 	 * as octal), without running "date +.." in "$(..)" for each
 	 */
 	if (vars) {
-		sh_setvar_int(c, "YEAR", tm.year);
-		sh_setvar_int(c, "MONTH", tm.mon);
-		sh_setvar_int(c, "DAY", tm.mday);
-		sh_setvar_int(c, "HOUR", tm.hour);
-		sh_setvar_int(c, "MIN", tm.min);
-		sh_setvar_int(c, "SEC", tm.sec);
-		sh_setvar_int(c, "WDAY", tm.wday);
-		sh_setvar_int(c, "YDAY", tm.yday + 1);
-		sh_setvar_int(c, "EPOCH", t);
-		sh_setvar_int(c, "TZOFF", tm.off);
+		esh_setvar_int(c, "YEAR", tm.year);
+		esh_setvar_int(c, "MONTH", tm.mon);
+		esh_setvar_int(c, "DAY", tm.mday);
+		esh_setvar_int(c, "HOUR", tm.hour);
+		esh_setvar_int(c, "MIN", tm.min);
+		esh_setvar_int(c, "SEC", tm.sec);
+		esh_setvar_int(c, "WDAY", tm.wday);
+		esh_setvar_int(c, "YDAY", tm.yday + 1);
+		esh_setvar_int(c, "EPOCH", t);
+		esh_setvar_int(c, "TZOFF", tm.off);
 	}
 	if (shown) {
 		fmt_time(buf, sizeof(buf), fmt, &tm, t);
-		sh_printf(c, "%s\n", buf);
+		esh_printf(c, "%s\n", buf);
 	}
 	return 0;
 }
 
-SH_CMD_TABLE(sh_time_cmds,
+ESH_CMD_TABLE(esh_time_cmds,
 	{ "date", c_date, "date [-u] [-v] [-d time | -s time] [+format] - shows, converts or sets the time "
 	                "(-v: $YEAR $MONTH $DAY $HOUR $MIN $SEC $WDAY $YDAY $EPOCH $TZOFF)" },
 );

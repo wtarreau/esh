@@ -15,7 +15,7 @@
  *
  *         ... NVS, network, file systems ...
  *         esh_mount("", "/littlefs", 0, NULL, NULL);  // files, if any
- *         sh_register(&my_cmds);                 // the application's commands
+ *         esh_register(&my_cmds);                 // the application's commands
  *         esh_start(&cfg);
  *         ... the application goes on ...
  *     }

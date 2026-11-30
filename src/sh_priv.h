@@ -10,13 +10,13 @@
 
 /* keeps large frames of recursive parse functions apart */
 #ifdef __GNUC__
-#define SH_NOINLINE __attribute__((noinline))
+#define ESH_NOINLINE __attribute__((noinline))
 #else
-#define SH_NOINLINE
+#define ESH_NOINLINE
 #endif
 
 /* error states (c->err): anything non-zero unwinds to the top level */
-enum { SH_EOK = 0, SH_ESYNTAX, SH_EINCOMPLETE, SH_EINTR, SH_EFATAL };
+enum { ESH_EOK = 0, ESH_ESYNTAX, ESH_EINCOMPLETE, ESH_EINTR, ESH_EFATAL };
 /* c->brk: ^C seen, possibly already echoed by the line editor */
 enum { BRK_NONE = 0, BRK_PENDING, BRK_ECHOED };
 /* pending control flow (c->flow) */
@@ -42,80 +42,80 @@ struct tok {
 /* source text being executed; here-doc bodies are skipped at the newline
  * following the operator (hd_op) up to hd_end.
  */
-struct sh_src {
+struct esh_src {
 	const char *base, *p, *end;
 	const char *hd_op, *hd_end;
 };
 
-struct sh_strbuf {
+struct esh_strbuf {
 	char *s;
 	int len, cap;
 };
 
 /* NUL-separated list of fields being built by expansion */
 struct fields {
-	struct sh_strbuf b;
+	struct esh_strbuf b;
 	int n, open;
 	/* globbing, in X_FIELDS mode: the current field as a pattern (its
 	 * quoted *?[]\ escaped), wild 1 if an unquoted * ? or [...] came
 	 * (2: a "[" so far), where the field starts in b
 	 */
-	struct sh_strbuf pat;
+	struct esh_strbuf pat;
 	int wild, start;
 };
 
-struct sh_var {
-	struct sh_var *next;
+struct esh_var {
+	struct esh_var *next;
 	char *val;
 	char name[1];
 };
 
-struct sh_func {
-	struct sh_func *next;
+struct esh_func {
+	struct esh_func *next;
 	int refs, dead, len;
 	char *body;
 	char name[1];
 };
 
-struct sh_local {
-	struct sh_local *next;
+struct esh_local {
+	struct esh_local *next;
 	char *val;               /* NULL if it was unset */
 	char name[1];
 };
 
-struct sh_frame {
-	struct sh_frame *up;
-	struct sh_local *locals;
+struct esh_frame {
+	struct esh_frame *up;
+	struct esh_local *locals;
 	int argc;                /* caller's positional parameters */
 	char **argv;
 	char **owned;            /* storage allocated by 'set --' in this frame */
 };
 
-struct sh_bufio {
-	struct sh_io io;
+struct esh_bufio {
+	struct esh_io io;
 	char *data;
 	int len, cap, pos, max, overflow;
 };
 
-struct sh_conio {
-	struct sh_io io;
-	struct sh_ctx *c;
+struct esh_conio {
+	struct esh_io io;
+	struct esh_ctx *c;
 };
 
-struct sh_ctx {
-	struct sh_stream *con;
-	struct sh_conio conio;
-	struct sh_io *fd[SH_MAX_FD];
-	struct sh_src *src;
-	struct sh_var *vars;
-	struct sh_func *funcs;
-	struct sh_frame root, *frame;
+struct esh_ctx {
+	struct esh_stream *con;
+	struct esh_conio conio;
+	struct esh_io *fd[ESH_MAX_FD];
+	struct esh_src *src;
+	struct esh_var *vars;
+	struct esh_func *funcs;
+	struct esh_frame root, *frame;
 	int argc;
 	char **argv;
 	char *arg0;
 	int status, flow, flow_n, err, depth, nest, loops;
 	char *exec_s;            /* FL_EXEC: the script's text, exec_len bytes, */
-	struct sh_func *exec_fn; /* or the function (referenced) to call, */
+	struct esh_func *exec_fn; /* or the function (referenced) to call, */
 	int exec_len, exec_argc; /* and the arguments (one block), or NULL */
 	char **exec_argv;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
@@ -126,127 +126,127 @@ struct sh_ctx {
 	unsigned long last_poll, rnd;
 	unsigned char ta[16];    /* type-ahead collected while polling for ^C */
 	int ta_len;
-	sh_cmd_fn notfound;
+	esh_cmd_fn notfound;
 	void *user;
 	char num[24];
-	char cwd[SH_PATH_MAX];   /* current directory, "" for the root */
-	char *stack_top;         /* stack at the outermost exec_text() */
+	char cwd[ESH_PATH_MAX];   /* current directory, "" for the root */
+	char *stack_top;         /* stack at the outermost esh_exec_text() */
 	unsigned long stack_max; /* bytes usable from there, 0: unchecked */
 	int hist_len;
-	char hist[SH_HIST_SIZE];
+	char hist[ESH_HIST_SIZE];
 };
 
 /* exec.c */
-int  stack_low(struct sh_ctx *c);
+int  esh_stack_low(struct esh_ctx *c);
 
 /* exec.c: a function called (argv[0] its name) */
-void sh_call_func(struct sh_ctx *c, struct sh_func *fn, int argc, char **argv);
+void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv);
 
 /* shell.c: a script file loaded, and its syntax checked if asked (0,
  * else the status after telling why); "exec"'s script (b's text) or
  * function (fn, argv[0] its name) made pending, then run in place of the
  * text which ended
  */
-int  sh_load_script(struct sh_ctx *c, const char *name, struct sh_strbuf *b, int check);
-int  sh_set_exec(struct sh_ctx *c, struct sh_strbuf *b, struct sh_func *fn, int argc, char **argv);
-void sh_run_exec(struct sh_ctx *c);
+int  esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check);
+int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, int argc, char **argv);
+void esh_run_exec(struct esh_ctx *c);
 
 /* util.c */
-int  sb_add(struct sh_strbuf *b, const char *p, int n);
-int  sb_addc(struct sh_strbuf *b, int ch);
-int  sb_adds(struct sh_strbuf *b, const char *s);
-int  sb_printf(struct sh_strbuf *b, const char *fmt, ...) SH_PRINTF(2, 3);
-char *sb_str(struct sh_strbuf *b);
-char *sb_take(struct sh_strbuf *b);
-void sb_free(struct sh_strbuf *b);
-void fields_close(struct fields *f);
-void fields_free(struct fields *f);
-char *sh_strdup(const char *s);
-char *sh_strndup(const char *s, int n);
-int  is_name1(int ch);
-int  is_namec(int ch);
-int  is_name(const char *s);
-int  pmatch(const char *p, const char *pe, const char *s, const char *se);
-int  sh_unescape(const char *s, struct sh_strbuf *out);
+int  esh_sb_add(struct esh_strbuf *b, const char *p, int n);
+int  esh_sb_addc(struct esh_strbuf *b, int ch);
+int  esh_sb_adds(struct esh_strbuf *b, const char *s);
+int  esh_sb_printf(struct esh_strbuf *b, const char *fmt, ...) ESH_PRINTF(2, 3);
+char *esh_sb_str(struct esh_strbuf *b);
+char *esh_sb_take(struct esh_strbuf *b);
+void esh_sb_free(struct esh_strbuf *b);
+void esh_fields_close(struct fields *f);
+void esh_fields_free(struct fields *f);
+char *esh_strdup(const char *s);
+char *esh_strndup(const char *s, int n);
+int  esh_is_name1(int ch);
+int  esh_is_namec(int ch);
+int  esh_is_name(const char *s);
+int  esh_pmatch(const char *p, const char *pe, const char *s, const char *se);
+int  esh_unescape(const char *s, struct esh_strbuf *out);
 
 /* io.c */
-struct sh_bufio *bufio_new(int max);
-struct sh_bufio *bufio_str(char *s, int len);     /* takes ownership of s */
-char *bufio_take(struct sh_bufio *b, int *len);
-int  sh_con_getc(struct sh_ctx *c, int timeout_ms);
-void sh_con_write(struct sh_ctx *c, const char *p, int n);
-int  sh_read_line(struct sh_ctx *c, int fd, struct sh_strbuf *b, const char *prompt, int timeout_ms);
-extern const struct sh_io_ops sh_conio_ops;
+struct esh_bufio *esh_bufio_new(int max);
+struct esh_bufio *esh_bufio_str(char *s, int len);     /* takes ownership of s */
+char *esh_bufio_take(struct esh_bufio *b, int *len);
+int  esh_con_getc(struct esh_ctx *c, int timeout_ms);
+void esh_con_write(struct esh_ctx *c, const char *p, int n);
+int  esh_read_line(struct esh_ctx *c, int fd, struct esh_strbuf *b, const char *prompt, int timeout_ms);
+extern const struct esh_io_ops esh_conio_ops;
 
 /* vars.c */
-const char *sh_getvarn(struct sh_ctx *c, const char *name, int n);
-int  sh_setvarn(struct sh_ctx *c, const char *name, int n, const char *val, int vlen);
-int  sh_unsetvarn(struct sh_ctx *c, const char *name, int n);
-int  sh_local(struct sh_ctx *c, const char *name, int n);
-void frame_restore(struct sh_ctx *c, struct sh_frame *fr);
-struct sh_func *func_find(struct sh_ctx *c, const char *name, int n);
-int  func_define(struct sh_ctx *c, const char *name, int n, const char *body, int len);
-int  func_unset(struct sh_ctx *c, const char *name);
-void func_release(struct sh_ctx *c, struct sh_func *f);
-void vars_free(struct sh_ctx *c);
+const char *esh_getvarn(struct esh_ctx *c, const char *name, int n);
+int  esh_setvarn(struct esh_ctx *c, const char *name, int n, const char *val, int vlen);
+int  esh_unsetvarn(struct esh_ctx *c, const char *name, int n);
+int  esh_local(struct esh_ctx *c, const char *name, int n);
+void esh_frame_restore(struct esh_ctx *c, struct esh_frame *fr);
+struct esh_func *esh_func_find(struct esh_ctx *c, const char *name, int n);
+int  esh_func_define(struct esh_ctx *c, const char *name, int n, const char *body, int len);
+int  esh_func_unset(struct esh_ctx *c, const char *name);
+void esh_func_release(struct esh_ctx *c, struct esh_func *f);
+void esh_vars_free(struct esh_ctx *c);
 
 /* lex.c */
-void lex_next(struct sh_ctx *c, struct tok *t);
-void lex_peek(struct sh_ctx *c, struct tok *t);
-const char *scan_squote(const char *p, const char *e);
-const char *scan_dquote(const char *p, const char *e);
-const char *scan_dollar(const char *p, const char *e);
-const char *scan_parens(const char *p, const char *e);
-int  heredoc_locate(struct sh_ctx *c, const char *d, int dl, int strip, const char **b, const char **be);
+void esh_lex_next(struct esh_ctx *c, struct tok *t);
+void esh_lex_peek(struct esh_ctx *c, struct tok *t);
+const char *esh_scan_squote(const char *p, const char *e);
+const char *esh_scan_dquote(const char *p, const char *e);
+const char *esh_scan_dollar(const char *p, const char *e);
+const char *esh_scan_parens(const char *p, const char *e);
+int  esh_heredoc_locate(struct esh_ctx *c, const char *d, int dl, int strip, const char **b, const char **be);
 
 /* expand.c */
-void expand(struct sh_ctx *c, const char *p, const char *e, int mode, struct fields *f);
-void expand_word(struct sh_ctx *c, const char *p, const char *e, struct fields *f);
-char *expand_str(struct sh_ctx *c, const char *p, const char *e, int mode, int *len);
+void esh_expand(struct esh_ctx *c, const char *p, const char *e, int mode, struct fields *f);
+void esh_expand_word(struct esh_ctx *c, const char *p, const char *e, struct fields *f);
+char *esh_expand_str(struct esh_ctx *c, const char *p, const char *e, int mode, int *len);
 
-#if SH_NET
+#if ESH_NET
 /* cmd_net.c: "host/port" of a /dev/tcp/host/port redirection */
-struct sh_io *sh_tcp_open(struct sh_ctx *c, const char *spec);
+struct esh_io *esh_tcp_open(struct esh_ctx *c, const char *spec);
 #endif
 
 /* exec.c */
-int  exec_text(struct sh_ctx *c, const char *text, int len, int ex);
-int  sh_check(struct sh_ctx *c, const char *text, int len);
-char *sh_capture(struct sh_ctx *c, const char *p, int len, int *outlen);
-void syntax_error(struct sh_ctx *c, const struct tok *t);
+int  esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex);
+int  esh_check(struct esh_ctx *c, const char *text, int len);
+char *esh_capture(struct esh_ctx *c, const char *p, int len, int *outlen);
+void esh_syntax_error(struct esh_ctx *c, const struct tok *t);
 
 /* lineedit.c */
-void hist_add(struct sh_ctx *c, const char *line);
-const char *hist_get(struct sh_ctx *c, int idx);
+void esh_hist_add(struct esh_ctx *c, const char *line);
+const char *esh_hist_get(struct esh_ctx *c, int idx);
 
 /* shell.c */
-int  sh_finish(struct sh_ctx *c);
-extern struct sh_cmd_table *sh_tables;
+int  esh_finish(struct esh_ctx *c);
+extern struct esh_cmd_table *esh_tables;
 
 /* command tables */
-extern struct sh_cmd_table sh_core_cmds;
-extern struct sh_cmd_table sh_file_cmds;
-#if SH_EDIT
-extern struct sh_cmd_table sh_edit_cmds;
+extern struct esh_cmd_table esh_core_cmds;
+extern struct esh_cmd_table esh_file_cmds;
+#if ESH_EDIT
+extern struct esh_cmd_table esh_edit_cmds;
 #endif
-#if SH_NET
-extern struct sh_cmd_table sh_net_cmds;
-extern struct sh_cmd_table sh_http_cmds;
+#if ESH_NET
+extern struct esh_cmd_table esh_net_cmds;
+extern struct esh_cmd_table esh_http_cmds;
 #endif
-#if SH_DISP
-extern struct sh_cmd_table sh_disp_cmds;
+#if ESH_DISP
+extern struct esh_cmd_table esh_disp_cmds;
 #endif
-#if SH_CLOCK
-extern struct sh_cmd_table sh_time_cmds;
+#if ESH_CLOCK
+extern struct esh_cmd_table esh_time_cmds;
 #endif
-#if SH_XMODEM
-extern struct sh_cmd_table sh_xmodem_cmds;
+#if ESH_XMODEM
+extern struct esh_cmd_table esh_xmodem_cmds;
 #endif
-#if SH_JSON
-extern struct sh_cmd_table sh_json_cmds;
+#if ESH_JSON
+extern struct esh_cmd_table esh_json_cmds;
 #endif
-#if SH_KV
-extern struct sh_cmd_table sh_kv_cmds;
+#if ESH_KV
+extern struct esh_cmd_table esh_kv_cmds;
 #endif
 
 #endif

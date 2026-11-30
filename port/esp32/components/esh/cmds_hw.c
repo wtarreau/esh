@@ -32,20 +32,20 @@
 #if UX_HAVE_I2C || UX_HAVE_SPI
 
 /* argv[i..argc-1] as bytes into buf, their number, -1 on error */
-static int get_bytes(struct sh_ctx *c, const char *cmd, int argc, char **argv, int i, uint8_t *buf)
+static int get_bytes(struct esh_ctx *c, const char *cmd, int argc, char **argv, int i, uint8_t *buf)
 {
-	sh_int v;
+	esh_int v;
 	int n = 0;
 
 	for (; i < argc; i++) {
 		if (n == MAX_BYTES) {
-			sh_eprintf(c, "%s: %d bytes at most\n", cmd, MAX_BYTES);
+			esh_eprintf(c, "%s: %d bytes at most\n", cmd, MAX_BYTES);
 			return -1;
 		}
-		if (sh_arg_int(c, argv[i], &v))
+		if (esh_arg_int(c, argv[i], &v))
 			return -1;
 		if (v < 0 || v > 255) {
-			sh_eprintf(c, "%s: not a byte: %s\n", cmd, argv[i]);
+			esh_eprintf(c, "%s: not a byte: %s\n", cmd, argv[i]);
 			return -1;
 		}
 		buf[n++] = v;
@@ -53,25 +53,25 @@ static int get_bytes(struct sh_ctx *c, const char *cmd, int argc, char **argv, i
 	return n;
 }
 
-static void put_bytes(struct sh_ctx *c, const uint8_t *buf, int n)
+static void put_bytes(struct esh_ctx *c, const uint8_t *buf, int n)
 {
 	int i;
 
 	for (i = 0; i < n; i++)
-		sh_printf(c, "%s0x%02x", i ? " " : "", buf[i]);
-	sh_puts(c, "\n");
+		esh_printf(c, "%s0x%02x", i ? " " : "", buf[i]);
+	esh_puts(c, "\n");
 }
 
 #endif
 
-static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
+static int pin_arg(struct esh_ctx *c, const char *s, int *pin)
 {
-	sh_int v;
+	esh_int v;
 
-	if (sh_arg_int(c, s, &v))
+	if (esh_arg_int(c, s, &v))
 		return -1;
 	if (!ux_pin_ok(v)) {
-		sh_eprintf(c, "invalid or reserved pin %s\n", s);
+		esh_eprintf(c, "invalid or reserved pin %s\n", s);
 		return -1;
 	}
 	*pin = v;
@@ -82,7 +82,7 @@ static int pin_arg(struct sh_ctx *c, const char *s, int *pin)
 
 /* the bus, set up with the default pins the first time */
 #if UX_HAVE_I2C
-static int i2c_ready(struct sh_ctx *c)
+static int i2c_ready(struct esh_ctx *c)
 {
 	int sda, scl;
 	long hz;
@@ -90,94 +90,94 @@ static int i2c_ready(struct sh_ctx *c)
 	if (ux_i2c_info(&sda, &scl, &hz))
 		return 0;
 	if (CONFIG_ESH_I2C_SDA < 0 || CONFIG_ESH_I2C_SCL < 0) {
-		sh_eprintf(c, "i2c: no pins, see \"i2c pins sda scl\"\n");
+		esh_eprintf(c, "i2c: no pins, see \"i2c pins sda scl\"\n");
 		return -1;
 	}
 	if (ux_i2c_open(CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL, 100000) != UX_OK) {
-		sh_eprintf(c, "i2c: cannot use pins %d and %d\n", CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL);
+		esh_eprintf(c, "i2c: cannot use pins %d and %d\n", CONFIG_ESH_I2C_SDA, CONFIG_ESH_I2C_SCL);
 		return -1;
 	}
 	return 0;
 }
 
-static int i2c_addr(struct sh_ctx *c, const char *s, int *addr)
+static int i2c_addr(struct esh_ctx *c, const char *s, int *addr)
 {
-	sh_int v;
+	esh_int v;
 
-	if (sh_arg_int(c, s, &v))
+	if (esh_arg_int(c, s, &v))
 		return -1;
 	if (v < 0 || v > 0x7f) {
-		sh_eprintf(c, "i2c: address 0 to 0x7f: %s\n", s);
+		esh_eprintf(c, "i2c: address 0 to 0x7f: %s\n", s);
 		return -1;
 	}
 	*addr = v;
 	return 0;
 }
 
-static int i2c_c_pins(struct sh_ctx *c, int argc, char **argv)
+static int i2c_c_pins(struct esh_ctx *c, int argc, char **argv)
 {
 	int sda, scl;
-	sh_int hz = 100000;
+	esh_int hz = 100000;
 
 	if (argc < 3 || argc > 4)
-		return sh_usage(c, "i2c");
+		return esh_usage(c, "i2c");
 	if (pin_arg(c, argv[1], &sda) || pin_arg(c, argv[2], &scl) ||
-	    (argc == 4 && sh_arg_int(c, argv[3], &hz)))
+	    (argc == 4 && esh_arg_int(c, argv[3], &hz)))
 		return 1;
 	if (hz < 1000 || hz > 1000000) {
-		sh_eprintf(c, "i2c: speed 1000 to 1000000 Hz\n");
+		esh_eprintf(c, "i2c: speed 1000 to 1000000 Hz\n");
 		return 1;
 	}
 	if (ux_i2c_open(sda, scl, hz) != UX_OK) {
-		sh_eprintf(c, "i2c: cannot use pins %d and %d\n", sda, scl);
+		esh_eprintf(c, "i2c: cannot use pins %d and %d\n", sda, scl);
 		return 1;
 	}
 	return 0;
 }
 
-static int i2c_c_scan(struct sh_ctx *c, int argc, char **argv)
+static int i2c_c_scan(struct esh_ctx *c, int argc, char **argv)
 {
 	int a, found = 0;
 
 	if (argc != 1)
-		return sh_usage(c, "i2c");
+		return esh_usage(c, "i2c");
 	if (i2c_ready(c))
 		return 1;
-	for (a = 0x08; a < 0x78 && !sh_break(c); a++) {
+	for (a = 0x08; a < 0x78 && !esh_break(c); a++) {
 		if (ux_i2c_probe(a) == UX_OK) {
-			sh_printf(c, "%s0x%02x", found ? " " : "", a);
+			esh_printf(c, "%s0x%02x", found ? " " : "", a);
 			found++;
 		}
 	}
 	if (found)
-		sh_puts(c, "\n");
+		esh_puts(c, "\n");
 	return !found;
 }
 
 /* a transfer with the device at addr: writes wn bytes, then reads rn */
-static int i2c_xfer(struct sh_ctx *c, int addr, const uint8_t *w, int wn, uint8_t *r, int rn)
+static int i2c_xfer(struct esh_ctx *c, int addr, const uint8_t *w, int wn, uint8_t *r, int rn)
 {
 	if (i2c_ready(c))
 		return -1;
 	if (ux_i2c_xfer(addr, w, wn, r, rn) != UX_OK) {
-		sh_eprintf(c, "i2c: no answer from 0x%02x\n", addr);
+		esh_eprintf(c, "i2c: no answer from 0x%02x\n", addr);
 		return -1;
 	}
 	return 0;
 }
 
-static int i2c_c_read(struct sh_ctx *c, int argc, char **argv)
+static int i2c_c_read(struct esh_ctx *c, int argc, char **argv)
 {
 	uint8_t w[MAX_BYTES], r[MAX_BYTES];
 	int addr, wn, e;
-	sh_int n;
+	esh_int n;
 
 	if (argc < 3)
-		return sh_usage(c, "i2c");
-	if (i2c_addr(c, argv[1], &addr) || sh_arg_int(c, argv[2], &n))
+		return esh_usage(c, "i2c");
+	if (i2c_addr(c, argv[1], &addr) || esh_arg_int(c, argv[2], &n))
 		return 1;
 	if (n < 1 || n > MAX_BYTES) {
-		sh_eprintf(c, "i2c: 1 to %d bytes\n", MAX_BYTES);
+		esh_eprintf(c, "i2c: 1 to %d bytes\n", MAX_BYTES);
 		return 1;
 	}
 	wn = get_bytes(c, "i2c", argc, argv, 3, w);
@@ -190,13 +190,13 @@ static int i2c_c_read(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static int i2c_c_write(struct sh_ctx *c, int argc, char **argv)
+static int i2c_c_write(struct esh_ctx *c, int argc, char **argv)
 {
 	uint8_t w[MAX_BYTES];
 	int addr, wn, e;
 
 	if (argc < 3)
-		return sh_usage(c, "i2c");
+		return esh_usage(c, "i2c");
 	if (i2c_addr(c, argv[1], &addr))
 		return 1;
 	wn = get_bytes(c, "i2c", argc, argv, 2, w);
@@ -206,16 +206,16 @@ static int i2c_c_write(struct sh_ctx *c, int argc, char **argv)
 	return e ? 1 : 0;
 }
 
-static const struct sh_subcmd i2c_sub[] = {
+static const struct esh_subcmd i2c_sub[] = {
 	{ "pins",  i2c_c_pins,  "pins sda scl [hz] - the bus pins (internal pull-ups) and speed" },
 	{ "scan",  i2c_c_scan,  "scan - the addresses of the devices which answer" },
 	{ "read",  i2c_c_read,  "read addr n [byte...] - writes the bytes (e.g. a register) then reads n" },
 	{ "write", i2c_c_write, "write addr byte... - writes bytes" },
 };
 
-static int c_i2c(struct sh_ctx *c, int argc, char **argv)
+static int c_i2c(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 /* ---- SPI, espux's bus (shared with the display and the SD card) ---- */
@@ -223,76 +223,76 @@ static int c_i2c(struct sh_ctx *c, int argc, char **argv)
 #endif
 
 #if UX_HAVE_SPI
-static int spi_c_pins(struct sh_ctx *c, int argc, char **argv)
+static int spi_c_pins(struct esh_ctx *c, int argc, char **argv)
 {
 	struct ux_spi_cfg bc;
 	int r;
 
 	if (argc != 4)
-		return sh_usage(c, "spi");
+		return esh_usage(c, "spi");
 	if (pin_arg(c, argv[1], &bc.mosi) || pin_arg(c, argv[2], &bc.miso) ||
 	    pin_arg(c, argv[3], &bc.sck))
 		return 1;
 	r = ux_spi_bus(&bc);
 	if (r == UX_EBUSY) {
-		sh_eprintf(c, "spi: the bus is already set up on other pins (e.g. for the SD card)\n");
+		esh_eprintf(c, "spi: the bus is already set up on other pins (e.g. for the SD card)\n");
 		return 1;
 	}
 	return r < 0;
 }
 
-static int spi_c_xfer(struct sh_ctx *c, int argc, char **argv)
+static int spi_c_xfer(struct esh_ctx *c, int argc, char **argv)
 {
 	uint8_t tx[MAX_BYTES] __attribute__((aligned(4)));
 	uint8_t rx[MAX_BYTES] __attribute__((aligned(4)));
 	long hz = 1000000;
 	int i = 2, n, cs, mode = 0;
 	ux_err_t e;
-	sh_int v;
+	esh_int v;
 
 	if (argc < 3)
-		return sh_usage(c, "spi");
-	if (sh_arg_int(c, argv[1], &v))
+		return esh_usage(c, "spi");
+	if (esh_arg_int(c, argv[1], &v))
 		return 1;
 	if (v >= 0 && (v > 63 || !ux_pin_out_ok(v))) {
-		sh_eprintf(c, "spi: invalid chip select %s (-1: none)\n", argv[1]);
+		esh_eprintf(c, "spi: invalid chip select %s (-1: none)\n", argv[1]);
 		return 1;
 	}
 	cs = v < 0 ? -1 : v;
 	for (; i + 1 < argc && argv[i][0] == '-' && argv[i][1] && !argv[i][2]; i += 2) {
-		if (sh_arg_int(c, argv[i + 1], &v))
+		if (esh_arg_int(c, argv[i + 1], &v))
 			return 1;
 		if (argv[i][1] == 'f' && v >= 1000 && v <= 80000000)
 			hz = v;
 		else if (argv[i][1] == 'm' && v >= 0 && v <= 3)
 			mode = v;
 		else
-			return sh_usage(c, "spi");
+			return esh_usage(c, "spi");
 	}
 	n = get_bytes(c, "spi", argc, argv, i, tx);
 	if (n <= 0)
-		return n ? 1 : sh_usage(c, "spi");
+		return n ? 1 : esh_usage(c, "spi");
 	e = ux_spi_xfer(cs, hz, mode, tx, rx, n);
 	if (e == UX_EBUSY) {
-		sh_eprintf(c, "spi: no bus, see \"spi pins mosi miso sck\"\n");
+		esh_eprintf(c, "spi: no bus, see \"spi pins mosi miso sck\"\n");
 		return 1;
 	}
 	if (e != UX_OK) {
-		sh_eprintf(c, "spi: transfer failed\n");
+		esh_eprintf(c, "spi: transfer failed\n");
 		return 1;
 	}
 	put_bytes(c, rx, n);
 	return 0;
 }
 
-static const struct sh_subcmd spi_sub[] = {
+static const struct esh_subcmd spi_sub[] = {
 	{ "pins", spi_c_pins, "pins mosi miso sck - sets the bus up, unless already done" },
 	{ "xfer", spi_c_xfer, "xfer cs [-f hz] [-m mode] byte... - sends bytes, prints those received" },
 };
 
-static int c_spi(struct sh_ctx *c, int argc, char **argv)
+static int c_spi(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 #endif
@@ -300,7 +300,7 @@ static int c_spi(struct sh_ctx *c, int argc, char **argv)
 /* ---- ADC (one-shot reads, 0 to about 3.1 V) ---- */
 
 /* the reading of pin, raw or in millivolts; -1 on error, reported */
-static int adc_get(struct sh_ctx *c, const char *arg, int mv)
+static int adc_get(struct esh_ctx *c, const char *arg, int mv)
 {
 	ux_err_t e;
 	int pin, v;
@@ -309,51 +309,51 @@ static int adc_get(struct sh_ctx *c, const char *arg, int mv)
 		return -1;
 	e = mv ? ux_adc(pin, &v) : ux_adc_raw(pin, &v);
 	if (e == UX_EINVAL) {
-		sh_eprintf(c, "adc: pin %d has no ADC\n", pin);
+		esh_eprintf(c, "adc: pin %d has no ADC\n", pin);
 		return -1;
 	}
 	if (e != UX_OK) {
 		/* on the ESP32, Wi-Fi uses ADC2 */
-		sh_eprintf(c, "adc: cannot read pin %d (on the ESP32, ADC2 is busy with Wi-Fi)\n", pin);
+		esh_eprintf(c, "adc: cannot read pin %d (on the ESP32, ADC2 is busy with Wi-Fi)\n", pin);
 		return -1;
 	}
 	return v;
 }
 
-static int adc_c_read(struct sh_ctx *c, int argc, char **argv)
+static int adc_c_read(struct esh_ctx *c, int argc, char **argv)
 {
 	int v;
 
 	if (argc != 2)
-		return sh_usage(c, "adc");
+		return esh_usage(c, "adc");
 	v = adc_get(c, argv[1], 0);
 	if (v < 0)
 		return 1;
-	sh_printf(c, "%d\n", v);
+	esh_printf(c, "%d\n", v);
 	return 0;
 }
 
-static int adc_c_mv(struct sh_ctx *c, int argc, char **argv)
+static int adc_c_mv(struct esh_ctx *c, int argc, char **argv)
 {
 	int v;
 
 	if (argc != 2)
-		return sh_usage(c, "adc");
+		return esh_usage(c, "adc");
 	v = adc_get(c, argv[1], 1);
 	if (v < 0)
 		return 1;
-	sh_printf(c, "%d\n", v);
+	esh_printf(c, "%d\n", v);
 	return 0;
 }
 
-static const struct sh_subcmd adc_sub[] = {
+static const struct esh_subcmd adc_sub[] = {
 	{ "read", adc_c_read, "read pin - raw value (0 to 4095 on the ESP32)" },
 	{ "mv",   adc_c_mv,   "mv pin - millivolts, calibrated when the chip allows (0 to about 3100)" },
 };
 
-static int c_adc(struct sh_ctx *c, int argc, char **argv)
+static int c_adc(struct esh_ctx *c, int argc, char **argv)
 {
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
 /* ---- PWM, and fades in the background ---- */
@@ -462,21 +462,21 @@ static int pwm_ready(void)
 }
 
 /* a duty: "50" or "50%" of the period, or "1500us" at freq; -1 if bad */
-static float pwm_duty(struct sh_ctx *c, const char *s, unsigned long freq)
+static float pwm_duty(struct esh_ctx *c, const char *s, unsigned long freq)
 {
 	char *unit;
 	float d;
-	sh_int v;
+	esh_int v;
 
 	v = strtol(s, &unit, 10);
 	if (unit == s || *s == '-' || *s == '+' ||
 	    (*unit && strcmp(unit, "%") && strcmp(unit, "us"))) {
-		sh_eprintf(c, "pwm: duty in %% (0 to 100) or in us, e.g. 1500us\n");
+		esh_eprintf(c, "pwm: duty in %% (0 to 100) or in us, e.g. 1500us\n");
 		return -1;
 	}
 	d = !strcmp(unit, "us") ? (float)v * freq / 10000 : v;
 	if (d > 100) {
-		sh_eprintf(c, "pwm: duty above the period\n");
+		esh_eprintf(c, "pwm: duty above the period\n");
 		return -1;
 	}
 	return d;
@@ -486,28 +486,28 @@ static float pwm_duty(struct sh_ctx *c, const char *s, unsigned long freq)
 /* pwm fade [-q] pin ms duty: from the current duty to this one in ms,
  * in the background; -q along a square law
  */
-static int pwm_fade(struct sh_ctx *c, int argc, char **argv)
+static int pwm_fade(struct esh_ctx *c, int argc, char **argv)
 {
 	struct pwm_pin *p;
 	int pin, sq = 0, a = 2;
-	sh_int ms;
+	esh_int ms;
 	float d;
 
 	if (argc > 2 && !strcmp(argv[2], "-q"))
 		sq = 1, a = 3;
 	if (argc != a + 3)
-		return sh_usage(c, argv[0]);
-	if (pin_arg(c, argv[a], &pin) || sh_arg_int(c, argv[a + 1], &ms))
+		return esh_usage(c, argv[0]);
+	if (pin_arg(c, argv[a], &pin) || esh_arg_int(c, argv[a + 1], &ms))
 		return 1;
 	if (ms < 0 || ms > 86400000) {
-		sh_eprintf(c, "pwm: fade of 0 to 86400000 ms\n");
+		esh_eprintf(c, "pwm: fade of 0 to 86400000 ms\n");
 		return 1;
 	}
 	xSemaphoreTake(pwm_lock, portMAX_DELAY);
 	p = pwm_find(pin);
 	if (!p) {
 		xSemaphoreGive(pwm_lock);
-		sh_eprintf(c, "pwm: start pin %d first (pwm %d freq duty)\n", pin, pin);
+		esh_eprintf(c, "pwm: start pin %d first (pwm %d freq duty)\n", pin, pin);
 		return 1;
 	}
 	d = pwm_duty(c, argv[a + 2], p->freq);
@@ -524,28 +524,28 @@ static int pwm_fade(struct sh_ctx *c, int argc, char **argv)
 }
 #endif
 
-static int c_pwm(struct sh_ctx *c, int argc, char **argv)
+static int c_pwm(struct esh_ctx *c, int argc, char **argv)
 {
 	struct pwm_pin *p;
-	sh_int freq;
+	esh_int freq;
 	float duty;
 	ux_err_t e;
 	int pin;
 
 	if (pwm_ready()) {
-		sh_eprintf(c, "pwm: out of memory\n");
+		esh_eprintf(c, "pwm: out of memory\n");
 		return 1;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "fade")) {
 #if PWM_FADE
 		return pwm_fade(c, argc, argv);
 #else
-		sh_eprintf(c, "pwm: no fades on this board\n");
+		esh_eprintf(c, "pwm: no fades on this board\n");
 		return 1;
 #endif
 	}
 	if (argc < 2 || argc > 4)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (pin_arg(c, argv[1], &pin))
 		return 1;
 	xSemaphoreTake(pwm_lock, portMAX_DELAY);
@@ -553,17 +553,17 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 	if (argc == 2) {
 		/* the state of the pin, the duty a fade has reached */
 		if (p)
-			sh_printf(c, "%lu Hz, %d.%d%%%s\n", p->freq, (int)p->duty,
+			esh_printf(c, "%lu Hz, %d.%d%%%s\n", p->freq, (int)p->duty,
 			          (int)(p->duty * 10) % 10, p->ms ? ", fading" : "");
 		xSemaphoreGive(pwm_lock);
 		if (!p)
-			sh_printf(c, "off\n");
+			esh_printf(c, "off\n");
 		return !p;
 	}
 	if (argc == 3) {
 		xSemaphoreGive(pwm_lock);
 		if (strcmp(argv[2], "off"))
-			return sh_usage(c, argv[0]);
+			return esh_usage(c, argv[0]);
 		xSemaphoreTake(pwm_lock, portMAX_DELAY);
 		if (p)
 			p->pin = -1;
@@ -573,10 +573,10 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 		return 0;
 	}
 	xSemaphoreGive(pwm_lock);
-	if (sh_arg_int(c, argv[2], &freq))
+	if (esh_arg_int(c, argv[2], &freq))
 		return 1;
 	if (freq < 1 || freq > 40000000) {
-		sh_eprintf(c, "pwm: frequency 1 to 40000000 Hz\n");
+		esh_eprintf(c, "pwm: frequency 1 to 40000000 Hz\n");
 		return 1;
 	}
 	duty = pwm_duty(c, argv[3], freq);
@@ -596,11 +596,11 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 	}
 	xSemaphoreGive(pwm_lock);
 	if (e == UX_EBUSY) {
-		sh_eprintf(c, "pwm: no channel or timer left (one per frequency)\n");
+		esh_eprintf(c, "pwm: no channel or timer left (one per frequency)\n");
 		return 1;
 	}
 	if (e != UX_OK) {
-		sh_eprintf(c, "pwm: cannot use pin %d\n", pin);
+		esh_eprintf(c, "pwm: cannot use pin %d\n", pin);
 		return 1;
 	}
 	return 0;
@@ -608,42 +608,42 @@ static int c_pwm(struct sh_ctx *c, int argc, char **argv)
 
 #endif
 
-#if UX_HAVE_I2C && SH_CLOCK
+#if UX_HAVE_I2C && ESH_CLOCK
 /* rtc [-s | -w]: shows the time of a DS1307 / DS3231 on the I2C bus
  * (opened by "i2c pins"), in UTC and in $RTC (seconds since 1970); -s
  * sets the clock from it, -w writes the clock to it
  */
-static int c_rtc(struct sh_ctx *c, int argc, char **argv)
+static int c_rtc(struct esh_ctx *c, int argc, char **argv)
 {
 	char opt = argc == 2 && argv[1][0] == '-' && !argv[1][2] ? argv[1][1] : 0;
 	long long t;
 	ux_err_t e;
 
 	if (argc > 2 || (argc == 2 && opt != 's' && opt != 'w'))
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (opt == 'w') {
-		t = port_time();
+		t = esh_port_time();
 		if (!ux_clock_valid(t)) {
-			sh_eprintf(c, "rtc: the clock is not set (ntp, or date -s)\n");
+			esh_eprintf(c, "rtc: the clock is not set (ntp, or date -s)\n");
 			return 1;
 		}
 		e = ux_rtc_write(NULL, t);
 	} else
 		e = ux_rtc_read(NULL, &t);
 	if (e == UX_ENOENT) {
-		sh_eprintf(c, "rtc: its time is not set or was lost: rtc -w once the clock is\n");
+		esh_eprintf(c, "rtc: its time is not set or was lost: rtc -w once the clock is\n");
 		return 1;
 	}
 	if (e == UX_EBUSY || e == UX_ENOTSUP) {
-		sh_eprintf(c, "rtc: no I2C bus: i2c pins sda scl\n");
+		esh_eprintf(c, "rtc: no I2C bus: i2c pins sda scl\n");
 		return 1;
 	}
 	if (e != UX_OK) {
-		sh_eprintf(c, "rtc: no clock chip answers at 0x68\n");
+		esh_eprintf(c, "rtc: no clock chip answers at 0x68\n");
 		return 1;
 	}
-	if (opt == 's' && port_settime(t)) {
-		sh_eprintf(c, "rtc: cannot set the clock\n");
+	if (opt == 's' && esh_port_settime(t)) {
+		esh_eprintf(c, "rtc: cannot set the clock\n");
 		return 1;
 	}
 	if (!opt) {
@@ -651,8 +651,8 @@ static int c_rtc(struct sh_ctx *c, int argc, char **argv)
 		struct tm tm;
 
 		gmtime_r(&tt, &tm);
-		sh_setvar_int(c, "RTC", t);
-		sh_printf(c, "%04d-%02d-%02d %02d:%02d:%02d UTC\n", tm.tm_year + 1900, tm.tm_mon + 1,
+		esh_setvar_int(c, "RTC", t);
+		esh_printf(c, "%04d-%02d-%02d %02d:%02d:%02d UTC\n", tm.tm_year + 1900, tm.tm_mon + 1,
 		          tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
 	}
 	return 0;
@@ -665,12 +665,12 @@ static int c_rtc(struct sh_ctx *c, int argc, char **argv)
 
 /* the commands of what the platform has (no #if inside the macro) */
 #if UX_HAVE_I2C
-#define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus", SH_SUB(i2c_sub) },
+#define I2C_CMD { "i2c", c_i2c, "i2c pins|scan|read|write ... - I2C bus", ESH_SUB(i2c_sub) },
 #else
 #define I2C_CMD
 #endif
 #if UX_HAVE_SPI
-#define SPI_CMD { "spi", c_spi, "spi pins|xfer ... - SPI bus", SH_SUB(spi_sub) },
+#define SPI_CMD { "spi", c_spi, "spi pins|xfer ... - SPI bus", ESH_SUB(spi_sub) },
 #else
 #define SPI_CMD
 #endif
@@ -682,15 +682,15 @@ static int c_rtc(struct sh_ctx *c, int argc, char **argv)
 #define PWM_CMD
 #endif
 
-SH_CMD_TABLE(hw_cmds,
+ESH_CMD_TABLE(esh_hw_cmds,
 	I2C_CMD
 	SPI_CMD
-	{ "adc", c_adc, "adc read|mv pin - analog input", SH_SUB(adc_sub) },
+	{ "adc", c_adc, "adc read|mv pin - analog input", ESH_SUB(adc_sub) },
 	PWM_CMD
 	RTC_CMD
 );
 
 void esh_hw_register(void)
 {
-	sh_register(&hw_cmds);
+	esh_register(&esh_hw_cmds);
 }

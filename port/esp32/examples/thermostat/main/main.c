@@ -63,7 +63,7 @@ static void load_setpoint(void)
 
 /* ---- its commands in the shell ---- */
 
-static int c_temp(struct sh_ctx *c, int argc, char **argv)
+static int c_temp(struct esh_ctx *c, int argc, char **argv)
 {
 	int t, s, h;
 
@@ -72,24 +72,24 @@ static int c_temp(struct sh_ctx *c, int argc, char **argv)
 	s = setpoint;
 	h = heating;
 	xSemaphoreGive(lock);
-	sh_printf(c, "%d.%d C, setpoint %d.%d C, heater %s\n",
+	esh_printf(c, "%d.%d C, setpoint %d.%d C, heater %s\n",
 	          t / 10, t % 10, s / 10, s % 10, h ? "on" : "off");
 	return 0;
 }
 
 /* setpoint [tenths]: shows or sets the setpoint, kept in NVS */
-static int c_setpoint(struct sh_ctx *c, int argc, char **argv)
+static int c_setpoint(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int v;
+	esh_int v;
 
 	if (argc == 1) {
-		sh_printf(c, "%d\n", setpoint);
+		esh_printf(c, "%d\n", setpoint);
 		return 0;
 	}
-	if (argc != 2 || sh_arg_int(c, argv[1], &v))
-		return sh_usage(c, argv[0]);
+	if (argc != 2 || esh_arg_int(c, argv[1], &v))
+		return esh_usage(c, argv[0]);
 	if (v < 50 || v > 300) {
-		sh_eprintf(c, "setpoint: 50 to 300 (5.0 to 30.0 C)\n");
+		esh_eprintf(c, "setpoint: 50 to 300 (5.0 to 30.0 C)\n");
 		return 1;
 	}
 	xSemaphoreTake(lock, portMAX_DELAY);
@@ -99,7 +99,7 @@ static int c_setpoint(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-SH_CMD_TABLE(thermo_cmds,
+ESH_CMD_TABLE(thermo_cmds,
 	{ "temp",     c_temp,     "temp - temperature, setpoint and heater" },
 	{ "setpoint", c_setpoint, "setpoint [tenths] - shows or sets the setpoint (200: 20.0 C)" },
 );
@@ -147,7 +147,7 @@ void app_main(void)
 	xTaskCreate(control_task, "control", 2048, NULL, 5, NULL);
 
 	/* the shell, with the application's commands */
-	sh_register(&thermo_cmds);
+	esh_register(&thermo_cmds);
 	cfg.autorun = NULL;             /* no file system */
 	esh_start(&cfg);
 }

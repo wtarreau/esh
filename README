@@ -147,7 +147,7 @@ Redirections, pipes and capture
     removed), no subshell needed
   - "<@var": use a variable as standard input
   - "a | b" runs "a" with its output collected in memory (up to
-    "SH_CAPTURE_MAX"), then "b" reading it
+    "ESH_CAPTURE_MAX"), then "b" reading it
 
 Files
 ~~~~~

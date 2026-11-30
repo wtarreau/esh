@@ -116,26 +116,26 @@ static int add(int pin)
 	return 0;
 }
 
-static int btn_pin(struct sh_ctx *c, const char *s, int *pin)
+static int btn_pin(struct esh_ctx *c, const char *s, int *pin)
 {
-	sh_int v;
+	esh_int v;
 
-	if (sh_arg_int(c, s, &v))
+	if (esh_arg_int(c, s, &v))
 		return -1;
 	*pin = v;
 	return 0;
 }
 
 /* the pins of a list "12,13" into pins[], their number or -1 */
-static int pin_list(struct sh_ctx *c, const char *s, int *pins)
+static int pin_list(struct esh_ctx *c, const char *s, int *pins)
 {
 	char l[64], *tok, *save;
 	int n = 0;
 
-	sh_snprintf(l, sizeof(l), "%s", s);
+	esh_snprintf(l, sizeof(l), "%s", s);
 	for (tok = strtok_r(l, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
 		if (n == BTN_MAX) {
-			sh_eprintf(c, "button: %d at most\n", BTN_MAX);
+			esh_eprintf(c, "button: %d at most\n", BTN_MAX);
 			return -1;
 		}
 		if (btn_pin(c, tok, &pins[n]))
@@ -145,32 +145,32 @@ static int pin_list(struct sh_ctx *c, const char *s, int *pins)
 	return n;
 }
 
-static int b_list(struct sh_ctx *c, int argc, char **argv)
+static int b_list(struct esh_ctx *c, int argc, char **argv)
 {
 	int i, n = 0;
 
 	(void)argv;
 	if (argc != 1)
-		return sh_usage(c, "button");
+		return esh_usage(c, "button");
 	for (i = 0; i < BTN_MAX; i++) {
 		if (btns[i].pin < 0)
 			continue;
-		sh_printf(c, "%d %s\n", btns[i].pin, btns[i].deb.down ? "held" : "up");
+		esh_printf(c, "%d %s\n", btns[i].pin, btns[i].deb.down ? "held" : "up");
 		n++;
 	}
 	return !n;
 }
 
-static int b_add(struct sh_ctx *c, int argc, char **argv)
+static int b_add(struct esh_ctx *c, int argc, char **argv)
 {
 	int pins[BTN_MAX], n, i, r = 0;
 
 	if (argc != 2 || (n = pin_list(c, argv[1], pins)) <= 0)
-		return argc != 2 ? sh_usage(c, "button") : 1;
+		return argc != 2 ? esh_usage(c, "button") : 1;
 	xSemaphoreTake(lock, portMAX_DELAY);
 	for (i = 0; i < n; i++) {
 		if (add(pins[i])) {
-			sh_eprintf(c, "button: cannot follow pin %d\n", pins[i]);
+			esh_eprintf(c, "button: cannot follow pin %d\n", pins[i]);
 			r = 1;
 		}
 	}
@@ -178,13 +178,13 @@ static int b_add(struct sh_ctx *c, int argc, char **argv)
 	return r;
 }
 
-static int b_del(struct sh_ctx *c, int argc, char **argv)
+static int b_del(struct esh_ctx *c, int argc, char **argv)
 {
 	struct btn *b;
 	int pin, i;
 
 	if (argc != 2)
-		return sh_usage(c, "button");
+		return esh_usage(c, "button");
 	xSemaphoreTake(lock, portMAX_DELAY);
 	if (!strcmp(argv[1], "all")) {
 		for (i = 0; i < BTN_MAX; i++) {
@@ -198,28 +198,28 @@ static int b_del(struct sh_ctx *c, int argc, char **argv)
 		b->pin = -1;
 	} else {
 		xSemaphoreGive(lock);
-		sh_eprintf(c, "button: %s is not followed\n", argv[1]);
+		esh_eprintf(c, "button: %s is not followed\n", argv[1]);
 		return 1;
 	}
 	xSemaphoreGive(lock);
 	return 0;
 }
 
-static int b_wait(struct sh_ctx *c, int argc, char **argv)
+static int b_wait(struct esh_ctx *c, int argc, char **argv)
 {
 	int pins[BTN_MAX], n, i, k, pin = -1, ev = EV_NONE;
 	unsigned long t0 = ux_ms();
-	sh_int ms = -1;
+	esh_int ms = -1;
 
 	if (argc < 2 || argc > 3)
-		return sh_usage(c, "button");
-	if ((n = pin_list(c, argv[1], pins)) <= 0 || (argc == 3 && sh_arg_int(c, argv[2], &ms)))
+		return esh_usage(c, "button");
+	if ((n = pin_list(c, argv[1], pins)) <= 0 || (argc == 3 && esh_arg_int(c, argv[2], &ms)))
 		return 1;
 	xSemaphoreTake(lock, portMAX_DELAY);
 	for (i = 0; i < n; i++)
 		if (!find(pins[i])) {
 			xSemaphoreGive(lock);
-			sh_eprintf(c, "button: %d is not followed (\"button add %d\")\n", pins[i], pins[i]);
+			esh_eprintf(c, "button: %d is not followed (\"button add %d\")\n", pins[i], pins[i]);
 			return 1;
 		}
 	xSemaphoreGive(lock);
@@ -241,11 +241,11 @@ static int b_wait(struct sh_ctx *c, int argc, char **argv)
 		}
 		xSemaphoreGive(lock);
 		if (ev != EV_NONE) {
-			sh_setvar_int(c, "PIN", pin);
-			sh_setvar(c, "EVENT", ev_names[ev]);
+			esh_setvar_int(c, "PIN", pin);
+			esh_setvar(c, "EVENT", ev_names[ev]);
 			return 0;
 		}
-		if (sh_break(c))
+		if (esh_break(c))
 			return 130;
 		if (ms >= 0 && (long)(ux_ms() - t0) >= ms)
 			return 1;
@@ -254,7 +254,7 @@ static int b_wait(struct sh_ctx *c, int argc, char **argv)
 }
 
 /* button n: the last press since asked */
-static int b_get(struct sh_ctx *c, int pin)
+static int b_get(struct esh_ctx *c, int pin)
 {
 	struct btn *b;
 	int ev;
@@ -266,21 +266,21 @@ static int b_get(struct sh_ctx *c, int pin)
 		b->last = EV_NONE;
 	xSemaphoreGive(lock);
 	if (ev < 0) {
-		sh_eprintf(c, "button: %d is not followed (\"button add %d\")\n", pin, pin);
+		esh_eprintf(c, "button: %d is not followed (\"button add %d\")\n", pin, pin);
 		return 2;
 	}
-	sh_printf(c, "%d\n", ev);
+	esh_printf(c, "%d\n", ev);
 	return ev == EV_NONE;
 }
 
-static const struct sh_subcmd btn_sub[] = {
+static const struct esh_subcmd btn_sub[] = {
 	{ "add",  b_add,  "add n[,n...] - follows buttons from these pins to the ground" },
 	{ "del",  b_del,  "del n|all - forgets them" },
 	{ "wait", b_wait, "wait n[,n...] [ms] - the next event: $PIN, $EVENT (short, long, repeat); "
 	                  "status 1 after ms" },
 };
 
-static int c_button(struct sh_ctx *c, int argc, char **argv)
+static int c_button(struct esh_ctx *c, int argc, char **argv)
 {
 	int pin;
 
@@ -288,12 +288,12 @@ static int c_button(struct sh_ctx *c, int argc, char **argv)
 		return b_list(c, argc, argv);
 	if (argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '9')
 		return btn_pin(c, argv[1], &pin) ? 1 : b_get(c, pin);
-	return sh_subcmd(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
 }
 
-SH_CMD_TABLE(btn_cmds,
+ESH_CMD_TABLE(esh_btn_cmds,
 	{ "button", c_button, "button [n | add n[,n...] | del n | wait n[,n...] [ms]] - push buttons "
-	                      "(n: 0 none, 1 short press, 2 long)", SH_SUB(btn_sub) },
+	                      "(n: 0 none, 1 short press, 2 long)", ESH_SUB(btn_sub) },
 );
 
 static int first_pin = -1;     /* of CONFIG_ESH_BUTTONS */
@@ -326,5 +326,5 @@ void esh_buttons_register(void)
 		if (*p == ',')
 			p++;
 	}
-	sh_register(&btn_cmds);
+	esh_register(&esh_btn_cmds);
 }

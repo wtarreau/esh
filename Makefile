@@ -39,7 +39,7 @@ $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/un
 .version.h: FORCE
 	@sh tools/version.sh -o $@
 src/shell.o: .version.h
-src/shell.o: CPPFLAGS += -DSH_VERSION_H='"../.version.h"'
+src/shell.o: CPPFLAGS += -DESH_VERSION_H='"../.version.h"'
 FORCE:
 
 nolibc: esh-nolibc
@@ -47,7 +47,7 @@ nolibc: esh-nolibc
 esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .version.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
 	@test -e $(NOLIBC_INC)/nolibc.h || { echo "nolibc.h not found in NOLIBC_INC=$(NOLIBC_INC)"; exit 1; }
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
-		-include nolibc.h -Iinclude -I$(ESPUX)/include -DSH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
+		-include nolibc.h -Iinclude -I$(ESPUX)/include -DESH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
 .uapi/linux:
 	mkdir -p .uapi

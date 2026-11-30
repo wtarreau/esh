@@ -36,7 +36,7 @@ DEFS     := -I$(TOP)/include -I$(TOP)/src -I$(TOP)/port/esp32/components/esh \
             -DCONFIG_ESH_NTP_SERVER=$(call q,$(NTP)) -DCONFIG_ESH_TZ=$(call q,$(TZ)) \
             -DCONFIG_ESH_I2C_SDA=46 -DCONFIG_ESH_I2C_SCL=45 \
             -DCONFIG_UX_LCD_ILI9341=1 -DCONFIG_UX_SD_SPI=1 \
-            -DSH_XFER_BUF=4096
+            -DESH_XFER_BUF=4096
 PROPS    := --build-property "compiler.c.extra_flags=$(DEFS)" \
             --build-property "compiler.cpp.extra_flags=$(DEFS)"
 

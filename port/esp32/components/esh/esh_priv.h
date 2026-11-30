@@ -2,7 +2,7 @@
 #ifndef ESH_PRIV_H
 #define ESH_PRIV_H
 
-void esp_cmds_register(void);
+void esh_esp_cmds_register(void);
 void esh_fs_init(void);
 void esh_fs_register(void);
 void esh_hw_register(void);
@@ -15,8 +15,8 @@ int esh_bt_key(void);
 /* the console stream, NULL without console; a shell with the settings
  * of esh_start(); the stack of a shell task
  */
-struct sh_stream *esh_console(void);
-struct sh_ctx *esh_new_shell(struct sh_stream *s);
+struct esh_stream *esh_boot_console(void);
+struct esh_ctx *esh_new_shell(struct esh_stream *s);
 int esh_stack(void);
 
 /* telnet password: NULL without telnet or password */

@@ -20,8 +20,8 @@ if(IDF_TARGET STREQUAL "esp8266")
 		REQUIRES esp8266 nvs_flash lwip tcpip_adapter pthread espux)
 	# the sizes suggested for the ESP8266 in PORTING.txt
 	target_compile_definitions(${COMPONENT_LIB} PUBLIC
-		SH_LINE_MAX=128 SH_HIST_SIZE=512 SH_MAX_DEPTH=8 SH_MAX_NEST=16
-		SH_CAPTURE_MAX=2048 SH_SCRIPT_MAX=8192 SH_MAX_FD=6 SH_DISP=${disp})
+		ESH_LINE_MAX=128 ESH_HIST_SIZE=512 ESH_MAX_DEPTH=8 ESH_MAX_NEST=16
+		ESH_CAPTURE_MAX=2048 ESH_SCRIPT_MAX=8192 ESH_MAX_FD=6 ESH_DISP=${disp})
 else()
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "include" "../../../../include"
@@ -29,5 +29,5 @@ else()
 	# 16 kB transfers, in internal memory: from PSRAM, the SD card driver
 	# would write them sector by sector through a bounce buffer
 	target_compile_definitions(${COMPONENT_LIB} PRIVATE
-		SH_XFER_BUF=16384 SH_XFER_MALLOC=esh_xfer_malloc)
+		ESH_XFER_BUF=16384 ESH_XFER_MALLOC=esh_xfer_malloc)
 endif()

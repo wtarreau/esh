@@ -21,17 +21,17 @@
 
 /* ---- time ---- */
 
-unsigned long port_ms(void)
+unsigned long esh_port_ms(void)
 {
 	return ux_ms();
 }
 
-void port_sleep_ms(unsigned long ms)
+void esh_port_sleep_ms(unsigned long ms)
 {
 	ux_sleep_ms(ms);
 }
 
-long long port_time(void)
+long long esh_port_time(void)
 {
 	struct timeval tv;
 
@@ -39,7 +39,7 @@ long long port_time(void)
 	return tv.tv_sec;
 }
 
-int port_settime(long long t)
+int esh_port_settime(long long t)
 {
 	struct timeval tv = { .tv_sec = t };
 
@@ -60,7 +60,7 @@ static void spawn_task(void *arg)
 	vTaskDelete(NULL);
 }
 
-int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 {
 	struct spawn *sp = malloc(sizeof(*sp));
 
@@ -78,10 +78,10 @@ int port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 }
 
 /* lets the idle task run now and then for the task watchdog */
-void port_yield(void)
+void esh_port_yield(void)
 {
 	static unsigned long last;
-	unsigned long now = port_ms();
+	unsigned long now = esh_port_ms();
 
 	if (now - last >= 500) {
 		last = now;
@@ -106,7 +106,7 @@ static struct mount {
 } mounts[MOUNTS];
 static int nmounts;
 static SemaphoreHandle_t mlock;
-#if SH_NET
+#if ESH_NET
 static SemaphoreHandle_t plock;
 #endif
 
@@ -115,7 +115,7 @@ void esh_fs_init(void)
 {
 	if (!mlock)
 		mlock = xSemaphoreCreateMutex();
-#if SH_NET
+#if ESH_NET
 	if (!plock)
 		plock = xSemaphoreCreateRecursiveMutex();
 #endif
@@ -193,7 +193,7 @@ static int find_mount(const char *name, const char **rest)
 static int check_mount(const char *name, int force)
 {
 	int (*check)(void) = NULL;
-	unsigned long now = port_ms();
+	unsigned long now = esh_port_ms();
 	const char *rest;
 	int m, r;
 
@@ -211,13 +211,13 @@ static int check_mount(const char *name, int force)
 	m = find_mount(name, &rest);
 	if (m >= 0 && mounts[m].check == check) {
 		mounts[m].ok = !r;
-		mounts[m].ok_at = port_ms();
+		mounts[m].ok_at = esh_port_ms();
 	}
 	xSemaphoreGive(mlock);
 	return r;
 }
 
-#define PATH_SZ (SH_PATH_MAX + MPATH_MAX + 1)
+#define PATH_SZ (ESH_PATH_MAX + MPATH_MAX + 1)
 
 /* where the path from the core is in the VFS, into buf; a mount's root only
  * when root_ok. *flags: the mount's flags, *top: 1 at a mount's root.
@@ -234,7 +234,7 @@ static const char *fs_path(const char *name, char *buf, int size, int root_ok, i
 	xSemaphoreTake(mlock, portMAX_DELAY);
 	m = find_mount(name, &rest);
 	if (m >= 0 && (*rest || root_ok)) {
-		r = sh_snprintf(buf, size, "%s%s%s", mounts[m].path, *rest ? "/" : "", rest);
+		r = esh_snprintf(buf, size, "%s%s%s", mounts[m].path, *rest ? "/" : "", rest);
 		if (flags)
 			*flags = mounts[m].flags;
 		if (top)
@@ -251,7 +251,7 @@ static const char *fs_path(const char *name, char *buf, int size, int root_ok, i
 #define FD2H(fd) ((void *)(intptr_t)((fd) + 1))
 #define H2FD(h)  ((int)((intptr_t)(h) & (RO - 1)) - 1)
 
-void *port_fs_open(const char *name, const char *mode)
+void *esh_port_fs_open(const char *name, const char *mode)
 {
 	char path[PATH_SZ];
 	int flags, fd;
@@ -272,36 +272,36 @@ void *port_fs_open(const char *name, const char *mode)
 	return (void *)((intptr_t)FD2H(fd) | (flags == O_RDONLY ? RO : 0));
 }
 
-int port_fs_read(void *f, void *buf, int len)
+int esh_port_fs_read(void *f, void *buf, int len)
 {
 	return ux_read(H2FD(f), buf, len);
 }
 
-int port_fs_write(void *f, const void *buf, int len)
+int esh_port_fs_write(void *f, const void *buf, int len)
 {
 	if ((intptr_t)f & RO)
 		return -1;
 	return ux_write(H2FD(f), buf, len);
 }
 
-long port_fs_seek(void *f, long off, int whence)
+long esh_port_fs_seek(void *f, long off, int whence)
 {
-	return ux_lseek(H2FD(f), off, whence == SH_SEEK_SET ? SEEK_SET : whence == SH_SEEK_CUR ? SEEK_CUR : SEEK_END);
+	return ux_lseek(H2FD(f), off, whence == ESH_SEEK_SET ? SEEK_SET : whence == ESH_SEEK_CUR ? SEEK_CUR : SEEK_END);
 }
 
-void port_fs_close(void *f)
+void esh_port_fs_close(void *f)
 {
 	ux_close(H2FD(f));
 }
 
-int port_fs_remove(const char *name)
+int esh_port_fs_remove(const char *name)
 {
 	char path[PATH_SZ];
 
 	return fs_path(name, path, sizeof(path), 0, NULL, NULL) ? ux_unlink(path) : -1;
 }
 
-int port_fs_rename(const char *from, const char *to)
+int esh_port_fs_rename(const char *from, const char *to)
 {
 	char a[PATH_SZ], b[PATH_SZ];
 
@@ -310,7 +310,7 @@ int port_fs_rename(const char *from, const char *to)
 	return ux_rename(a, b);
 }
 
-int port_fs_mkdir(const char *name)
+int esh_port_fs_mkdir(const char *name)
 {
 	char path[PATH_SZ];
 	int flags;
@@ -320,7 +320,7 @@ int port_fs_mkdir(const char *name)
 	return ux_mkdir(path, 0777);
 }
 
-int port_fs_rmdir(const char *name)
+int esh_port_fs_rmdir(const char *name)
 {
 	char path[PATH_SZ];
 	int flags;
@@ -330,7 +330,7 @@ int port_fs_rmdir(const char *name)
 	return ux_rmdir(path);
 }
 
-int port_fs_stat(const char *name, long *size)
+int esh_port_fs_stat(const char *name, long *size)
 {
 	char path[PATH_SZ];
 	struct stat st;
@@ -372,7 +372,7 @@ static int add_name(char ***names, int *n, const char *s)
 	return 0;
 }
 
-int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
+int esh_port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long size), void *arg)
 {
 	char path[PATH_SZ], **names = NULL;
 	const char *de;
@@ -380,7 +380,7 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	int n = 0, i, j, r, flags, top;
 	ux_dir_t *d;
 
-	if (port_fs_stat(dir, &size) != 1)
+	if (esh_port_fs_stat(dir, &size) != 1)
 		return -1;
 	if (fs_path(dir, path, sizeof(path), 1, &flags, &top)) {
 		if ((flags & ESH_FLAT) && !top)
@@ -417,9 +417,9 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 	if (n)
 		qsort(names, n, sizeof(*names), name_cmp);
 	for (i = 0; i < n; i++) {
-		if (sh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]) >= (int)sizeof(path))
+		if (esh_snprintf(path, sizeof(path), "%s%s%s", dir, *dir ? "/" : "", names[i]) >= (int)sizeof(path))
 			continue;
-		r = port_fs_stat(path, &size);
+		r = esh_port_fs_stat(path, &size);
 		if (r >= 0 && cb(arg, names[i], r ? -1 : size))
 			break;
 	}
@@ -430,7 +430,7 @@ int port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, long si
 }
 
 /* in kB, as SD cards are larger than a long */
-int port_fs_info(const char *dir, long *total, long *used)
+int esh_port_fs_info(const char *dir, long *total, long *used)
 {
 	int (*info)(const char *path, long *total_kb, long *used_kb) = NULL;
 	char path[MPATH_MAX];
@@ -452,7 +452,7 @@ int port_fs_info(const char *dir, long *total, long *used)
 /* mount: checks every mount (a card inserted or swapped since is mounted
  * again) and lists them
  */
-static int c_mount(struct sh_ctx *c, int argc, char **argv)
+static int c_mount(struct esh_ctx *c, int argc, char **argv)
 {
 	char name[MOUNTS][NAME_MAX_], path[MOUNTS][MPATH_MAX];
 	int (*info[MOUNTS])(const char *path, long *total_kb, long *used_kb);
@@ -460,7 +460,7 @@ static int c_mount(struct sh_ctx *c, int argc, char **argv)
 	int i, n;
 
 	if (argc != 1)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	esh_fs_init();
 	xSemaphoreTake(mlock, portMAX_DELAY);
 	for (n = 0; n < nmounts; n++) {
@@ -470,83 +470,83 @@ static int c_mount(struct sh_ctx *c, int argc, char **argv)
 	}
 	xSemaphoreGive(mlock);
 	for (i = 0; i < n; i++) {
-		sh_printf(c, "/%-8s on %-10s ", name[i], path[i]);
+		esh_printf(c, "/%-8s on %-10s ", name[i], path[i]);
 		if (check_mount(name[i], 1))
-			sh_puts(c, "not available\n");
+			esh_puts(c, "not available\n");
 		else if (info[i] && !info[i](path[i], &total, &used))
-			sh_printf(c, "%ld kB, %ld kB used\n", total, used);
+			esh_printf(c, "%ld kB, %ld kB used\n", total, used);
 		else
-			sh_puts(c, "ready\n");
+			esh_puts(c, "ready\n");
 	}
 	return 0;
 }
 
-SH_CMD_TABLE(fs_cmds,
+ESH_CMD_TABLE(esh_fs_cmds,
 	{ "mount", c_mount, "mount - checks and lists the file systems (a card inserted is mounted)" },
 );
 
 void esh_fs_register(void)
 {
-	sh_register(&fs_cmds);
+	esh_register(&esh_fs_cmds);
 }
 
-/* ---- sockets: espux's, SH_TIMEOUT for its UX_ETIMEOUT (none without
- * a network: build with SH_NET 0 then)
+/* ---- sockets: espux's, ESH_TIMEOUT for its UX_ETIMEOUT (none without
+ * a network: build with ESH_NET 0 then)
  */
 
 #if UX_HAVE_NET
 
 static int sock_ret(int r)
 {
-	return r == UX_ETIMEOUT ? SH_TIMEOUT : r < 0 ? -1 : r;
+	return r == UX_ETIMEOUT ? ESH_TIMEOUT : r < 0 ? -1 : r;
 }
 
-int port_tcp_connect(const char *host, int port)
+int esh_port_tcp_connect(const char *host, int port)
 {
 	return sock_ret(ux_tcp_connect(host, port));
 }
 
-int port_tcp_listen(int port)
+int esh_port_tcp_listen(int port)
 {
 	return sock_ret(ux_tcp_listen(port));
 }
 
-int port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
+int esh_port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen)
 {
 	return sock_ret(ux_tcp_accept(lsock, timeout_ms, peer, peerlen));
 }
 
-int port_udp_open(int port)
+int esh_port_udp_open(int port)
 {
 	return sock_ret(ux_udp_open(port));
 }
 
-int port_sock_send(int s, const void *buf, int len)
+int esh_port_sock_send(int s, const void *buf, int len)
 {
 	return sock_ret(ux_sock_send(s, buf, len));
 }
 
-int port_sock_recv(int s, void *buf, int len, int timeout_ms)
+int esh_port_sock_recv(int s, void *buf, int len, int timeout_ms)
 {
 	return sock_ret(ux_sock_recv(s, buf, len, timeout_ms));
 }
 
-int port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
+int esh_port_udp_sendto(int s, const char *host, int port, const void *buf, int len)
 {
 	return sock_ret(ux_udp_sendto(s, host, port, buf, len));
 }
 
-int port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
+int esh_port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from, int fromlen, int *fport)
 {
 	return sock_ret(ux_udp_recvfrom(s, buf, len, timeout_ms, from, fromlen, fport));
 }
 
-void port_sock_close(int s)
+void esh_port_sock_close(int s)
 {
 	ux_sock_close(s);
 }
 
-void port_lock(int take)
+void esh_port_lock(int take)
 {
 	if (take)
 		xSemaphoreTakeRecursive(plock, portMAX_DELAY);
@@ -554,16 +554,16 @@ void port_lock(int take)
 		xSemaphoreGiveRecursive(plock);
 }
 
-int port_ping(const char *host, int timeout_ms, long *us)
+int esh_port_ping(const char *host, int timeout_ms, long *us)
 {
 	ux_err_t e = ux_ping(host, timeout_ms, us);
 
-	return e == UX_OK ? 0 : e == UX_ETIMEOUT ? SH_TIMEOUT : e == UX_ENOENT ? -3 : -4;
+	return e == UX_OK ? 0 : e == UX_ETIMEOUT ? ESH_TIMEOUT : e == UX_ENOENT ? -3 : -4;
 }
 #endif
 
 #if UX_ESP_IDF
-/* the buffer of file transfers (SH_XFER_MALLOC): DMA capable internal
+/* the buffer of file transfers (ESH_XFER_MALLOC): DMA capable internal
  * memory, which the SD card drivers write without copying it
  */
 void *esh_xfer_malloc(unsigned long size)

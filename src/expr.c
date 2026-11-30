@@ -7,13 +7,13 @@
 #include "sh_priv.h"
 
 struct ev {
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	const char *p;
 	int skip, err, depth;
 };
 
-static sh_int ev_assign(struct ev *x);
-static sh_int ev_comma(struct ev *x);
+static esh_int ev_assign(struct ev *x);
+static esh_int ev_comma(struct ev *x);
 
 static void ev_ws(struct ev *x)
 {
@@ -27,19 +27,19 @@ static void ev_err(struct ev *x, const char *msg, const char *name, int n)
 		return;
 	x->err = 1;
 	if (name)
-		sh_eprintf(x->c, "%.*s: %s\n", n, name, msg);
+		esh_eprintf(x->c, "%.*s: %s\n", n, name, msg);
 	else
-		sh_eprintf(x->c, "expression: %s\n", msg);
+		esh_eprintf(x->c, "expression: %s\n", msg);
 }
 
-static sh_int ev_getvar(struct ev *x, const char *n, int len)
+static esh_int ev_getvar(struct ev *x, const char *n, int len)
 {
-	const char *v = sh_getvarn(x->c, n, len);
-	sh_int r;
+	const char *v = esh_getvarn(x->c, n, len);
+	esh_int r;
 
 	if (!v || !*v)
 		return 0;
-	if (sh_parse_int(v, &r)) {
+	if (esh_parse_int(v, &r)) {
 		if (!x->skip)
 			ev_err(x, "not a number", n, len);
 		return 0;
@@ -47,14 +47,14 @@ static sh_int ev_getvar(struct ev *x, const char *n, int len)
 	return r;
 }
 
-static void ev_setvar(struct ev *x, const char *n, int len, sh_int v)
+static void ev_setvar(struct ev *x, const char *n, int len, esh_int v)
 {
 	char buf[24];
 
 	if (x->skip || x->err)
 		return;
-	sh_snprintf(buf, sizeof(buf), "%ld", v);
-	sh_setvarn(x->c, n, len, buf, strlen(buf));
+	esh_snprintf(buf, sizeof(buf), "%ld", v);
+	esh_setvarn(x->c, n, len, buf, strlen(buf));
 }
 
 /* returns the operator ('=' for plain assignment) if one starts at p */
@@ -85,7 +85,7 @@ static int asg_op(const char *p, int *len)
 	return 0;
 }
 
-static sh_int ev_apply(struct ev *x, int op, sh_int a, sh_int b)
+static esh_int ev_apply(struct ev *x, int op, esh_int a, esh_int b)
 {
 	switch (op) {
 	case '*': return a * b;
@@ -100,8 +100,8 @@ static sh_int ev_apply(struct ev *x, int op, sh_int a, sh_int b)
 		return op == '/' ? a / b : a % b;
 	case '+': return a + b;
 	case '-': return a - b;
-	case 'L': return (sh_int)((unsigned long)a << (b & (8 * sizeof(sh_int) - 1)));
-	case 'R': return a >> (b & (8 * sizeof(sh_int) - 1));
+	case 'L': return (esh_int)((unsigned long)a << (b & (8 * sizeof(esh_int) - 1)));
+	case 'R': return a >> (b & (8 * sizeof(esh_int) - 1));
 	case '<': return a < b;
 	case 'l': return a <= b;
 	case '>': return a > b;
@@ -174,11 +174,11 @@ static int ev_binop(struct ev *x, int *prec, int *len)
 	return 0;
 }
 
-static sh_int ev_primary(struct ev *x)
+static esh_int ev_primary(struct ev *x)
 {
 	const char *p, *q;
 	char tmp[40];
-	sh_int v, r;
+	esh_int v, r;
 	int op, alen, len;
 
 	ev_ws(x);
@@ -195,14 +195,14 @@ static sh_int ev_primary(struct ev *x)
 		return v;
 	}
 	if (*p >= '0' && *p <= '9') {
-		for (q = p; is_namec(*q); q++)
+		for (q = p; esh_is_namec(*q); q++)
 			;
 		len = q - p;
 		if (len >= (int)sizeof(tmp))
 			len = sizeof(tmp) - 1;
 		memcpy(tmp, p, len);
 		tmp[len] = 0;
-		if (sh_parse_int(tmp, &v)) {
+		if (esh_parse_int(tmp, &v)) {
 			ev_err(x, "bad number", p, q - p);
 			return 0;
 		}
@@ -231,8 +231,8 @@ static sh_int ev_primary(struct ev *x)
 		x->p = p + n + 1;
 		return ch;
 	}
-	if (is_name1(*p)) {
-		for (q = p; is_namec(*q); q++)
+	if (esh_is_name1(*p)) {
+		for (q = p; esh_is_namec(*q); q++)
 			;
 		len = q - p;
 		x->p = q;
@@ -258,14 +258,14 @@ static sh_int ev_primary(struct ev *x)
 	return 0;
 }
 
-static sh_int ev_unary1(struct ev *x);
+static esh_int ev_unary1(struct ev *x);
 
 /* every recursion goes through here: bound the depth for small stacks */
-static sh_int ev_unary(struct ev *x)
+static esh_int ev_unary(struct ev *x)
 {
-	sh_int v = 0;
+	esh_int v = 0;
 
-	if (++x->depth > SH_MAX_NEST)
+	if (++x->depth > ESH_MAX_NEST)
 		ev_err(x, "expression too deep", NULL, 0);
 	else
 		v = ev_unary1(x);
@@ -273,10 +273,10 @@ static sh_int ev_unary(struct ev *x)
 	return v;
 }
 
-static sh_int ev_unary1(struct ev *x)
+static esh_int ev_unary1(struct ev *x)
 {
 	const char *p, *q;
-	sh_int v;
+	esh_int v;
 	char ch;
 
 	if (x->err)
@@ -287,11 +287,11 @@ static sh_int ev_unary1(struct ev *x)
 		x->p += 2;
 		ev_ws(x);
 		p = x->p;
-		if (!is_name1(*p)) {
+		if (!esh_is_name1(*p)) {
 			ev_err(x, "++/-- needs a variable", NULL, 0);
 			return 0;
 		}
-		for (q = p; is_namec(*q); q++)
+		for (q = p; esh_is_namec(*q); q++)
 			;
 		x->p = q;
 		v = ev_getvar(x, p, q - p) + (ch == '+' ? 1 : -1);
@@ -307,9 +307,9 @@ static sh_int ev_unary1(struct ev *x)
 	return ev_primary(x);
 }
 
-static sh_int ev_bin(struct ev *x, int minp)
+static esh_int ev_bin(struct ev *x, int minp)
 {
-	sh_int l = ev_unary(x), r;
+	esh_int l = ev_unary(x), r;
 	int op, prec, len, sk;
 
 	while (!x->err) {
@@ -333,9 +333,9 @@ static sh_int ev_bin(struct ev *x, int minp)
 	return l;
 }
 
-static sh_int ev_assign(struct ev *x)
+static esh_int ev_assign(struct ev *x)
 {
-	sh_int c = ev_bin(x, 1), a, b;
+	esh_int c = ev_bin(x, 1), a, b;
 	int sk;
 
 	ev_ws(x);
@@ -360,9 +360,9 @@ static sh_int ev_assign(struct ev *x)
 	return c ? a : b;
 }
 
-static sh_int ev_comma(struct ev *x)
+static esh_int ev_comma(struct ev *x)
 {
-	sh_int v = ev_assign(x);
+	esh_int v = ev_assign(x);
 
 	for (;;) {
 		ev_ws(x);
@@ -373,10 +373,10 @@ static sh_int ev_comma(struct ev *x)
 	}
 }
 
-int sh_eval(struct sh_ctx *c, const char *s, sh_int *res)
+int esh_eval(struct esh_ctx *c, const char *s, esh_int *res)
 {
 	struct ev x;
-	sh_int v;
+	esh_int v;
 
 	x.c = c;
 	x.p = s;

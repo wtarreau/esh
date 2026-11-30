@@ -34,7 +34,7 @@ struct job {
 	int daily;                      /* at a time of the day, else interval */
 	int once;                       /* "at" */
 	unsigned long period;           /* interval in ms */
-	unsigned long due_ms;           /* intervals: next run on port_ms() */
+	unsigned long due_ms;           /* intervals: next run on esh_port_ms() */
 	long long due;                  /* times of the day: next run */
 	char when[12];                  /* as given */
 	char *tz;                       /* of the creator, NULL if unset */
@@ -50,40 +50,40 @@ static volatile int stop;               /* ^C for the job running */
 
 /* ---- the stream of the jobs' shell: no input, the console's output ---- */
 
-static int job_getch(struct sh_stream *s, int timeout_ms)
+static int job_getch(struct esh_stream *s, int timeout_ms)
 {
 	if (stop) {
 		stop = 0;
 		return 3;
 	}
-	return timeout_ms ? SH_EOF : SH_TIMEOUT;
+	return timeout_ms ? ESH_EOF : ESH_TIMEOUT;
 }
 
-static int job_write(struct sh_stream *s, const void *buf, int len)
+static int job_write(struct esh_stream *s, const void *buf, int len)
 {
-	struct sh_stream *con = esh_console();
+	struct esh_stream *con = esh_boot_console();
 
 	return con ? con->write(con, buf, len) : len;
 }
 
-static struct sh_stream job_stream = {
-	job_getch, job_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, NULL
+static struct esh_stream job_stream = {
+	job_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL
 };
 
-/* the same for the other shells in the background (port_bg_shell()),
+/* the same for the other shells in the background (esh_port_bg_shell()),
  * without the jobs' ^C
  */
-static int bg_getch(struct sh_stream *s, int timeout_ms)
+static int bg_getch(struct esh_stream *s, int timeout_ms)
 {
 	(void)s;
-	return timeout_ms ? SH_EOF : SH_TIMEOUT;
+	return timeout_ms ? ESH_EOF : ESH_TIMEOUT;
 }
 
-static struct sh_stream bg_stream = {
-	bg_getch, job_write, NULL, SH_STREAM_TTY | SH_STREAM_CRLF, NULL, NULL
+static struct esh_stream bg_stream = {
+	bg_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL
 };
 
-struct sh_ctx *port_bg_shell(void)
+struct esh_ctx *esh_port_bg_shell(void)
 {
 	return esh_new_shell(&bg_stream);
 }
@@ -95,10 +95,10 @@ static long long next_daily(const struct job *j, long long now)
 {
 	long long t;
 
-	if (sh_time_parse(j->tz, j->when, now, &t))
+	if (esh_time_parse(j->tz, j->when, now, &t))
 		return now + 86400;
 	/* tomorrow's day, so that summer time changes are counted */
-	if (t <= now && sh_time_parse(j->tz, j->when, now + 86400, &t))
+	if (t <= now && esh_time_parse(j->tz, j->when, now + 86400, &t))
 		return now + 86400;
 	return t;
 }
@@ -119,7 +119,7 @@ static void free_job(struct job *j)
 
 static void jobs_task(void *arg)
 {
-	struct sh_ctx *c = NULL;
+	struct esh_ctx *c = NULL;
 	char *cmd, *tz;
 	unsigned long ms;
 	long long now;
@@ -133,8 +133,8 @@ static void jobs_task(void *arg)
 		/* the first job due, copied: it may be cancelled meanwhile */
 		cmd = tz = NULL;
 		xSemaphoreTake(jlock, portMAX_DELAY);
-		ms = port_ms();
-		now = port_time();
+		ms = esh_port_ms();
+		now = esh_port_time();
 		for (i = 0; i < MAX_JOBS; i++) {
 			struct job *j = &jobs[i];
 
@@ -161,16 +161,16 @@ static void jobs_task(void *arg)
 			xSemaphoreGive(jlock);
 			/* the time zone of the shell which created the job */
 			if (tz)
-				sh_setvar(c, "TZ", tz);
+				esh_setvar(c, "TZ", tz);
 			else
-				sh_unsetvar(c, "TZ");
-			sh_run(c, cmd, strlen(cmd));
+				esh_unsetvar(c, "TZ");
+			esh_run(c, cmd, strlen(cmd));
 			free(cmd);
 			free(tz);
 			running = -1;
 			stop = 0;
-			if (sh_exited(c)) {
-				sh_destroy(c);
+			if (esh_exited(c)) {
+				esh_destroy(c);
 				c = NULL;
 			}
 			continue;
@@ -181,7 +181,7 @@ static void jobs_task(void *arg)
 	}
 }
 
-static int jobs_init(struct sh_ctx *c)
+static int jobs_init(struct esh_ctx *c)
 {
 	if (jtask)
 		return 0;
@@ -189,7 +189,7 @@ static int jobs_init(struct sh_ctx *c)
 		jlock = xSemaphoreCreateMutex();
 	if (!jlock || xTaskCreate(jobs_task, "esh-jobs", UX_STACK(esh_stack()), NULL, 1, &jtask) != pdPASS) {
 		jtask = NULL;
-		sh_eprintf(c, "jobs: out of memory\n");
+		esh_eprintf(c, "jobs: out of memory\n");
 		return -1;
 	}
 	return 0;
@@ -220,16 +220,16 @@ static int is_time(const char *s)
 }
 
 /* at when command..., every when command... */
-static int c_at(struct sh_ctx *c, int argc, char **argv)
+static int c_at(struct esh_ctx *c, int argc, char **argv)
 {
 	int every = argv[0][0] == 'e', i, len = 0, slot;
-	const char *when, *tz = sh_getvar(c, "TZ");
+	const char *when, *tz = esh_getvar(c, "TZ");
 	struct job j = { 0 };
-	long long now = port_time();
+	long long now = esh_port_time();
 	char *cmd;
 
 	if (argc < 3)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	when = argv[1];
 	if (strlen(when) >= sizeof(j.when))
 		goto bad;
@@ -239,10 +239,10 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 		long long t;
 
 		if (!ux_clock_valid(now)) {
-			sh_eprintf(c, "%s: the clock is not set (see ntp and date -s)\n", argv[0]);
+			esh_eprintf(c, "%s: the clock is not set (see ntp and date -s)\n", argv[0]);
 			return 1;
 		}
-		if (sh_time_parse(tz, when, now, &t) || strchr(when, '-'))
+		if (esh_time_parse(tz, when, now, &t) || strchr(when, '-'))
 			goto bad;
 		j.daily = 1;
 	}
@@ -258,7 +258,7 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 		j.period = interval(when);
 		if (!j.period)
 			goto bad;
-		j.due_ms = port_ms() + j.period;
+		j.due_ms = esh_port_ms() + j.period;
 	}
 	for (i = 2; i < argc; i++)
 		len += strlen(argv[i]) + 1;
@@ -285,24 +285,24 @@ static int c_at(struct sh_ctx *c, int argc, char **argv)
 	}
 	xSemaphoreGive(jlock);
 	if (slot == MAX_JOBS) {
-		sh_eprintf(c, "%s: %d jobs at most\n", argv[0], MAX_JOBS);
+		esh_eprintf(c, "%s: %d jobs at most\n", argv[0], MAX_JOBS);
 		free_job(&j);
 		return 1;
 	}
-	sh_setvar_int(c, "JOB", j.id);
+	esh_setvar_int(c, "JOB", j.id);
 	xTaskNotifyGive(jtask);
 	return 0;
 bad:
 	free(j.tz);
-	sh_eprintf(c, every ? "every: N[s|m|h] or HH:MM[:SS] expected: %s\n" :
+	esh_eprintf(c, every ? "every: N[s|m|h] or HH:MM[:SS] expected: %s\n" :
 	                      "at: HH:MM[:SS] or +N[s|m|h] expected: %s\n", argv[1]);
 	return 2;
 }
 
-static int c_jobs(struct sh_ctx *c, int argc, char **argv)
+static int c_jobs(struct esh_ctx *c, int argc, char **argv)
 {
 	char next[24];
-	unsigned long ms = port_ms();
+	unsigned long ms = esh_port_ms();
 	int i;
 
 	if (!jlock)
@@ -314,28 +314,28 @@ static int c_jobs(struct sh_ctx *c, int argc, char **argv)
 		if (!j->id)
 			continue;
 		if (j->daily)
-			sh_time_format(j->tz, j->due, "%a %H:%M:%S", next, sizeof(next));
+			esh_time_format(j->tz, j->due, "%a %H:%M:%S", next, sizeof(next));
 		else
-			sh_snprintf(next, sizeof(next), "in %lus", (j->due_ms - ms + 999) / 1000);
-		sh_printf(c, "%3d  %-5s %-9s next %-12s %s%s\n", j->id, j->once ? "at" : "every", j->when,
+			esh_snprintf(next, sizeof(next), "in %lus", (j->due_ms - ms + 999) / 1000);
+		esh_printf(c, "%3d  %-5s %-9s next %-12s %s%s\n", j->id, j->once ? "at" : "every", j->when,
 		          next, j->cmd, j->id == running ? "  (running)" : "");
 	}
 	xSemaphoreGive(jlock);
 	return 0;
 }
 
-static int c_cancel(struct sh_ctx *c, int argc, char **argv)
+static int c_cancel(struct esh_ctx *c, int argc, char **argv)
 {
 	int i, k, all, found, r = 0;
-	sh_int id = 0;
+	esh_int id = 0;
 
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (!jlock)
 		goto none;
 	for (i = 1; i < argc; i++) {
 		all = !strcmp(argv[i], "all");
-		if (!all && sh_arg_int(c, argv[i], &id))
+		if (!all && esh_arg_int(c, argv[i], &id))
 			return 2;
 		xSemaphoreTake(jlock, portMAX_DELAY);
 		/* the job running ("at" ones are already out of the list) */
@@ -350,18 +350,18 @@ static int c_cancel(struct sh_ctx *c, int argc, char **argv)
 		}
 		xSemaphoreGive(jlock);
 		if (!all && !found) {
-			sh_eprintf(c, "cancel: no job %s\n", argv[i]);
+			esh_eprintf(c, "cancel: no job %s\n", argv[i]);
 			r = 1;
 		}
 	}
 	return r;
 none:
 	if (strcmp(argv[1], "all"))
-		sh_eprintf(c, "cancel: no job %s\n", argv[1]);
+		esh_eprintf(c, "cancel: no job %s\n", argv[1]);
 	return strcmp(argv[1], "all") ? 1 : 0;
 }
 
-SH_CMD_TABLE(job_cmds,
+ESH_CMD_TABLE(esh_job_cmds,
 	{ "at",     c_at,     "at HH:MM[:SS] | +N[s|m|h] command... - runs it once, in the background" },
 	{ "every",  c_at,     "every N[s|m|h] | HH:MM[:SS] command... - runs it periodically, or every day" },
 	{ "jobs",   c_jobs,   "jobs - lists the commands of at and every" },
@@ -370,5 +370,5 @@ SH_CMD_TABLE(job_cmds,
 
 void esh_jobs_register(void)
 {
-	sh_register(&job_cmds);
+	esh_register(&esh_job_cmds);
 }

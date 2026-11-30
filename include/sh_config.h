@@ -1,88 +1,88 @@
 /*
  * esh - build-time configuration. Every value may be overridden with -D or
- * by a port-specific header named by SH_PORT_CONFIG.
+ * by a port-specific header named by ESH_PORT_CONFIG.
  */
 #ifndef SH_CONFIG_H
 #define SH_CONFIG_H
 
-#ifdef SH_PORT_CONFIG
-#include SH_PORT_CONFIG
+#ifdef ESH_PORT_CONFIG
+#include ESH_PORT_CONFIG
 #endif
 
-#ifndef SH_LINE_MAX
-#define SH_LINE_MAX       256    /* longest input line accepted by the editor */
+#ifndef ESH_LINE_MAX
+#define ESH_LINE_MAX       256    /* longest input line accepted by the editor */
 #endif
-#ifndef SH_HIST_SIZE
-#define SH_HIST_SIZE      1024   /* bytes of history kept per session */
+#ifndef ESH_HIST_SIZE
+#define ESH_HIST_SIZE      1024   /* bytes of history kept per session */
 #endif
-#ifndef SH_MAX_FD
-#define SH_MAX_FD         10     /* handles #0..#(SH_MAX_FD-1) */
+#ifndef ESH_MAX_FD
+#define ESH_MAX_FD         10     /* handles #0..#(ESH_MAX_FD-1) */
 #endif
-#ifndef SH_MAX_DEPTH
-#define SH_MAX_DEPTH      32     /* nested function calls / $(..) / source */
+#ifndef ESH_MAX_DEPTH
+#define ESH_MAX_DEPTH      32     /* nested function calls / $(..) / source */
 #endif
-#ifndef SH_MAX_NEST
-#define SH_MAX_NEST       64     /* nested compound commands */
+#ifndef ESH_MAX_NEST
+#define ESH_MAX_NEST       64     /* nested compound commands */
 #endif
-#ifndef SH_MAX_REDIR
-#define SH_MAX_REDIR      6      /* redirections on a single command */
+#ifndef ESH_MAX_REDIR
+#define ESH_MAX_REDIR      6      /* redirections on a single command */
 #endif
-#ifndef SH_CAPTURE_MAX
-#define SH_CAPTURE_MAX    8192   /* max output kept by $(..), pipes and >@var */
+#ifndef ESH_CAPTURE_MAX
+#define ESH_CAPTURE_MAX    8192   /* max output kept by $(..), pipes and >@var */
 #endif
-#ifndef SH_SCRIPT_MAX
-#define SH_SCRIPT_MAX     16384  /* max script file / multi-line input size */
+#ifndef ESH_SCRIPT_MAX
+#define ESH_SCRIPT_MAX     16384  /* max script file / multi-line input size */
 #endif
-#ifndef SH_PATH_MAX
-#define SH_PATH_MAX       96     /* longest path, current directory included */
+#ifndef ESH_PATH_MAX
+#define ESH_PATH_MAX       96     /* longest path, current directory included */
 #endif
-#ifndef SH_EDIT_MAX_LINES
-#define SH_EDIT_MAX_LINES 1000   /* max lines handled by the 'edit' command */
+#ifndef ESH_EDIT_MAX_LINES
+#define ESH_EDIT_MAX_LINES 1000   /* max lines handled by the 'edit' command */
 #endif
 
 /* optional features */
-#ifndef SH_NET
-#define SH_NET            1      /* tcp/udp commands, needs port_tcp_* / port_udp_* */
+#ifndef ESH_NET
+#define ESH_NET            1      /* tcp/udp commands, needs esh_port_tcp_* / esh_port_udp_* */
 #endif
-#ifndef SH_EDIT
-#define SH_EDIT           1      /* 'edit' command */
+#ifndef ESH_EDIT
+#define ESH_EDIT           1      /* 'edit' command */
 #endif
-#ifndef SH_XMODEM
-#define SH_XMODEM         1      /* 'xrecv', 'xsend', 'ysend' on the console */
+#ifndef ESH_XMODEM
+#define ESH_XMODEM         1      /* 'xrecv', 'xsend', 'ysend' on the console */
 #endif
-#ifndef SH_DISP
-#define SH_DISP           1      /* 'disp' drawing, needs espux's lib (gfx, png, vt) */
+#ifndef ESH_DISP
+#define ESH_DISP           1      /* 'disp' drawing, needs espux's lib (gfx, png, vt) */
 #endif
-#ifndef SH_CLOCK
-#define SH_CLOCK          1      /* 'date', needs port_time() / port_settime() */
+#ifndef ESH_CLOCK
+#define ESH_CLOCK          1      /* 'date', needs esh_port_time() / esh_port_settime() */
 #endif
-#ifndef SH_JSON
-#define SH_JSON           1      /* 'json', needs espux's lib (json.c) */
+#ifndef ESH_JSON
+#define ESH_JSON           1      /* 'json', needs espux's lib (json.c) */
 #endif
-#ifndef SH_KV
-#define SH_KV             1      /* 'kv', needs espux's ux_kv_* */
+#ifndef ESH_KV
+#define ESH_KV             1      /* 'kv', needs espux's ux_kv_* */
 #endif
 
 /* memory allocator */
-#ifndef sh_malloc
+#ifndef esh_malloc
 #include <stdlib.h>
-#define sh_malloc  malloc
-#define sh_realloc realloc
-#define sh_free    free
+#define esh_malloc  malloc
+#define esh_realloc realloc
+#define esh_free    free
 #endif
 
 /* buffer of file transfers ("http recv"...): large writes are much faster
- * on SD cards. SH_XFER_MALLOC may name a port function giving memory
- * suited to file I/O (e.g. DMA capable), freed by sh_free.
+ * on SD cards. ESH_XFER_MALLOC may name a port function giving memory
+ * suited to file I/O (e.g. DMA capable), freed by esh_free.
  */
-#ifndef SH_XFER_BUF
-#define SH_XFER_BUF       4096
+#ifndef ESH_XFER_BUF
+#define ESH_XFER_BUF       4096
 #endif
-#ifdef SH_XFER_MALLOC
-void *SH_XFER_MALLOC(unsigned long size);
-#define sh_malloc_xfer    SH_XFER_MALLOC
+#ifdef ESH_XFER_MALLOC
+void *ESH_XFER_MALLOC(unsigned long size);
+#define esh_malloc_xfer    ESH_XFER_MALLOC
 #else
-#define sh_malloc_xfer    sh_malloc
+#define esh_malloc_xfer    esh_malloc
 #endif
 
 #endif

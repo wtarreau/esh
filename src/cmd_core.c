@@ -3,30 +3,30 @@
  */
 #include "sh_priv.h"
 
-static int c_true(struct sh_ctx *c, int argc, char **argv)
+static int c_true(struct esh_ctx *c, int argc, char **argv)
 {
 	(void)c; (void)argc; (void)argv;
 	return 0;
 }
 
-static int c_false(struct sh_ctx *c, int argc, char **argv)
+static int c_false(struct esh_ctx *c, int argc, char **argv)
 {
 	(void)c; (void)argc; (void)argv;
 	return 1;
 }
 
 /* writes b to stdout, reports errors (e.g. stdout closed or read-only) */
-static int write_out(struct sh_ctx *c, const char *cmd, struct sh_strbuf *b)
+static int write_out(struct esh_ctx *c, const char *cmd, struct esh_strbuf *b)
 {
-	if (!b->len || sh_write(c, 1, sb_str(b), b->len) == b->len)
+	if (!b->len || esh_write(c, 1, esh_sb_str(b), b->len) == b->len)
 		return 0;
-	sh_eprintf(c, "%s: write error\n", cmd);
+	esh_eprintf(c, "%s: write error\n", cmd);
 	return 1;
 }
 
-static int c_echo(struct sh_ctx *c, int argc, char **argv)
+static int c_echo(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_strbuf b = { NULL, 0, 0 };
+	struct esh_strbuf b = { NULL, 0, 0 };
 	int i = 1, nl = 1, esc = 0, first;
 	const char *p;
 
@@ -44,42 +44,42 @@ static int c_echo(struct sh_ctx *c, int argc, char **argv)
 	}
 	for (first = i; i < argc; i++) {
 		if (i > first)
-			sb_addc(&b, ' ');
+			esh_sb_addc(&b, ' ');
 		if (!esc)
-			sb_adds(&b, argv[i]);
-		else if (sh_unescape(argv[i], &b)) {
+			esh_sb_adds(&b, argv[i]);
+		else if (esh_unescape(argv[i], &b)) {
 			nl = 0;
 			break;
 		}
 	}
 	if (nl)
-		sb_addc(&b, '\n');
+		esh_sb_addc(&b, '\n');
 	i = write_out(c, argv[0], &b);
-	sb_free(&b);
+	esh_sb_free(&b);
 	return i;
 }
 
 /*
- * The format is processed by sh_snprintf() one conversion at a time: its
+ * The format is processed by esh_snprintf() one conversion at a time: its
  * specification is copied as is, with '*' replaced by the argument, and
  * the argument converted to the type expected by the conversion.
  */
-static int c_printf(struct sh_ctx *c, int argc, char **argv)
+static int c_printf(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_strbuf b = { NULL, 0, 0 }, f = { NULL, 0, 0 }, e = { NULL, 0, 0 };
+	struct esh_strbuf b = { NULL, 0, 0 }, f = { NULL, 0, 0 }, e = { NULL, 0, 0 };
 	const char *p, *a;
 	char spec[48];
 	int ai = 2, used, n, stop, ret = 0;
-	sh_int v;
+	esh_int v;
 
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
-	stop = sh_unescape(argv[1], &f);
+		return esh_usage(c, argv[0]);
+	stop = esh_unescape(argv[1], &f);
 	do {
 		used = 0;
-		for (p = sb_str(&f); *p; p++) {
+		for (p = esh_sb_str(&f); *p; p++) {
 			if (*p != '%') {
-				sb_addc(&b, *p);
+				esh_sb_addc(&b, *p);
 				continue;
 			}
 			spec[0] = '%';
@@ -89,10 +89,10 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 					continue;
 				}
 				v = 0;
-				if (ai < argc && sh_arg_int(c, argv[ai++], &v))
+				if (ai < argc && esh_arg_int(c, argv[ai++], &v))
 					ret = 1;
 				used = 1;
-				n += sh_snprintf(spec + n, sizeof(spec) - n, "%d", (int)v);
+				n += esh_snprintf(spec + n, sizeof(spec) - n, "%d", (int)v);
 			}
 			/* length modifiers are ignored: the conversion decides */
 			while (*p && strchr("hlLjzt", *p) && p[1])
@@ -100,31 +100,31 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 			if (!*p)
 				break;
 			if (*p == '%') {
-				sb_addc(&b, '%');
+				esh_sb_addc(&b, '%');
 				continue;
 			}
 			a = ai < argc ? argv[ai++] : NULL;
 			used |= a != NULL;
 			if (strchr("diuxXo", *p)) {
 				v = 0;
-				if (a && *a && sh_arg_int(c, a, &v))
+				if (a && *a && esh_arg_int(c, a, &v))
 					ret = 1;
-				sh_snprintf(spec + n, sizeof(spec) - n, "l%c", *p);
-				sb_printf(&b, spec, v);
+				esh_snprintf(spec + n, sizeof(spec) - n, "l%c", *p);
+				esh_sb_printf(&b, spec, v);
 			} else if (*p == 'c') {
 				/* first character of the argument, nothing if empty */
 				if (a && *a) {
-					sh_snprintf(spec + n, sizeof(spec) - n, "c");
-					sb_printf(&b, spec, *a);
+					esh_snprintf(spec + n, sizeof(spec) - n, "c");
+					esh_sb_printf(&b, spec, *a);
 				}
 			} else if (*p == 's' || *p == 'b') {
 				e.len = 0;
 				if (*p == 'b' && a)
-					sh_unescape(a, &e);
-				sh_snprintf(spec + n, sizeof(spec) - n, "s");
-				sb_printf(&b, spec, *p == 'b' ? sb_str(&e) : a ? a : "");
+					esh_unescape(a, &e);
+				esh_snprintf(spec + n, sizeof(spec) - n, "s");
+				esh_sb_printf(&b, spec, *p == 'b' ? esh_sb_str(&e) : a ? a : "");
 			} else {
-				sh_eprintf(c, "printf: bad format '%%%c'\n", *p);
+				esh_eprintf(c, "printf: bad format '%%%c'\n", *p);
 				ret = 1;
 				stop = 1;
 				break;
@@ -133,27 +133,27 @@ static int c_printf(struct sh_ctx *c, int argc, char **argv)
 	} while (!stop && used && ai < argc);
 	if (write_out(c, argv[0], &b))
 		ret = 1;
-	sb_free(&b);
-	sb_free(&f);
-	sb_free(&e);
+	esh_sb_free(&b);
+	esh_sb_free(&f);
+	esh_sb_free(&e);
 	return ret;
 }
 
 /* ---- test / [ ---- */
 
 struct targs {
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	char **a;
 	int n, i, err;
 };
 
 static int t_or(struct targs *t);
 
-static int t_int(struct targs *t, const char *s, sh_int *v)
+static int t_int(struct targs *t, const char *s, esh_int *v)
 {
-	if (sh_parse_int(s, v)) {
+	if (esh_parse_int(s, v)) {
 		if (!t->err)
-			sh_eprintf(t->c, "test: %s: integer expected\n", s);
+			esh_eprintf(t->c, "test: %s: integer expected\n", s);
 		t->err = 1;
 		return -1;
 	}
@@ -161,15 +161,15 @@ static int t_int(struct targs *t, const char *s, sh_int *v)
 }
 
 /* -e: exists, -f: file, -d: directory, -s: non-empty file */
-static int t_file(struct sh_ctx *c, const char *name, int op)
+static int t_file(struct esh_ctx *c, const char *name, int op)
 {
-	char path[SH_PATH_MAX];
+	char path[ESH_PATH_MAX];
 	long size = 0;
 	int r;
 
-	if (!sh_path(c, name, path, sizeof(path)))
+	if (!esh_path(c, name, path, sizeof(path)))
 		return 0;
-	r = port_fs_stat(path, &size);
+	r = esh_port_fs_stat(path, &size);
 	if (r < 0)
 		return 0;
 	return op == 'e' || (op == 'd' ? r == 1 : r == 0 && (op == 'f' || size > 0));
@@ -179,7 +179,7 @@ static int t_prim(struct targs *t)
 {
 	static const char *const bops[] = { "=", "==", "!=", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", NULL };
 	const char *a, *op, *b;
-	sh_int x, y;
+	esh_int x, y;
 	int r, k;
 
 	if (t->i >= t->n) {
@@ -229,7 +229,7 @@ static int t_prim(struct targs *t)
 		case 'z': return !*b;
 		case 'n': return *b != 0;
 		case 'e': case 'f': case 'd': case 's': return t_file(t->c, b, a[1]);
-		default: return sh_getvar(t->c, b) != NULL;
+		default: return esh_getvar(t->c, b) != NULL;
 		}
 	}
 	t->i++;
@@ -258,14 +258,14 @@ static int t_or(struct targs *t)
 	return r;
 }
 
-static int c_test(struct sh_ctx *c, int argc, char **argv)
+static int c_test(struct esh_ctx *c, int argc, char **argv)
 {
 	struct targs t;
 	int r;
 
 	if (!strcmp(argv[0], "[")) {
 		if (strcmp(argv[argc - 1], "]")) {
-			sh_eprintf(c, "[: missing ']'\n");
+			esh_eprintf(c, "[: missing ']'\n");
 			return 2;
 		}
 		argc--;
@@ -278,7 +278,7 @@ static int c_test(struct sh_ctx *c, int argc, char **argv)
 	t.i = t.err = 0;
 	r = t_or(&t);
 	if (!t.err && t.i < t.n) {
-		sh_eprintf(c, "test: unexpected '%s'\n", t.a[t.i]);
+		esh_eprintf(c, "test: unexpected '%s'\n", t.a[t.i]);
 		return 2;
 	}
 	return t.err ? 2 : !r;
@@ -286,36 +286,36 @@ static int c_test(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- variables and parameters ---- */
 
-static void put_quoted(struct sh_ctx *c, const char *s)
+static void put_quoted(struct esh_ctx *c, const char *s)
 {
 	const char *p;
 
-	for (p = s; *p && (is_namec(*p) || strchr("-+./:,@%", *p)); p++)
+	for (p = s; *p && (esh_is_namec(*p) || strchr("-+./:,@%", *p)); p++)
 		;
 	if (*s && !*p) {
-		sh_puts(c, s);
+		esh_puts(c, s);
 		return;
 	}
-	sh_write(c, 1, "'", 1);
+	esh_write(c, 1, "'", 1);
 	for (p = s; *p; p++) {
 		if (*p == '\'')
-			sh_puts(c, "'\\''");
+			esh_puts(c, "'\\''");
 		else
-			sh_write(c, 1, p, 1);
+			esh_write(c, 1, p, 1);
 	}
-	sh_write(c, 1, "'", 1);
+	esh_write(c, 1, "'", 1);
 }
 
-static int c_set(struct sh_ctx *c, int argc, char **argv)
+static int c_set(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_var *v;
+	struct esh_var *v;
 	int i = 1;
 
 	if (argc == 1) {
 		for (v = c->vars; v; v = v->next) {
-			sh_printf(c, "%s=", v->name);
+			esh_printf(c, "%s=", v->name);
 			put_quoted(c, v->val);
-			sh_write(c, 1, "\n", 1);
+			esh_write(c, 1, "\n", 1);
 		}
 		return 0;
 	}
@@ -327,16 +327,16 @@ static int c_set(struct sh_ctx *c, int argc, char **argv)
 		if (argv[i][1] == 'x')
 			c->xtrace = argv[i][0] == '-';
 		else {
-			sh_eprintf(c, "set: unknown option %s\n", argv[i]);
+			esh_eprintf(c, "set: unknown option %s\n", argv[i]);
 			return 2;
 		}
 	}
 	if (i < argc || (i > 1 && !strcmp(argv[i - 1], "--")))
-		sh_set_args(c, NULL, argc - i, argv + i);
+		esh_set_args(c, NULL, argc - i, argv + i);
 	return 0;
 }
 
-static int c_unset(struct sh_ctx *c, int argc, char **argv)
+static int c_unset(struct esh_ctx *c, int argc, char **argv)
 {
 	int i = 1, fn = 0;
 
@@ -347,14 +347,14 @@ static int c_unset(struct sh_ctx *c, int argc, char **argv)
 		i++;
 	for (; i < argc; i++) {
 		if (fn)
-			func_unset(c, argv[i]);
+			esh_func_unset(c, argv[i]);
 		else
-			sh_unsetvar(c, argv[i]);
+			esh_unsetvar(c, argv[i]);
 	}
 	return 0;
 }
 
-static int c_local(struct sh_ctx *c, int argc, char **argv)
+static int c_local(struct esh_ctx *c, int argc, char **argv)
 {
 	const char *eq;
 	int i, n;
@@ -362,21 +362,21 @@ static int c_local(struct sh_ctx *c, int argc, char **argv)
 	for (i = 1; i < argc; i++) {
 		eq = strchr(argv[i], '=');
 		n = eq ? eq - argv[i] : (int)strlen(argv[i]);
-		if (sh_local(c, argv[i], n)) {
-			sh_eprintf(c, "local: only valid in a function\n");
+		if (esh_local(c, argv[i], n)) {
+			esh_eprintf(c, "local: only valid in a function\n");
 			return 1;
 		}
 		if (eq)
-			sh_setvarn(c, argv[i], n, eq + 1, strlen(eq + 1));
+			esh_setvarn(c, argv[i], n, eq + 1, strlen(eq + 1));
 	}
 	return 0;
 }
 
-static int c_shift(struct sh_ctx *c, int argc, char **argv)
+static int c_shift(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int n = 1;
+	esh_int n = 1;
 
-	if (argc > 1 && sh_arg_int(c, argv[1], &n))
+	if (argc > 1 && esh_arg_int(c, argv[1], &n))
 		return 2;
 	if (n < 0 || n > c->argc)
 		return 1;
@@ -387,17 +387,17 @@ static int c_shift(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- control flow ---- */
 
-static int flow_arg(struct sh_ctx *c, int argc, char **argv, sh_int def, sh_int *n)
+static int flow_arg(struct esh_ctx *c, int argc, char **argv, esh_int def, esh_int *n)
 {
 	*n = def;
-	if (argc > 1 && sh_arg_int(c, argv[1], n))
+	if (argc > 1 && esh_arg_int(c, argv[1], n))
 		return -1;
 	return 0;
 }
 
-static int c_break(struct sh_ctx *c, int argc, char **argv)
+static int c_break(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int n;
+	esh_int n;
 
 	if (flow_arg(c, argc, argv, 1, &n) || n < 1)
 		return 1;
@@ -408,9 +408,9 @@ static int c_break(struct sh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
-static int c_return(struct sh_ctx *c, int argc, char **argv)
+static int c_return(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int n;
+	esh_int n;
 
 	if (flow_arg(c, argc, argv, c->status, &n))
 		return 2;
@@ -426,46 +426,46 @@ static int c_return(struct sh_ctx *c, int argc, char **argv)
  * just ends it. Only if the file cannot be loaded, it is told and the
  * script goes on (status 1); a syntax error shows when the file runs.
  */
-static int c_exec(struct sh_ctx *c, int argc, char **argv)
+static int c_exec(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_func *fn;
-	struct sh_strbuf b;
+	struct esh_func *fn;
+	struct esh_strbuf b;
 	int r;
 
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	/* a function first, as for any command: a tail call */
-	fn = func_find(c, argv[1], strlen(argv[1]));
+	fn = esh_func_find(c, argv[1], strlen(argv[1]));
 	if (fn)
-		r = sh_set_exec(c, NULL, fn, argc - 1, argv + 1);
+		r = esh_set_exec(c, NULL, fn, argc - 1, argv + 1);
 	else {
-		r = sh_load_script(c, argv[1], &b, 0);
+		r = esh_load_script(c, argv[1], &b, 0);
 		if (r)
 			return r;
-		r = sh_set_exec(c, &b, NULL, argc - 2, argv + 2);
+		r = esh_set_exec(c, &b, NULL, argc - 2, argv + 2);
 	}
 	if (r) {
-		sh_eprintf(c, "exec: out of memory\n");
+		esh_eprintf(c, "exec: out of memory\n");
 		return 1;
 	}
 	return 0;
 }
 
-static int c_source(struct sh_ctx *c, int argc, char **argv)
+static int c_source(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
-	return sh_source(c, argv[1], argc - 2, argv + 2);
+		return esh_usage(c, argv[0]);
+	return esh_source(c, argv[1], argc - 2, argv + 2);
 }
 
 /* ---- I/O ---- */
 
-static int c_read(struct sh_ctx *c, int argc, char **argv)
+static int c_read(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_strbuf line = { NULL, 0, 0 };
+	struct esh_strbuf line = { NULL, 0, 0 };
 	const char *prompt = NULL, *ifs, *p, *s, *e;
 	int i, sep = 0, to = -1, r, nv;
-	sh_int v;
+	esh_int v;
 
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-r")) {
@@ -475,7 +475,7 @@ static int c_read(struct sh_ctx *c, int argc, char **argv)
 		} else if (!strcmp(argv[i], "-p") && i + 1 < argc) {
 			prompt = argv[++i];
 		} else if (!strcmp(argv[i], "-t") && i + 1 < argc) {
-			if (sh_arg_int(c, argv[++i], &v))
+			if (esh_arg_int(c, argv[++i], &v))
 				return 2;
 			to = v;
 		} else if (!strcmp(argv[i], "--")) {
@@ -484,15 +484,15 @@ static int c_read(struct sh_ctx *c, int argc, char **argv)
 		} else
 			break;
 	}
-	r = sh_read_line(c, 0, &line, prompt, to);
+	r = esh_read_line(c, 0, &line, prompt, to);
 	nv = argc - i;
 	if (!nv) {
-		sh_setvar(c, "REPLY", sb_str(&line));
+		esh_setvar(c, "REPLY", esh_sb_str(&line));
 	} else {
-		ifs = sh_getvar(c, "IFS");
+		ifs = esh_getvar(c, "IFS");
 		if (!ifs)
 			ifs = " \t\n";
-		p = sb_str(&line);
+		p = esh_sb_str(&line);
 		e = p + line.len;
 		for (; i < argc; i++, nv--) {
 			if (!sep)
@@ -512,48 +512,48 @@ static int c_read(struct sh_ctx *c, int argc, char **argv)
 				while (p < e && !strchr(ifs, *p))
 					p++;
 			}
-			sh_setvarn(c, argv[i], strlen(argv[i]), s, p - s);
+			esh_setvarn(c, argv[i], strlen(argv[i]), s, p - s);
 			if (sep && p < e)
 				p++;
 		}
 	}
-	sb_free(&line);
+	esh_sb_free(&line);
 	if (c->brk)
 		return 130;
-	return r == 0 ? 0 : r == SH_TIMEOUT ? 2 : 1;
+	return r == 0 ? 0 : r == ESH_TIMEOUT ? 2 : 1;
 }
 
-static int c_inkey(struct sh_ctx *c, int argc, char **argv)
+static int c_inkey(struct esh_ctx *c, int argc, char **argv)
 {
-	sh_int to = -1;
+	esh_int to = -1;
 	char ch[2] = { 0, 0 };
 	int k;
 
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
-	if (argc > 2 && sh_arg_int(c, argv[2], &to))
+		return esh_usage(c, argv[0]);
+	if (argc > 2 && esh_arg_int(c, argv[2], &to))
 		return 2;
 	/* single raw key on the console, not a line */
-	if (sh_fd_is_console(c, 0))
-		k = sh_con_getc(c, (int)to);
+	if (esh_fd_is_console(c, 0))
+		k = esh_con_getc(c, (int)to);
 	else
-		k = sh_getc(c, 0, (int)to);
-	if (k == 3 && sh_fd_is_console(c, 0))
+		k = esh_getc(c, 0, (int)to);
+	if (k == 3 && esh_fd_is_console(c, 0))
 		c->brk = BRK_PENDING;
 	if (k >= 0)
 		ch[0] = k;
-	sh_setvar(c, argv[1], ch);
+	esh_setvar(c, argv[1], ch);
 	return k < 0;
 }
 
-static int c_sleep(struct sh_ctx *c, int argc, char **argv)
+static int c_sleep(struct esh_ctx *c, int argc, char **argv)
 {
 	unsigned long ms = 0, chunk;
 	const char *p;
 	int frac = 100;
 
 	if (argc < 2)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	for (p = argv[1]; *p >= '0' && *p <= '9'; p++)
 		ms = ms * 10 + *p - '0';
 	ms *= 1000;
@@ -561,14 +561,14 @@ static int c_sleep(struct sh_ctx *c, int argc, char **argv)
 		for (p++; *p >= '0' && *p <= '9' && frac; p++, frac /= 10)
 			ms += (*p - '0') * frac;
 	if (*p) {
-		sh_eprintf(c, "sleep: bad duration\n");
+		esh_eprintf(c, "sleep: bad duration\n");
 		return 2;
 	}
 	while (ms) {
 		chunk = ms > 50 ? 50 : ms;
-		port_sleep_ms(chunk);
+		esh_port_sleep_ms(chunk);
 		ms -= chunk;
-		if (sh_break(c))
+		if (esh_break(c))
 			return 130;
 	}
 	return 0;
@@ -577,34 +577,34 @@ static int c_sleep(struct sh_ctx *c, int argc, char **argv)
 /* ---- console settings ---- */
 
 /* "^H", "^?", a single character or a number */
-static int parse_key(struct sh_ctx *c, const char *s)
+static int parse_key(struct esh_ctx *c, const char *s)
 {
-	sh_int v;
+	esh_int v;
 
 	if (s[0] == '^' && s[1] && !s[2])
 		return s[1] == '?' ? 127 : (s[1] & 0x1f);
 	if (s[0] && !s[1])
 		return (unsigned char)s[0];
-	if (!sh_parse_int(s, &v) && v >= 0 && v < 256)
+	if (!esh_parse_int(s, &v) && v >= 0 && v < 256)
 		return v;
-	sh_eprintf(c, "stty: bad key '%s' (use ^X, ^? or a character)\n", s);
+	esh_eprintf(c, "stty: bad key '%s' (use ^X, ^? or a character)\n", s);
 	return -1;
 }
 
-static int c_stty(struct sh_ctx *c, int argc, char **argv)
+static int c_stty(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_stream *s = c->con;
+	struct esh_stream *s = c->con;
 	long speed;
-	sh_int v;
+	esh_int v;
 	int i, k;
 
 	if (argc == 1) {
-		if (s->ctl && !s->ctl(s, SH_CTL_GET_SPEED, &speed))
-			sh_printf(c, "speed %ld baud; ", speed);
-		sh_printf(c, "erase ^H ^?");
+		if (s->ctl && !s->ctl(s, ESH_CTL_GET_SPEED, &speed))
+			esh_printf(c, "speed %ld baud; ", speed);
+		esh_printf(c, "erase ^H ^?");
 		if (c->erase)
-			sh_printf(c, (c->erase < 32) ? " ^%c" : " %c", c->erase < 32 ? c->erase + '@' : c->erase);
-		sh_printf(c, "; %secho\n", c->noecho ? "-" : "");
+			esh_printf(c, (c->erase < 32) ? " ^%c" : " %c", c->erase < 32 ? c->erase + '@' : c->erase);
+		esh_printf(c, "; %secho\n", c->noecho ? "-" : "");
 		return 0;
 	}
 	for (i = 1; i < argc; i++) {
@@ -617,39 +617,39 @@ static int c_stty(struct sh_ctx *c, int argc, char **argv)
 		} else if ((!strcmp(argv[i], "speed") && i + 1 < argc) || (argv[i][0] >= '0' && argv[i][0] <= '9')) {
 			if (!strcmp(argv[i], "speed"))
 				i++;
-			if (sh_arg_int(c, argv[i], &v))
+			if (esh_arg_int(c, argv[i], &v))
 				return 2;
 			speed = v;
 			if (!s->ctl) {
-				sh_eprintf(c, "stty: the speed of this console cannot be changed\n");
+				esh_eprintf(c, "stty: the speed of this console cannot be changed\n");
 				return 1;
 			}
-			if (s->ctl(s, SH_CTL_SET_SPEED, &speed)) {
-				sh_eprintf(c, "stty: unsupported speed %ld\n", speed);
+			if (s->ctl(s, ESH_CTL_SET_SPEED, &speed)) {
+				esh_eprintf(c, "stty: unsupported speed %ld\n", speed);
 				return 1;
 			}
 		} else
-			return sh_usage(c, argv[0]);
+			return esh_usage(c, argv[0]);
 	}
 	return 0;
 }
 
 /* ---- information ---- */
 
-static int c_help(struct sh_ctx *c, int argc, char **argv)
+static int c_help(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_cmd_table *t;
+	struct esh_cmd_table *t;
 	const char *last = NULL, *next;
 	int i, w, col = 0;
 
 	if (argc > 1) {
-		const struct sh_cmd *cmd = sh_find_cmd(argv[1]);
+		const struct esh_cmd *cmd = esh_find_cmd(argv[1]);
 
 		if (!cmd) {
-			sh_eprintf(c, "%s: no such command\n", argv[1]);
+			esh_eprintf(c, "%s: no such command\n", argv[1]);
 			return 1;
 		}
-		sh_help(c, cmd, 0);
+		esh_help(c, cmd, 0);
 		return 0;
 	}
 	/* in alphabetical order, 7 columns of 10: each pass prints the
@@ -658,7 +658,7 @@ static int c_help(struct sh_ctx *c, int argc, char **argv)
 	 */
 	for (;;) {
 		next = NULL;
-		for (t = sh_tables; t; t = t->next)
+		for (t = esh_tables; t; t = t->next)
 			for (i = 0; i < t->count; i++)
 				if ((!last || strcmp(t->cmds[i].name, last) > 0) &&
 				    (!next || strcmp(t->cmds[i].name, next) < 0))
@@ -667,67 +667,67 @@ static int c_help(struct sh_ctx *c, int argc, char **argv)
 			break;
 		w = strlen(next) < 10 ? 1 : 2;
 		if (col + w > 7) {
-			sh_write(c, 1, "\n", 1);
+			esh_write(c, 1, "\n", 1);
 			col = 0;
 		}
-		sh_printf(c, "%-*s", w * 10, next);
+		esh_printf(c, "%-*s", w * 10, next);
 		col += w;
 		last = next;
 	}
 	if (col)
-		sh_write(c, 1, "\n", 1);
-	sh_puts(c, "Type 'help <cmd>' for usage.\n");
+		esh_write(c, 1, "\n", 1);
+	esh_puts(c, "Type 'help <cmd>' for usage.\n");
 	return 0;
 }
 
-static int c_type(struct sh_ctx *c, int argc, char **argv)
+static int c_type(struct esh_ctx *c, int argc, char **argv)
 {
-	struct sh_func *f;
+	struct esh_func *f;
 	int i, r = 0;
 
 	for (i = 1; i < argc; i++) {
-		if ((f = func_find(c, argv[i], strlen(argv[i])))) {
-			sh_printf(c, "%s() ", f->name);
-			sh_write(c, 1, f->body, f->len);
-			sh_write(c, 1, "\n", 1);
-		} else if (sh_find_cmd(argv[i]))
-			sh_printf(c, "%s is a builtin\n", argv[i]);
+		if ((f = esh_func_find(c, argv[i], strlen(argv[i])))) {
+			esh_printf(c, "%s() ", f->name);
+			esh_write(c, 1, f->body, f->len);
+			esh_write(c, 1, "\n", 1);
+		} else if (esh_find_cmd(argv[i]))
+			esh_printf(c, "%s is a builtin\n", argv[i]);
 		else {
-			sh_printf(c, "%s: not found\n", argv[i]);
+			esh_printf(c, "%s: not found\n", argv[i]);
 			r = 1;
 		}
 	}
 	return r;
 }
 
-static int c_history(struct sh_ctx *c, int argc, char **argv)
+static int c_history(struct esh_ctx *c, int argc, char **argv)
 {
 	const char *h;
 	int i, n = 0;
 
 	(void)argc; (void)argv;
-	while (hist_get(c, n))
+	while (esh_hist_get(c, n))
 		n++;
 	for (i = n - 1; i >= 0; i--) {
-		h = hist_get(c, i);
-		sh_printf(c, "%4d  %s\n", n - i, h);
+		h = esh_hist_get(c, i);
+		esh_printf(c, "%4d  %s\n", n - i, h);
 	}
 	return 0;
 }
 
 /* version: esh's (e.g. 0.1-40-cc1c8f4), also in $VERSION */
-static int c_version(struct sh_ctx *c, int argc, char **argv)
+static int c_version(struct esh_ctx *c, int argc, char **argv)
 {
-	const char *v = sh_version && *sh_version ? sh_version : "unknown";
+	const char *v = esh_version && *esh_version ? esh_version : "unknown";
 
 	(void)argc;
 	(void)argv;
-	sh_setvar(c, "VERSION", v);
-	sh_printf(c, "esh %s\n", v);
+	esh_setvar(c, "VERSION", v);
+	esh_printf(c, "esh %s\n", v);
 	return 0;
 }
 
-SH_CMD_TABLE(sh_core_cmds,
+ESH_CMD_TABLE(esh_core_cmds,
 	{ ":",        c_true,    ": - do nothing, succeed" },
 	{ "true",     c_true,    "true - succeed" },
 	{ "false",    c_false,   "false - fail" },

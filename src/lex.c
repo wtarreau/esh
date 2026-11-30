@@ -5,7 +5,7 @@
  */
 #include "sh_priv.h"
 
-const char *scan_squote(const char *p, const char *e)
+const char *esh_scan_squote(const char *p, const char *e)
 {
 	for (p++; p < e; p++)
 		if (*p == '\'')
@@ -43,7 +43,7 @@ static const char *parens_d(const char *p, const char *e, int d)
 {
 	int depth = 0;
 
-	if (d > SH_MAX_NEST)
+	if (d > ESH_MAX_NEST)
 		return NULL;
 	while (p < e) {
 		switch (*p) {
@@ -51,7 +51,7 @@ static const char *parens_d(const char *p, const char *e, int d)
 			p += 2;
 			continue;
 		case '\'':
-			p = scan_squote(p, e);
+			p = esh_scan_squote(p, e);
 			break;
 		case '"':
 			p = dquote_d(p, e, d + 1);
@@ -81,7 +81,7 @@ static const char *dollar_d(const char *p, const char *e, int d)
 {
 	int depth = 1;
 
-	if (d > SH_MAX_NEST)
+	if (d > ESH_MAX_NEST)
 		return NULL;
 	p++;
 	if (p >= e)
@@ -96,7 +96,7 @@ static const char *dollar_d(const char *p, const char *e, int d)
 			p += 2;
 			continue;
 		case '\'':
-			p = scan_squote(p, e);
+			p = esh_scan_squote(p, e);
 			break;
 		case '"':
 			p = dquote_d(p, e, d + 1);
@@ -122,9 +122,9 @@ static const char *dollar_d(const char *p, const char *e, int d)
 	return NULL;
 }
 
-const char *scan_dquote(const char *p, const char *e) { return dquote_d(p, e, 0); }
-const char *scan_parens(const char *p, const char *e) { return parens_d(p, e, 0); }
-const char *scan_dollar(const char *p, const char *e) { return dollar_d(p, e, 0); }
+const char *esh_scan_dquote(const char *p, const char *e) { return dquote_d(p, e, 0); }
+const char *esh_scan_parens(const char *p, const char *e) { return parens_d(p, e, 0); }
+const char *esh_scan_dollar(const char *p, const char *e) { return dollar_d(p, e, 0); }
 
 static int is_meta(int ch)
 {
@@ -171,9 +171,9 @@ static const char *lex_redir(const char *p, const char *e, struct tok *t)
 	return p + 1;
 }
 
-void lex_next(struct sh_ctx *c, struct tok *t)
+void esh_lex_next(struct esh_ctx *c, struct tok *t)
 {
-	struct sh_src *s = c->src;
+	struct esh_src *s = c->src;
 	const char *p = s->p, *e = s->end, *q;
 
 	t->type = T_EOF;
@@ -186,7 +186,7 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 		if (p + 1 < e && *p == '\\' && p[1] == '\n') {
 			p += 2;
 			if (p >= e)
-				c->err = SH_EINCOMPLETE;
+				c->err = ESH_EINCOMPLETE;
 			continue;
 		}
 		if (p < e && *p == '#') {
@@ -253,8 +253,8 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 			break;
 		}
 		/* "{name}<..." allocates a descriptor into a variable */
-		if (*p == '{' && p + 1 < e && is_name1(p[1])) {
-			for (q = p + 1; q < e && is_namec(*q); q++)
+		if (*p == '{' && p + 1 < e && esh_is_name1(p[1])) {
+			for (q = p + 1; q < e && esh_is_namec(*q); q++)
 				;
 			if (q + 1 < e && *q == '}' && (q[1] == '<' || q[1] == '>')) {
 				t->vs = p + 1;
@@ -268,7 +268,7 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 		while (p < e && !is_meta(*p)) {
 			if (*p == '\\') {
 				if (p + 1 >= e || (p[1] == '\n' && p + 2 >= e)) {
-					c->err = SH_EINCOMPLETE;
+					c->err = ESH_EINCOMPLETE;
 					p = e;
 					break;
 				}
@@ -276,17 +276,17 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 				continue;
 			}
 			if (*p == '\'')
-				q = scan_squote(p, e);
+				q = esh_scan_squote(p, e);
 			else if (*p == '"')
-				q = scan_dquote(p, e);
+				q = esh_scan_dquote(p, e);
 			else if (*p == '$')
-				q = scan_dollar(p, e);
+				q = esh_scan_dollar(p, e);
 			else {
 				p++;
 				continue;
 			}
 			if (!q) {
-				c->err = SH_EINCOMPLETE;
+				c->err = ESH_EINCOMPLETE;
 				p = e;
 				break;
 			}
@@ -297,11 +297,11 @@ void lex_next(struct sh_ctx *c, struct tok *t)
 	s->p = p;
 }
 
-void lex_peek(struct sh_ctx *c, struct tok *t)
+void esh_lex_peek(struct esh_ctx *c, struct tok *t)
 {
-	struct sh_src save = *c->src;
+	struct esh_src save = *c->src;
 
-	lex_next(c, t);
+	esh_lex_next(c, t);
 	*c->src = save;
 }
 
@@ -310,9 +310,9 @@ void lex_peek(struct sh_ctx *c, struct tok *t)
  * body starts on the line after the operator (or after the previous
  * here-doc of the same line) and ends with the delimiter line.
  */
-int heredoc_locate(struct sh_ctx *c, const char *d, int dl, int strip, const char **b, const char **be)
+int esh_heredoc_locate(struct esh_ctx *c, const char *d, int dl, int strip, const char **b, const char **be)
 {
-	struct sh_src *s = c->src;
+	struct esh_src *s = c->src;
 	const char *p, *e = s->end, *l, *le, *nx;
 
 	if (s->hd_end && s->hd_op <= s->p) {
@@ -346,6 +346,6 @@ int heredoc_locate(struct sh_ctx *c, const char *d, int dl, int strip, const cha
 		p = nx;
 	}
 incomplete:
-	c->err = SH_EINCOMPLETE;
+	c->err = ESH_EINCOMPLETE;
 	return -1;
 }

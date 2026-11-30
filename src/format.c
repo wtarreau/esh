@@ -27,7 +27,7 @@ static void fmt_pad(struct fmt_out *o, char ch, int n)
 		fmt_putc(o, ch);
 }
 
-int sh_vsnprintf(char *buf, int size, const char *fmt, va_list ap)
+int esh_vsnprintf(char *buf, int size, const char *fmt, va_list ap)
 {
 	struct fmt_out o = { buf, size, 0 };
 	unsigned long long u;
@@ -162,13 +162,13 @@ int sh_vsnprintf(char *buf, int size, const char *fmt, va_list ap)
 	return o.len;
 }
 
-int sh_snprintf(char *buf, int size, const char *fmt, ...)
+int esh_snprintf(char *buf, int size, const char *fmt, ...)
 {
 	va_list ap;
 	int n;
 
 	va_start(ap, fmt);
-	n = sh_vsnprintf(buf, size, fmt, ap);
+	n = esh_vsnprintf(buf, size, fmt, ap);
 	va_end(ap);
 	return n;
 }

@@ -416,7 +416,7 @@ in its own tasks while the application goes on:
 
         ... NVS, network, file systems, as usual ...
         esh_mount("", "/littlefs", 0, NULL, NULL);   /* the files */
-        sh_register(&my_cmds);                /* its own commands */
+        esh_register(&my_cmds);                /* its own commands */
         esh_start(&cfg);
         ... the application goes on ...
     }
@@ -439,8 +439,8 @@ in its own tasks while the application goes on:
     for removable media: called before the file system is used, it says
     whether it is usable, after mounting it again if the medium changed
     (see sd_check() in main/main.c). esh_unmount() removes a mount.
-  - The application's commands are tables of "struct sh_cmd" (see
-    ../../include/sh.h), registered with sh_register(). They run in the
+  - The application's commands are tables of "struct esh_cmd" (see
+    ../../include/sh.h), registered with esh_register(). They run in the
     shell's tasks, concurrently with the application: data shared with it
     needs a lock.
   - The console can be left to the application (ESH_CONSOLE_NONE, telnet

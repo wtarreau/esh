@@ -7,7 +7,7 @@
 
 /* ---- history: NUL-terminated entries packed in c->hist, oldest first ---- */
 
-const char *hist_get(struct sh_ctx *c, int idx)
+const char *esh_hist_get(struct esh_ctx *c, int idx)
 {
 	int p = c->hist_len, q;
 
@@ -22,14 +22,14 @@ const char *hist_get(struct sh_ctx *c, int idx)
 	return NULL;
 }
 
-void hist_add(struct sh_ctx *c, const char *line)
+void esh_hist_add(struct esh_ctx *c, const char *line)
 {
 	int n = strlen(line) + 1, l;
-	const char *last = hist_get(c, 0);
+	const char *last = esh_hist_get(c, 0);
 
-	if (n == 1 || n > SH_HIST_SIZE || (last && !strcmp(last, line)))
+	if (n == 1 || n > ESH_HIST_SIZE || (last && !strcmp(last, line)))
 		return;
-	while (c->hist_len + n > SH_HIST_SIZE) {
+	while (c->hist_len + n > ESH_HIST_SIZE) {
 		l = strlen(c->hist) + 1;
 		memmove(c->hist, c->hist + l, c->hist_len - l);
 		c->hist_len -= l;
@@ -41,7 +41,7 @@ void hist_add(struct sh_ctx *c, const char *line)
 /* ---- editor ---- */
 
 struct le {
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	const char *prompt;
 	char *buf;
 	int size, len, pos;
@@ -53,7 +53,7 @@ struct le {
 static void out(struct le *l, const char *s, int n)
 {
 	if (!l->c->noecho)
-		sh_con_write(l->c, s, n);
+		esh_con_write(l->c, s, n);
 }
 
 /* the line on several rows of a known width: the cursor goes back to
@@ -67,7 +67,7 @@ static void le_refresh_rows(struct le *l)
 	int n, plen = strlen(l->prompt), end, at;
 
 	if (l->crow) {
-		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", l->crow);
+		n = esh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", l->crow);
 		out(l, tmp, n);
 	}
 	out(l, "\r\x1b[J", 4);
@@ -78,12 +78,12 @@ static void le_refresh_rows(struct le *l)
 		out(l, "\r\n", 2);
 	at = plen + l->pos;
 	if (end / l->cols > at / l->cols) {
-		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", end / l->cols - at / l->cols);
+		n = esh_snprintf(tmp, sizeof(tmp), "\x1b[%dA", end / l->cols - at / l->cols);
 		out(l, tmp, n);
 	}
 	out(l, "\r", 1);
 	if (at % l->cols) {
-		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dC", at % l->cols);
+		n = esh_snprintf(tmp, sizeof(tmp), "\x1b[%dC", at % l->cols);
 		out(l, tmp, n);
 	}
 	l->crow = at / l->cols;
@@ -103,7 +103,7 @@ static void le_refresh(struct le *l)
 	out(l, l->buf, l->len);
 	out(l, "\x1b[K", 3);
 	if (l->len > l->pos) {
-		n = sh_snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
+		n = esh_snprintf(tmp, sizeof(tmp), "\x1b[%dD", l->len - l->pos);
 		out(l, tmp, n);
 	}
 }
@@ -206,7 +206,7 @@ static int cm_file(void *arg, const char *name, long size)
 	char buf[64];
 
 	if (size < 0) {
-		sh_snprintf(buf, sizeof(buf), "%s/", name);
+		esh_snprintf(buf, sizeof(buf), "%s/", name);
 		name = buf;
 	}
 	cm_add(arg, name);
@@ -215,20 +215,20 @@ static int cm_file(void *arg, const char *name, long size)
 
 static void cm_all(struct cmpl *m, int first)
 {
-	struct sh_cmd_table *t;
-	struct sh_func *f;
+	struct esh_cmd_table *t;
+	struct esh_func *f;
 	int i;
 
-	char path[SH_PATH_MAX];
+	char path[ESH_PATH_MAX];
 
 	if (!first) {
 		if (!*m->dir)
-			port_fs_list(m->l->c->cwd, cm_file, m);
-		else if (sh_path(m->l->c, m->dir, path, sizeof(path)))
-			port_fs_list(path, cm_file, m);
+			esh_port_fs_list(m->l->c->cwd, cm_file, m);
+		else if (esh_path(m->l->c, m->dir, path, sizeof(path)))
+			esh_port_fs_list(path, cm_file, m);
 		return;
 	}
-	for (t = sh_tables; t; t = t->next)
+	for (t = esh_tables; t; t = t->next)
 		for (i = 0; i < t->count; i++)
 			cm_add(m, t->cmds[i].name);
 	for (f = m->l->c->funcs; f; f = f->next)
@@ -288,15 +288,15 @@ static void le_complete(struct le *l)
 	}
 }
 
-static int le_dumb(struct sh_ctx *c, char *buf, int size)
+static int le_dumb(struct esh_ctx *c, char *buf, int size)
 {
 	int len = 0, ch;
 
 	for (;;) {
-		ch = sh_con_getc(c, -1);
-		if (ch == SH_TIMEOUT)
+		ch = esh_con_getc(c, -1);
+		if (ch == ESH_TIMEOUT)
 			continue;
-		if (ch == SH_EOF) {
+		if (ch == ESH_EOF) {
 			if (!len)
 				return -1;
 			break;
@@ -320,26 +320,26 @@ static void le_hist(struct le *l, int *hidx, char **saved, int dir)
 	if (ni == -1) {
 		h = *saved ? *saved : "";
 	} else {
-		h = hist_get(l->c, ni);
+		h = esh_hist_get(l->c, ni);
 		if (!h)
 			return;
 		if (*hidx == -1) {
-			sh_free(*saved);
-			*saved = sh_strndup(l->buf, l->len);
+			esh_free(*saved);
+			*saved = esh_strndup(l->buf, l->len);
 		}
 	}
 	*hidx = ni;
 	le_set(l, h);
 }
 
-int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const char *init)
+int esh_readline(struct esh_ctx *c, const char *prompt, char *buf, int size, const char *init)
 {
 	struct le l;
 	char *saved = NULL, ch8;
 	int ch, n, hidx = -1, ret;
 	long val;
 
-	if (!(c->con->flags & SH_STREAM_TTY))
+	if (!(c->con->flags & ESH_STREAM_TTY))
 		return le_dumb(c, buf, size);
 	l.c = c;
 	l.prompt = prompt ? prompt : "";
@@ -348,15 +348,15 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 	l.len = l.pos = 0;
 	l.crow = 0;
 	val = 0;
-	l.cols = c->con->ctl && !c->con->ctl(c->con, SH_CTL_GET_COLS, &val) && val > 0 ? val : 0;
+	l.cols = c->con->ctl && !c->con->ctl(c->con, ESH_CTL_GET_COLS, &val) && val > 0 ? val : 0;
 	if (init) {
 		le_set(&l, init);
 	} else {
-		sh_con_write(c, l.prompt, strlen(l.prompt));
+		esh_con_write(c, l.prompt, strlen(l.prompt));
 	}
 	for (;;) {
-		ch = sh_con_getc(c, -1);
-		if (ch == SH_TIMEOUT)
+		ch = esh_con_getc(c, -1);
+		if (ch == ESH_TIMEOUT)
 			continue;
 		if (c->last_cr && (ch == '\n' || ch == 0)) {
 			c->last_cr = 0;
@@ -366,7 +366,7 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 		if (ch == c->erase && ch)
 			ch = 127;
 		switch (ch) {
-		case SH_EOF:
+		case ESH_EOF:
 			if (!l.len) {
 				ret = -1;
 				goto end;
@@ -377,17 +377,17 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 			/* fall through */
 		case '\n':
 			le_end(&l);
-			sh_con_write(c, "\n", 1);
+			esh_con_write(c, "\n", 1);
 			ret = l.len;
 			goto end;
 		case 3:                         /* ^C */
 			le_end(&l);
-			sh_con_write(c, "^C\n", 3);
+			esh_con_write(c, "^C\n", 3);
 			ret = -2;
 			goto end;
 		case 4:                         /* ^D */
 			if (!l.len) {
-				sh_con_write(c, "\n", 1);
+				esh_con_write(c, "\n", 1);
 				ret = -1;
 				goto end;
 			}
@@ -428,18 +428,18 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 		case '\t': le_complete(&l); break;
 		case 22:
 			/* ^V: the next key is inserted as is, e.g. a tab */
-			ch = sh_con_getc(c, -1);
+			ch = esh_con_getc(c, -1);
 			if (ch > 0 && ch < 256) {
 				ch8 = ch;
 				le_insert(&l, &ch8, 1);
 			}
 			break;
 		case 27:
-			ch = sh_con_getc(c, 100);
+			ch = esh_con_getc(c, 100);
 			if (ch != '[' && ch != 'O')
 				break;
 			n = 0;
-			while ((ch = sh_con_getc(c, 100)) == ';' || (ch >= '0' && ch <= '9'))
+			while ((ch = esh_con_getc(c, 100)) == ';' || (ch >= '0' && ch <= '9'))
 				n = ch == ';' ? 0 : n * 10 + ch - '0';
 			switch (ch) {
 			case 'A': le_hist(&l, &hidx, &saved, 1); break;
@@ -477,6 +477,6 @@ int sh_readline(struct sh_ctx *c, const char *prompt, char *buf, int size, const
 	}
 end:
 	buf[ret > 0 ? ret : 0] = 0;
-	sh_free(saved);
+	esh_free(saved);
 	return ret;
 }

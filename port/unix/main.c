@@ -9,7 +9,7 @@
 #include "port_unix.h"
 
 static struct ustream con_u;
-static struct sh_stream con_s;
+static struct esh_stream con_s;
 
 static void restore_tty(void)
 {
@@ -58,10 +58,10 @@ static char *load_file(const char *name, int *len)
 static int serve(int port, int xtrace)
 {
 	struct ustream u;
-	struct sh_stream s;
-	struct sh_ctx *c;
+	struct esh_stream s;
+	struct esh_ctx *c;
 	char peer[64];
-	int l = port_tcp_listen(port), sock;
+	int l = esh_port_tcp_listen(port), sock;
 
 	if (l < 0) {
 		perror("listen");
@@ -69,21 +69,21 @@ static int serve(int port, int xtrace)
 	}
 	fprintf(stderr, "esh: listening on port %d\n", port);
 	for (;;) {
-		sock = port_tcp_accept(l, -1, peer, sizeof(peer));
+		sock = esh_port_tcp_accept(l, -1, peer, sizeof(peer));
 		if (sock < 0)
 			continue;
 		fprintf(stderr, "esh: session from %s\n", peer);
 		ustream_init_telnet(&u, &s, sock);
-		c = sh_new(&s);
+		c = esh_new(&s);
 		if (c) {
-			sh_set_notfound(c, unix_exec);
+			esh_set_notfound(c, unix_exec);
 			if (xtrace)
-				sh_run(c, "set -x", 6);
-			sh_puts(c, "esh ready. Type 'help' for commands.\n");
-			sh_repl(c);
-			sh_destroy(c);
+				esh_run(c, "set -x", 6);
+			esh_puts(c, "esh ready. Type 'help' for commands.\n");
+			esh_repl(c);
+			esh_destroy(c);
 		}
-		port_sock_close(sock);
+		esh_port_sock_close(sock);
 		fprintf(stderr, "esh: session from %s closed\n", peer);
 	}
 }
@@ -91,7 +91,7 @@ static int serve(int port, int xtrace)
 int main(int argc, char **argv)
 {
 	const char *dir = NULL, *cmd = NULL;
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	int opt, port = -1, xtrace = 0, st, len;
 	char *text;
 
@@ -126,25 +126,25 @@ int main(int argc, char **argv)
 	unix_stdio_stream = &con_s;
 	if (con_u.tty)
 		con_s.mode(&con_s, 1);
-	c = sh_new(&con_s);
+	c = esh_new(&con_s);
 	if (!c)
 		return 1;
-	sh_set_notfound(c, unix_exec);
+	esh_set_notfound(c, unix_exec);
 	if (xtrace)
-		sh_run(c, "set -x", 6);
+		esh_run(c, "set -x", 6);
 	if (cmd) {
-		sh_set_args(c, "esh", argc - optind, argv + optind);
-		st = sh_run(c, cmd, strlen(cmd));
+		esh_set_args(c, "esh", argc - optind, argv + optind);
+		st = esh_run(c, cmd, strlen(cmd));
 	} else if (text) {
-		sh_set_args(c, argv[optind], argc - optind - 1, argv + optind + 1);
-		st = sh_run(c, text, len);
+		esh_set_args(c, argv[optind], argc - optind - 1, argv + optind + 1);
+		st = esh_run(c, text, len);
 		free(text);
 	} else {
 		if (con_u.tty)
-			sh_puts(c, "esh ready. Type 'help' for commands.\n");
-		st = sh_repl(c);
+			esh_puts(c, "esh ready. Type 'help' for commands.\n");
+		st = esh_repl(c);
 	}
-	sh_destroy(c);
+	esh_destroy(c);
 	restore_tty();
 	return st;
 }

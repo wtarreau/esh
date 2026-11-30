@@ -12,10 +12,10 @@
  */
 #include "sh_priv.h"
 
-#if SH_EDIT
+#if ESH_EDIT
 
 struct ed {
-	struct sh_ctx *c;
+	struct esh_ctx *c;
 	char **ln;
 	int n, cap, dirty;
 	char name[64];
@@ -25,18 +25,18 @@ static int ed_insert(struct ed *e, int at, const char *s, int len)
 {
 	char **nl, *d;
 
-	if (e->n >= SH_EDIT_MAX_LINES) {
-		sh_eprintf(e->c, "too many lines\n");
+	if (e->n >= ESH_EDIT_MAX_LINES) {
+		esh_eprintf(e->c, "too many lines\n");
 		return -1;
 	}
 	if (e->n == e->cap) {
-		nl = sh_realloc(e->ln, (e->cap ? e->cap * 2 : 32) * sizeof(*nl));
+		nl = esh_realloc(e->ln, (e->cap ? e->cap * 2 : 32) * sizeof(*nl));
 		if (!nl)
 			return -1;
 		e->ln = nl;
 		e->cap = e->cap ? e->cap * 2 : 32;
 	}
-	d = sh_strndup(s, len);
+	d = esh_strndup(s, len);
 	if (!d)
 		return -1;
 	memmove(e->ln + at + 1, e->ln + at, (e->n - at) * sizeof(*e->ln));
@@ -51,7 +51,7 @@ static void ed_delete(struct ed *e, int a, int b)
 	int i;
 
 	for (i = a; i <= b; i++)
-		sh_free(e->ln[i]);
+		esh_free(e->ln[i]);
 	memmove(e->ln + a, e->ln + b + 1, (e->n - b - 1) * sizeof(*e->ln));
 	e->n -= b - a + 1;
 	e->dirty = 1;
@@ -59,39 +59,39 @@ static void ed_delete(struct ed *e, int a, int b)
 
 static int ed_load(struct ed *e)
 {
-	struct sh_strbuf b = { NULL, 0, 0 };
-	struct sh_io *io = sh_file_open(e->c, e->name, "r");
+	struct esh_strbuf b = { NULL, 0, 0 };
+	struct esh_io *io = esh_file_open(e->c, e->name, "r");
 	int ch;
 
 	if (!io) {
-		sh_printf(e->c, "%s: new file\n", e->name);
+		esh_printf(e->c, "%s: new file\n", e->name);
 		return 0;
 	}
 	do {
-		ch = sh_io_getc(io, -1);
+		ch = esh_io_getc(io, -1);
 		if (ch == '\r')
 			continue;
 		if (ch == '\n' || (ch < 0 && b.len)) {
-			if (ed_insert(e, e->n, sb_str(&b), b.len))
+			if (ed_insert(e, e->n, esh_sb_str(&b), b.len))
 				break;
 			b.len = 0;
 		} else if (ch >= 0)
-			sb_addc(&b, ch);
+			esh_sb_addc(&b, ch);
 	} while (ch >= 0);
-	sh_io_unref(io);
-	sb_free(&b);
+	esh_io_unref(io);
+	esh_sb_free(&b);
 	e->dirty = 0;
-	sh_printf(e->c, "%s: %d lines\n", e->name, e->n);
+	esh_printf(e->c, "%s: %d lines\n", e->name, e->n);
 	return 0;
 }
 
 static int ed_save(struct ed *e, const char *name)
 {
-	struct sh_io *io = sh_file_open(e->c, name, "w");
+	struct esh_io *io = esh_file_open(e->c, name, "w");
 	int i, r = 0;
 
 	if (!io) {
-		sh_eprintf(e->c, "%s: cannot write\n", name);
+		esh_eprintf(e->c, "%s: cannot write\n", name);
 		return -1;
 	}
 	for (i = 0; i < e->n && !r; i++) {
@@ -99,11 +99,11 @@ static int ed_save(struct ed *e, const char *name)
 		if (io->ops->write(io, e->ln[i], l) != l || io->ops->write(io, "\n", 1) != 1)
 			r = -1;
 	}
-	sh_io_unref(io);
+	esh_io_unref(io);
 	if (r)
-		sh_eprintf(e->c, "%s: write error\n", name);
+		esh_eprintf(e->c, "%s: write error\n", name);
 	else {
-		sh_printf(e->c, "%s: %d lines written\n", name, e->n);
+		esh_printf(e->c, "%s: %d lines written\n", name, e->n);
 		e->dirty = 0;
 	}
 	return r;
@@ -146,11 +146,11 @@ static void ed_list(struct ed *e, int a, int b)
 	int i, shown = 0, ch;
 
 	for (i = a; i <= b && i <= e->n; i++) {
-		sh_printf(e->c, "%4d  %s\n", i, e->ln[i - 1]);
-		if (++shown == 20 && i < b && (e->c->con->flags & SH_STREAM_TTY)) {
-			sh_con_write(e->c, "-- more --", 10);
-			ch = sh_con_getc(e->c, -1);
-			sh_con_write(e->c, "\r\x1b[K", 4);
+		esh_printf(e->c, "%4d  %s\n", i, e->ln[i - 1]);
+		if (++shown == 20 && i < b && (e->c->con->flags & ESH_STREAM_TTY)) {
+			esh_con_write(e->c, "-- more --", 10);
+			ch = esh_con_getc(e->c, -1);
+			esh_con_write(e->c, "\r\x1b[K", 4);
 			if (ch == 'q' || ch == 3 || ch < 0)
 				break;
 			shown = 0;
@@ -165,8 +165,8 @@ static void ed_input(struct ed *e, int at, char *buf)
 	int n;
 
 	for (;;) {
-		sh_snprintf(prompt, sizeof(prompt), "%4d+ ", at + 1);
-		n = sh_readline(e->c, prompt, buf, SH_LINE_MAX, NULL);
+		esh_snprintf(prompt, sizeof(prompt), "%4d+ ", at + 1);
+		n = esh_readline(e->c, prompt, buf, ESH_LINE_MAX, NULL);
 		if (n < 0 || !strcmp(buf, "."))
 			return;
 		if (ed_insert(e, at++, buf, n))
@@ -176,20 +176,20 @@ static void ed_input(struct ed *e, int at, char *buf)
 
 static void ed_run(struct ed *e)
 {
-	struct sh_strbuf b = { NULL, 0, 0 };
+	struct esh_strbuf b = { NULL, 0, 0 };
 	int i;
 
 	for (i = 0; i < e->n; i++) {
-		sb_adds(&b, e->ln[i]);
-		sb_addc(&b, '\n');
+		esh_sb_adds(&b, e->ln[i]);
+		esh_sb_addc(&b, '\n');
 	}
-	sh_run(e->c, sb_str(&b), b.len);
-	sb_free(&b);
+	esh_run(e->c, esh_sb_str(&b), b.len);
+	esh_sb_free(&b);
 }
 
 static void ed_help(struct ed *e)
 {
-	sh_puts(e->c,
+	esh_puts(e->c,
 		"l [a[,b]]    list            <n>          edit line n\n"
 		"<n> text     replace line n  i <n> [text] insert before n\n"
 		"a [text]     append          d <a>[,b]    delete\n"
@@ -198,23 +198,23 @@ static void ed_help(struct ed *e)
 		"q, q!        quit            (i/a without text: end with '.')\n");
 }
 
-static int c_edit(struct sh_ctx *c, int argc, char **argv)
+static int c_edit(struct esh_ctx *c, int argc, char **argv)
 {
 	struct ed e;
 	char *buf, prompt[16], *p;
 	int n, a, b, i;
 
 	if (argc != 2)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	memset(&e, 0, sizeof(e));
 	e.c = c;
-	sh_snprintf(e.name, sizeof(e.name), "%s", argv[1]);
-	buf = sh_malloc(SH_LINE_MAX);
+	esh_snprintf(e.name, sizeof(e.name), "%s", argv[1]);
+	buf = esh_malloc(ESH_LINE_MAX);
 	if (!buf)
 		return 1;
 	ed_load(&e);
 	for (;;) {
-		n = sh_readline(c, "* ", buf, SH_LINE_MAX, NULL);
+		n = esh_readline(c, "* ", buf, ESH_LINE_MAX, NULL);
 		if (n == -2)
 			continue;
 		if (n < 0)
@@ -227,15 +227,15 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 		if (*p >= '0' && *p <= '9') {
 			n = strtol(p, &p, 10);
 			if (n < 1 || n > e.n + 1) {
-				sh_eprintf(c, "no line %d\n", n);
+				esh_eprintf(c, "no line %d\n", n);
 				continue;
 			}
 			if (!*p) {
 				if (n > e.n)
 					continue;
 				/* edit in place with the line editor */
-				sh_snprintf(prompt, sizeof(prompt), "%4d  ", n);
-				i = sh_readline(c, prompt, buf, SH_LINE_MAX, e.ln[n - 1]);
+				esh_snprintf(prompt, sizeof(prompt), "%4d  ", n);
+				i = esh_readline(c, prompt, buf, ESH_LINE_MAX, e.ln[n - 1]);
 				if (i < 0)
 					continue;
 				ed_delete(&e, n - 1, n - 1);
@@ -254,7 +254,7 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 		if (!strcmp(p, "q")) {
 			if (!e.dirty)
 				break;
-			sh_eprintf(c, "modified: use 'w' to save or 'q!' to quit\n");
+			esh_eprintf(c, "modified: use 'w' to save or 'q!' to quit\n");
 			continue;
 		}
 		if (!strcmp(p, "run")) {
@@ -262,13 +262,13 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 			continue;
 		}
 		if (*p == '!') {
-			sh_run(c, p + 1, strlen(p + 1));
+			esh_run(c, p + 1, strlen(p + 1));
 			continue;
 		}
 		if (*p == '/') {
 			for (i = 0; i < e.n; i++)
 				if (strstr(e.ln[i], p + 1))
-					sh_printf(c, "%4d  %s\n", i + 1, e.ln[i]);
+					esh_printf(c, "%4d  %s\n", i + 1, e.ln[i]);
 			continue;
 		}
 		switch (*p++) {
@@ -286,7 +286,7 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 			while (*p == ' ')
 				p++;
 			if (*p)
-				sh_snprintf(e.name, sizeof(e.name), "%s", p);
+				esh_snprintf(e.name, sizeof(e.name), "%s", p);
 			ed_save(&e, e.name);
 			continue;
 		case 'a':
@@ -313,16 +313,16 @@ static int c_edit(struct sh_ctx *c, int argc, char **argv)
 			continue;
 		}
 	bad:
-		sh_eprintf(c, "? (h for help)\n");
+		esh_eprintf(c, "? (h for help)\n");
 	}
 	for (i = 0; i < e.n; i++)
-		sh_free(e.ln[i]);
-	sh_free(e.ln);
-	sh_free(buf);
+		esh_free(e.ln[i]);
+	esh_free(e.ln);
+	esh_free(buf);
 	return 0;
 }
 
-SH_CMD_TABLE(sh_edit_cmds,
+ESH_CMD_TABLE(esh_edit_cmds,
 	{ "edit", c_edit, "edit file - line editor (h for help inside)" },
 );
 

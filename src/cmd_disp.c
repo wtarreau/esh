@@ -1,7 +1,7 @@
 /*
  * esh - the "disp" command: drawing with espux's graphics (the same as
  * ebasic's) on the selected output, the display that the port registers
- * (sh_disp_device(); "lcd" on the ODROID-GO), shown after each command,
+ * (esh_disp_device(); "lcd" on the ODROID-GO), shown after each command,
  * or a PNG picture:
  *
  *   disp                          width and height of the output
@@ -33,11 +33,11 @@
  * glyphs of espux's fonts (accents, degrees, boxes...).
  *
  * The console may also be drawn on the display (the port's "ctty lcd"),
- * in the same pixels, with espux's terminal: sh_disp_con_*().
+ * in the same pixels, with espux's terminal: esh_disp_con_*().
  */
 #include "sh_priv.h"
 
-#if SH_DISP
+#if ESH_DISP
 #include "espux_gfx.h"
 #include "espux_png.h"
 #include "espux_vt.h"
@@ -56,10 +56,10 @@ struct pic {
 	int fg, bg;                     /* indexes; bg -1: none */
 };
 
-static const struct sh_display *dev;
+static const struct esh_display *dev;
 static struct pic dpic, opic;           /* the display's, the picture's */
 static struct pic *cur;                 /* the output, NULL: the display */
-static char oname[SH_PATH_MAX];
+static char oname[ESH_PATH_MAX];
 static int scale = 1, fh = 16, lit;
 
 /* the console on the display */
@@ -67,7 +67,7 @@ static struct ux_vt vt;
 static int vt_on;
 static unsigned vt_u, vt_left, vt_lead; /* UTF-8 sequence being decoded */
 
-void sh_disp_device(const struct sh_display *d)
+void esh_disp_device(const struct esh_display *d)
 {
 	dev = d;
 }
@@ -97,7 +97,7 @@ static int pic_alloc(struct pic *p, int w, int h, int bpp)
 {
 	long pal = (4L << bpp);
 
-	p->pal = sh_malloc(pal + ux_fb_size(w, h, bpp));
+	p->pal = esh_malloc(pal + ux_fb_size(w, h, bpp));
 	if (!p->pal)
 		return -1;
 	p->px = (uint8_t *)p->pal + pal;
@@ -139,7 +139,7 @@ static int pic_new(struct pic *p, int w, int h, int show, int maxbpp)
 
 static void pic_free(struct pic *p)
 {
-	sh_free(p->pal);
+	esh_free(p->pal);
 	p->pal = NULL;
 	p->px = NULL;
 }
@@ -147,18 +147,18 @@ static void pic_free(struct pic *p)
 /* the display's picture, made on first use; NULL if none (said on c
  * when given)
  */
-static struct pic *display(struct sh_ctx *c)
+static struct pic *display(struct esh_ctx *c)
 {
 	if (dpic.px)
 		return &dpic;
 	if (!dev) {
 		if (c)
-			sh_eprintf(c, "disp: no display: \"disp output png file.png\" first\n");
+			esh_eprintf(c, "disp: no display: \"disp output png file.png\" first\n");
 		return NULL;
 	}
 	if (pic_new(&dpic, dev->w, dev->h, 1, dev->bpp == 1 ? 1 : 8)) {
 		if (c)
-			sh_eprintf(c, "disp: out of memory\n");
+			esh_eprintf(c, "disp: out of memory\n");
 		return NULL;
 	}
 	return &dpic;
@@ -167,7 +167,7 @@ static struct pic *display(struct sh_ctx *c)
 /* a color name or 0xRRGGBB as an index; -2 if invalid (printed), -1 for
  * "none" when allowed
  */
-static int color(struct sh_ctx *c, struct pic *p, const char *s, int none)
+static int color(struct esh_ctx *c, struct pic *p, const char *s, int none)
 {
 	static const struct { const char *name; uint32_t rgb; } names[] = {
 		{ "black", 0x000000 }, { "white", 0xffffff }, { "red", 0xff0000 },
@@ -177,7 +177,7 @@ static int color(struct sh_ctx *c, struct pic *p, const char *s, int none)
 	};
 	unsigned i;
 	uint32_t rgb;
-	sh_int v;
+	esh_int v;
 	int k;
 
 	if (none && !strcmp(s, "none"))
@@ -186,10 +186,10 @@ static int color(struct sh_ctx *c, struct pic *p, const char *s, int none)
 		;
 	if (i < sizeof(names) / sizeof(names[0]))
 		rgb = names[i].rgb;
-	else if (!sh_parse_int(s, &v) && v >= 0 && v <= 0xffffff)
+	else if (!esh_parse_int(s, &v) && v >= 0 && v <= 0xffffff)
 		rgb = v;
 	else {
-		sh_eprintf(c, "disp: color: a name (red...) or 0xRRGGBB: %s\n", s);
+		esh_eprintf(c, "disp: color: a name (red...) or 0xRRGGBB: %s\n", s);
 		return -2;
 	}
 	if (p->fb.bpp == 1)
@@ -206,13 +206,13 @@ static int color(struct sh_ctx *c, struct pic *p, const char *s, int none)
 }
 
 /* n integer arguments */
-static int ints(struct sh_ctx *c, char **argv, int n, int *v)
+static int ints(struct esh_ctx *c, char **argv, int n, int *v)
 {
-	sh_int x;
+	esh_int x;
 	int i;
 
 	for (i = 0; i < n; i++) {
-		if (sh_arg_int(c, argv[i], &x))
+		if (esh_arg_int(c, argv[i], &x))
 			return -1;
 		v[i] = x;
 	}
@@ -222,7 +222,7 @@ static int ints(struct sh_ctx *c, char **argv, int n, int *v)
 /* optional colors after the numbers: col[0] (default fg), col[1]
  * (default def1, -3: col[0])
  */
-static int colors(struct sh_ctx *c, struct pic *p, char **argv, int n, int *col, int def1)
+static int colors(struct esh_ctx *c, struct pic *p, char **argv, int n, int *col, int def1)
 {
 	col[0] = p->fg;
 	col[1] = def1;
@@ -248,31 +248,31 @@ static int decimal(const char *s)
 
 static int png_out(void *f, const void *buf, int n)
 {
-	return port_fs_write(f, buf, n) == n ? 0 : -1;
+	return esh_port_fs_write(f, buf, n) == n ? 0 : -1;
 }
 
 /* writes picture p to file name */
-static int save(struct sh_ctx *c, struct pic *p, const char *name)
+static int save(struct esh_ctx *c, struct pic *p, const char *name)
 {
-	char path[SH_PATH_MAX];
+	char path[ESH_PATH_MAX];
 	void *f;
 	ux_err_t e;
 
-	if (!sh_path(c, name, path, sizeof(path)) || !(f = port_fs_open(path, "w"))) {
-		sh_eprintf(c, "disp: cannot write %s\n", name);
+	if (!esh_path(c, name, path, sizeof(path)) || !(f = esh_port_fs_open(path, "w"))) {
+		esh_eprintf(c, "disp: cannot write %s\n", name);
 		return 1;
 	}
 	e = ux_png_write(png_out, f, p->px, p->fb.w, p->fb.h, p->fb.w, p->fb.bpp, p->pal);
-	port_fs_close(f);
+	esh_port_fs_close(f);
 	if (e != UX_OK) {
-		sh_eprintf(c, "disp: cannot write %s\n", name);
+		esh_eprintf(c, "disp: cannot write %s\n", name);
 		return 1;
 	}
 	return 0;
 }
 
 /* the picture being drawn written, back to the display */
-static int close_png(struct sh_ctx *c)
+static int close_png(struct esh_ctx *c)
 {
 	int r;
 
@@ -285,46 +285,46 @@ static int close_png(struct sh_ctx *c)
 }
 
 /* disp output [lcd | png file.png [w [h]] | close] */
-static int output(struct sh_ctx *c, int argc, char **argv)
+static int output(struct esh_ctx *c, int argc, char **argv)
 {
 	int v[2] = { 320, 240 }, n = argc - 3;
 
 	if (argc == 2) {
 		if (cur)
-			sh_printf(c, "png %s %dx%d\n", oname, cur->fb.w, cur->fb.h);
+			esh_printf(c, "png %s %dx%d\n", oname, cur->fb.w, cur->fb.h);
 		else
-			sh_puts(c, dev ? "lcd\n" : "none\n");
+			esh_puts(c, dev ? "lcd\n" : "none\n");
 		return 0;
 	}
 	if (!strcmp(argv[2], "close") && argc == 3) {
 		if (cur != &opic) {
-			sh_eprintf(c, "disp: no picture being drawn\n");
+			esh_eprintf(c, "disp: no picture being drawn\n");
 			return 1;
 		}
 		return close_png(c);
 	}
 	if (!strcmp(argv[2], "lcd") && argc == 3) {
 		if (!dev) {
-			sh_eprintf(c, "disp: no display\n");
+			esh_eprintf(c, "disp: no display\n");
 			return 1;
 		}
 		return close_png(c);
 	}
 	if (strcmp(argv[2], "png") || n < 1 || n > 3)
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	if (ints(c, argv + 4, n - 1, v) || v[0] < 1 || v[1] < 1 || v[0] > 4096 || v[1] > 4096) {
-		sh_eprintf(c, "disp: output png file.png [width [height]]\n");
+		esh_eprintf(c, "disp: output png file.png [width [height]]\n");
 		return 1;
 	}
 	if (strlen(argv[3]) >= sizeof(oname)) {
-		sh_eprintf(c, "disp: name too long\n");
+		esh_eprintf(c, "disp: name too long\n");
 		return 1;
 	}
 	/* a picture already drawn is written first */
 	if (close_png(c))
 		return 1;
 	if (pic_new(&opic, v[0], v[1], 0, 8)) {
-		sh_eprintf(c, "disp: out of memory\n");
+		esh_eprintf(c, "disp: out of memory\n");
 		return 1;
 	}
 	strcpy(oname, argv[3]);
@@ -333,7 +333,7 @@ static int output(struct sh_ctx *c, int argc, char **argv)
 }
 
 /* the commands which draw, on picture p */
-static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char **argv)
+static int draw(struct esh_ctx *c, struct pic *p, const char *sub, int argc, char **argv)
 {
 	int v[4], col[2], i, n = argc - 2;
 	int16_t *seeds;
@@ -374,15 +374,15 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 	} else if (!strcmp(sub, "fill") && n >= 2 && n <= 4) {
 		if (ints(c, argv + 2, 2, v) || colors(c, p, argv + 4, n - 2, col, -3))
 			return 1;
-		seeds = sh_malloc(PAINT_SEEDS * sizeof(*seeds));
+		seeds = esh_malloc(PAINT_SEEDS * sizeof(*seeds));
 		if (!seeds) {
-			sh_eprintf(c, "disp: out of memory\n");
+			esh_eprintf(c, "disp: out of memory\n");
 			return 1;
 		}
 		i = ux_gfx_paint(f, v[0], v[1], col[0], col[1], seeds, PAINT_SEEDS);
-		sh_free(seeds);
+		esh_free(seeds);
 		if (i != UX_OK) {
-			sh_eprintf(c, "disp: fill: shape too complex, partly filled\n");
+			esh_eprintf(c, "disp: fill: shape too complex, partly filled\n");
 			return 1;
 		}
 	} else if (!strcmp(sub, "text") && n >= 3) {
@@ -395,7 +395,7 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 			v[0] = ux_gfx_text(f, v[0], v[1], argv[i], strlen(argv[i]), 1, fh, scale, p->fg, p->bg);
 		}
 	} else if (!strcmp(sub, "seg7") && n >= 3) {
-		sh_int u = -1;
+		esh_int u = -1;
 		const char *q;
 		int k = 0, a = 2;
 
@@ -403,8 +403,8 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 		 * being set
 		 */
 		if (!strcmp(argv[2], "-u")) {
-			if (n < 5 || sh_arg_int(c, argv[3], &u))
-				return n < 5 ? sh_usage(c, argv[0]) : 1;
+			if (n < 5 || esh_arg_int(c, argv[3], &u))
+				return n < 5 ? esh_usage(c, argv[0]) : 1;
 			a = 4;
 		}
 		if (ints(c, argv + a, 2, v))
@@ -424,16 +424,16 @@ static int draw(struct sh_ctx *c, struct pic *p, const char *sub, int argc, char
 		if (ints(c, argv + 2, 2, v))
 			return 1;
 		if ((v[0] = ux_gfx_get(f, v[0], v[1])) < 0) {
-			sh_eprintf(c, "disp: point outside\n");
+			esh_eprintf(c, "disp: point outside\n");
 			return 1;
 		}
-		sh_printf(c, "0x%06lx\n", (unsigned long)p->pal[v[0]]);
+		esh_printf(c, "0x%06lx\n", (unsigned long)p->pal[v[0]]);
 	} else
-		return sh_usage(c, argv[0]);
+		return esh_usage(c, argv[0]);
 	return 0;
 }
 
-static int c_disp(struct sh_ctx *c, int argc, char **argv)
+static int c_disp(struct esh_ctx *c, int argc, char **argv)
 {
 	const char *sub = argc > 1 ? argv[1] : "";
 	struct pic *p;
@@ -442,21 +442,21 @@ static int c_disp(struct sh_ctx *c, int argc, char **argv)
 	lock(1);
 	if (argc == 1) {
 		if (cur)
-			sh_printf(c, "%d %d\n", cur->fb.w, cur->fb.h);
+			esh_printf(c, "%d %d\n", cur->fb.w, cur->fb.h);
 		else if (dev)
-			sh_printf(c, "%d %d\n", dev->w, dev->h);
+			esh_printf(c, "%d %d\n", dev->w, dev->h);
 		else
-			r = !!sh_eprintf(c, "disp: no output\n");
+			r = !!esh_eprintf(c, "disp: no output\n");
 	} else if (!strcmp(sub, "output")) {
 		r = output(c, argc, argv);
 	} else if (!strcmp(sub, "size") && n == 1) {
 		if (ints(c, argv + 2, 1, v) || v[0] < 1 || v[0] > 8)
-			r = !!sh_eprintf(c, "disp: size 1 to 8\n");
+			r = !!esh_eprintf(c, "disp: size 1 to 8\n");
 		else
 			scale = v[0];
 	} else if (!strcmp(sub, "font") && n == 1) {
 		if (strcmp(argv[2], "8") && strcmp(argv[2], "16"))
-			r = !!sh_eprintf(c, "disp: font 8 or 16\n");
+			r = !!esh_eprintf(c, "disp: font 8 or 16\n");
 		else
 			fh = argv[2][0] == '8' ? 8 : 16;
 	} else if (!(p = cur ? cur : display(c))) {
@@ -481,7 +481,7 @@ static int c_disp(struct sh_ctx *c, int argc, char **argv)
 
 /* ---- the console on the display ---- */
 
-int sh_disp_con_open(int font_h)
+int esh_disp_con_open(int font_h)
 {
 	int r = -1;
 
@@ -497,7 +497,7 @@ int sh_disp_con_open(int font_h)
 	return r;
 }
 
-void sh_disp_con_close(void)
+void esh_disp_con_close(void)
 {
 	vt_on = 0;
 }
@@ -505,7 +505,7 @@ void sh_disp_con_close(void)
 /* UTF-8 (or Latin-1 where it is not) to CP437, the control characters
  * and escape sequences kept as they are
  */
-int sh_disp_con_write(const void *buf, int len)
+int esh_disp_con_write(const void *buf, int len)
 {
 	const unsigned char *s = buf;
 	unsigned char out[64];
@@ -545,7 +545,7 @@ int sh_disp_con_write(const void *buf, int len)
 	return len;
 }
 
-void sh_disp_con_cursor(int on)
+void esh_disp_con_cursor(int on)
 {
 	if (!vt_on || vt.hidden)
 		return;
@@ -554,17 +554,17 @@ void sh_disp_con_cursor(int on)
 	lock(0);
 }
 
-int sh_disp_con_reply(void)
+int esh_disp_con_reply(void)
 {
 	return vt_on ? ux_vt_reply(&vt) : -1;
 }
 
-int sh_disp_con_cols(void)
+int esh_disp_con_cols(void)
 {
 	return vt_on ? vt.cols : -1;
 }
 
-SH_CMD_TABLE(sh_disp_cmds,
+ESH_CMD_TABLE(esh_disp_cmds,
 	{ "disp", c_disp, "disp [sub-command] - drawing on the display or in a PNG file:\n"
 	  "  disp                          width and height of the output\n"
 	  "  disp output                   prints it: lcd, png file WxH, none\n"
