@@ -226,6 +226,13 @@ Useful helpers (all in "sh.h"):
     to pass to the "esh_port_fs_*()" functions
   - "esh_getvar()", "esh_setvar()", "esh_setvar_int()", "esh_arg_int()",
     "esh_eval()"
+  - options: "esh_getopt(c, &g, argc, argv, "vp:")" as POSIX's getopt()
+    (grouped flags, values glued or apart, "--"), its state in a
+    "struct esh_getopt" of the caller rather than in globals, since
+    several shells run at once; unknown options and missing values are
+    reported, then '?' returned. esh's commands with options use it,
+    so they behave the same (but echo, set +x, and those whose operands
+    may start with '-', as "disp seg7 -u n x y" or "telnetpw pass").
   - file descriptors: implement "struct esh_io_ops" (getch/write/seek/close)
     to expose a device (I2C, SPI, a second UART...) as a file descriptor.
     Register it with 'esh_fd_new(c, "5" or varname, io)'. Redirections

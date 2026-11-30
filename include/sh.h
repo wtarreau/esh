@@ -166,6 +166,34 @@ int  esh_parse_int(const char *s, esh_int *v);          /* 0x.., 0b.., 0.., deci
 int  esh_eval(struct esh_ctx *c, const char *expr, esh_int *v);
 int  esh_arg_int(struct esh_ctx *c, const char *s, esh_int *v);  /* expression, prints errors */
 
+/* options of a command, as POSIX's getopt() but with its state in g, so
+ * that shells running at once do not mix theirs:
+ *
+ *     struct esh_getopt g = ESH_GETOPT_INIT;
+ *
+ *     while ((o = esh_getopt(c, &g, argc, argv, "vp:")) != -1)
+ *         switch (o) {
+ *         case 'v': verbose = 1; break;
+ *         case 'p': port = g.arg; break;
+ *         default:  return esh_usage(c, argv[0]);
+ *         }
+ *     ... the operands from argv[g.ind] ...
+ *
+ * spec lists the letters, ':' after those taking a value ("-p 80" or
+ * "-p80"). Flags may be grouped ("-vq"). The options end at the first
+ * operand, at "-" alone (an operand) or after "--" (skipped). Returns
+ * the letter, -1 at the end, or '?' after printing "cmd: unknown option
+ * -x" or "cmd: -x needs a value". g.ind may start beyond 1, after
+ * operands which come first.
+ */
+struct esh_getopt {
+	int ind;                /* the next argument */
+	const char *arg;        /* the value of the option returned */
+	int pos;                /* in a group of flags: the next letter */
+};
+#define ESH_GETOPT_INIT { 1, NULL, 0 }
+int  esh_getopt(struct esh_ctx *c, struct esh_getopt *g, int argc, char **argv, const char *spec);
+
 #if ESH_DISP
 /* a display for "disp" (cmd_disp.c), w x h pixels: draw() sends a
  * rectangle of the framebuffer of palette indexes (bpp 4 or 8, fb_w

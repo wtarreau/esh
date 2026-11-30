@@ -317,6 +317,51 @@ int esh_arg_int(struct esh_ctx *c, const char *s, esh_int *v)
 	return esh_eval(c, s, v);
 }
 
+int esh_getopt(struct esh_ctx *c, struct esh_getopt *g, int argc, char **argv, const char *spec)
+{
+	const char *a, *p;
+	int o;
+
+	g->arg = NULL;
+	if (!g->pos) {
+		if (g->ind >= argc)
+			return -1;
+		a = argv[g->ind];
+		if (a[0] != '-' || !a[1])
+			return -1;
+		if (a[1] == '-' && !a[2]) {
+			g->ind++;
+			return -1;
+		}
+		g->pos = 1;
+	}
+	a = argv[g->ind];
+	o = (unsigned char)a[g->pos++];
+	p = o != ':' ? strchr(spec, o) : NULL;
+	if (!a[g->pos]) {
+		g->ind++;
+		g->pos = 0;
+	}
+	if (!p) {
+		esh_eprintf(c, "%s: unknown option -%c\n", argv[0], o);
+		return '?';
+	}
+	if (p[1] != ':')
+		return o;
+	/* the value: the rest of this argument, or the next one */
+	if (g->pos) {
+		g->arg = a + g->pos;
+		g->ind++;
+		g->pos = 0;
+	} else if (g->ind < argc)
+		g->arg = argv[g->ind++];
+	else {
+		esh_eprintf(c, "%s: -%c needs a value\n", argv[0], o);
+		return '?';
+	}
+	return o;
+}
+
 void esh_hexdump(struct esh_ctx *c, unsigned long addr, const void *buf, int len)
 {
 	const unsigned char *p = buf;
