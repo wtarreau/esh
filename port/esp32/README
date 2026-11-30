@@ -63,6 +63,28 @@ git):
 These files only apply when sdkconfig is created ("set-target" removes
 it); afterwards, "idf.py menuconfig" changes the settings.
 
+ESP32-S2 (USB console)
+----------------------
+
+The ESP32-S2 has no USB-serial chip nor the USB Serial/JTAG port of the
+C3/S3: boards like the Olimex ESP32-S2-DevKit-LiPo-USB wire its USB OTG
+port to the connector. The console is then a CDC-ACM serial port made
+by the ROM's driver (/dev/ttyACM0 on Linux), which sdkconfig.defaults.
+esp32s2 selects. Its build is kept apart from the ESP32 one:
+
+    tools/build-s2.sh               # in build-s2/, its own sdkconfig
+    esptool.py --chip esp32s2 -p /dev/ttyACM0 write_flash 0x0 \
+        build-s2/esh-s2-full.bin
+    picocom /dev/ttyACM0            # any speed
+
+The first time, the chip must be put in its bootloader by hand: hold
+BOOT (GPIO0) while pressing RESET; the port appears as /dev/ttyACM0.
+Afterwards esh's port resets it into the bootloader itself when
+esptool asks, like a USB-serial chip, and "tools/build-s2.sh flash"
+works too. The port disappears and comes back at each reset, so a
+terminal may have to be started again. The Olimex board has a WS2812
+LED on GPIO18: "ws2812 18 002000" lights it green.
+
 ODROID-GO launcher
 ------------------
 
@@ -101,8 +123,9 @@ it.
 Consoles
 --------
 
-A shell runs on the console (UART0, or the USB Serial/JTAG port of the
-C3/S3/C6), and a script named "autorun" runs there at startup.
+A shell runs on the console (UART0, the USB Serial/JTAG port of the
+C3/S3/C6, or CDC-ACM on the S2's USB), and a script named "autorun"
+runs there at startup.
 
 Each telnet client gets its own shell (2 at once by default), with its
 own variables and current directory, as soon as the board has an address:

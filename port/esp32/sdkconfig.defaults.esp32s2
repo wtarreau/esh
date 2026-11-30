@@ -1,0 +1,8 @@
+# ESP32-S2 (applied by ESP-IDF for this target, after sdkconfig.defaults):
+# its USB OTG port is the console, a CDC-ACM serial port made by the ROM's
+# driver (/dev/ttyACM0 on Linux), which also resets the chip into its
+# bootloader when esptool asks, as with a USB-serial chip; a large receive
+# buffer for pasted text
+CONFIG_ESP_CONSOLE_USB_CDC=y
+CONFIG_ESP_CONSOLE_USB_CDC_RX_BUF_SIZE=4096
+CONFIG_ESH_CONSOLE_USB=y

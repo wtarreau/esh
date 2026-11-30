@@ -11,17 +11,21 @@ config ESH_STACK
 
 choice ESH_CONSOLE
 	prompt "Console"
+	default ESH_CONSOLE_USB if ESP_CONSOLE_USB_CDC
 	default ESH_CONSOLE_UART
 
 config ESH_CONSOLE_UART
 	bool "UART0"
 
 config ESH_CONSOLE_USB
-	bool "USB Serial/JTAG"
-	depends on SOC_USB_SERIAL_JTAG_SUPPORTED
+	bool "USB (Serial/JTAG or CDC)"
+	depends on SOC_USB_SERIAL_JTAG_SUPPORTED || ESP_CONSOLE_USB_CDC
 	help
-	  The built-in USB port of the ESP32-C3/S3/C6... "stty" cannot
-	  change its speed.
+	  The built-in USB port of the ESP32-C3/S3/C6..., or on the ESP32-S2
+	  (and S3) the USB OTG port as a CDC-ACM serial port when ESP-IDF's
+	  console is set to "USB CDC" (Component config, ESP System
+	  Settings, Channel for console output), which sdkconfig.defaults.
+	  esp32s2 does. "stty" cannot change its speed.
 
 config ESH_CONSOLE_NONE
 	bool "none (telnet only)"
