@@ -66,7 +66,9 @@ instance "esh: no SD card" when the slot is empty, or "esh: no network"
 followed by the reason.
 
 On telnet, "exit" ends the session. On the console, "exit" just starts a
-new prompt, since the console cannot be closed.
+new prompt, since the console cannot be closed. A session whose
+connection is lost (the client closed, or silent for about 90 seconds)
+ends too, and what it ran stops as at ^C.
 
 The password travels in clear text, like everything on telnet: anybody
 who can watch the network can read it, then open a shell on the board,

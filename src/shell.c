@@ -214,6 +214,14 @@ int esh_break(struct esh_ctx *c)
 	 */
 	for (n = 0; n < 256; n++) {
 		ch = c->con->getch(c->con, 0);
+		/* the connection lost (telnet): as a ^C, else what ran there
+		 * went on for nobody, unstoppable, holding the session
+		 */
+		if (ch == ESH_EOF) {
+			c->brk = BRK_PENDING;
+			c->ta_len = 0;
+			return 1;
+		}
 		if (ch < 0)
 			break;
 		if (ch == 3) {
