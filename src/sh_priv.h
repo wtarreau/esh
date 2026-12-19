@@ -235,6 +235,8 @@ extern struct esh_cmd_table esh_http_cmds;
 #endif
 #if ESH_DISP
 extern struct esh_cmd_table esh_disp_cmds;
+/* the display's hold by shell c, if any, ended (disp show) */
+void esh_disp_release(struct esh_ctx *c);
 #endif
 #if ESH_CLOCK
 extern struct esh_cmd_table esh_time_cmds;

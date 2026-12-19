@@ -1,8 +1,8 @@
 /*
  * esh - the "disp" command: drawing with espux's graphics (the same as
  * ebasic's) on the selected output, the display that the port registers
- * (esh_disp_device(); "lcd" on the ODROID-GO), shown after each command,
- * or a PNG picture:
+ * (esh_disp_device(); "lcd" on the ODROID-GO), shown after each command
+ * unless held, or a PNG picture:
  *
  *   disp                          width and height of the output
  *   disp output                   prints it: "lcd", "png file WxH", "none"
@@ -25,6 +25,13 @@
  *                                 character n (from 0) underlined
  *   disp point x y                the color of a pixel, as 0xRRGGBB
  *   disp save file.png            the current drawing as a picture
+ *   disp hold                     this shell's drawings no longer shown...
+ *   disp show                     ...until then, all at once: a screen
+ *                                 redrawn without a blank frame between
+ *
+ * A hold ends at "show", and at the latest when the command line ends
+ * (back at the prompt, e.g. after ^C) or the shell does. Other shells'
+ * drawings are still shown, with what the holding one drew so far.
  *
  * Colors are names or 0xRRGGBB; on a black and white display (an OLED)
  * any but black is white; with 256 colors (8 bits per pixel, when
@@ -61,6 +68,7 @@ static struct pic dpic, opic;           /* the display's, the picture's */
 static struct pic *cur;                 /* the output, NULL: the display */
 static char oname[ESH_PATH_MAX];
 static int scale = 1, fh = 16, lit;
+static struct esh_ctx *holder;          /* the shell holding the display */
 
 /* the console on the display */
 static struct ux_vt vt;
@@ -76,6 +84,23 @@ static void lock(int on)
 {
 	if (dev && dev->lock)
 		dev->lock(on);
+}
+
+/* what changed on the display sent to it, the hold ended */
+static void show(void)
+{
+	holder = NULL;
+	if (dpic.pal)
+		ux_fb_flush(&dpic.fb);
+}
+
+void esh_disp_release(struct esh_ctx *c)
+{
+	if (holder != c)
+		return;
+	lock(1);
+	show();
+	lock(0);
 }
 
 static void to_display(void *arg, int x, int y, int w, int h)
@@ -449,6 +474,10 @@ static int c_disp(struct esh_ctx *c, int argc, char **argv)
 			r = !!esh_eprintf(c, "disp: no output\n");
 	} else if (!strcmp(sub, "output")) {
 		r = output(c, argc, argv);
+	} else if (!strcmp(sub, "hold") && !n) {
+		holder = c;
+	} else if (!strcmp(sub, "show") && !n) {
+		show();
 	} else if (!strcmp(sub, "size") && n == 1) {
 		if (ints(c, argv + 2, 1, v) || v[0] < 1 || v[0] > 8)
 			r = !!esh_eprintf(c, "disp: size 1 to 8\n");
@@ -472,7 +501,7 @@ static int c_disp(struct esh_ctx *c, int argc, char **argv)
 		r = save(c, p, argv[2]);
 	} else {
 		r = draw(c, p, sub, argc, argv);
-		if (p == &dpic)
+		if (p == &dpic && holder != c)
 			ux_fb_flush(&p->fb);
 	}
 	lock(0);
@@ -586,6 +615,8 @@ ESH_CMD_TABLE(esh_disp_cmds,
 	  "  disp seg7 [-u n] x y text...  7-segment digits, character n underlined\n"
 	  "  disp point x y                the color of a pixel, as 0xRRGGBB\n"
 	  "  disp save file.png            the drawing as a picture\n"
+	  "  disp hold                     drawings not shown...\n"
+	  "  disp show                     ...until then, all at once (no blank frame)\n"
 	  "Colors: names or 0xRRGGBB." },
 );
 

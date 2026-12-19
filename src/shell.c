@@ -144,6 +144,9 @@ void esh_destroy(struct esh_ctx *c)
 		return;
 	for (i = 0; i < ESH_MAX_FD; i++)
 		esh_fd_set(c, i, NULL);
+#if ESH_DISP
+	esh_disp_release(c);
+#endif
 	esh_vars_free(c);
 	esh_free(c->cin);
 	exec_drop(c);
@@ -440,6 +443,10 @@ int esh_repl(struct esh_ctx *c)
 	/* a new session after "exit" */
 	c->flow = FL_NONE;
 	while (c->flow != FL_EXIT) {
+#if ESH_DISP
+		/* a hold never outlives its command line, nor autorun */
+		esh_disp_release(c);
+#endif
 		ps = esh_getvar(c, acc.len ? "PS2" : "PS1");
 		n = esh_readline(c, ps ? ps : "", line, ESH_LINE_MAX, NULL);
 		if (n == -2) {

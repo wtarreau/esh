@@ -926,6 +926,9 @@ disp [subcommand...]
                                     underlined, e.g. the digit being set
       point x y                     prints the color of a pixel
       save file.png                 what is drawn, as a picture
+      hold                          this shell's drawings no longer
+                                    shown on the display...
+      show                          ...until then, all at once
     Colors are names (black, white, red, green, blue, yellow, cyan,
     magenta, gray, darkgray, orange) or 0xRRGGBB; with enough memory
     (256 colors) each gets its exact color, else the nearest of 16. On
@@ -937,6 +940,12 @@ disp [subcommand...]
     shells: a picture is best drawn by one job from "output png" to
     "output close". Without display (Unix), only pictures. "lcd"
     drives the display itself, "ctty lcd" puts the console on it.
+    Each drawing is shown at once, so a screen redrawn with "clear"
+    first flashes blank; between "hold" and "show" the drawings go to
+    memory only and appear together. The hold ends at "show", or else
+    back at the prompt (after ^C too) or when its shell ends; other
+    shells' drawings still show meanwhile.
+        disp hold; disp clear; disp seg7 0 5 "$(date +%H:%M)"; disp show
         disp clear; disp size 8
         disp text 0 56 "$(date +%H:%M)"
         disp size 1; disp seg7 0 5 "$(date +%H:%M)"   # a 128x32 OLED

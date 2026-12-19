@@ -1,6 +1,8 @@
 # drawing with "disp" in a PNG file (no display on Unix)
 disp; echo "status $?"
 disp clear; echo "status $?"
+disp hold; echo "status $?"; disp show; echo "status $?"
+disp hold x; echo "status $?"
 disp output png pic.png 64 40
 disp
 disp color white 0x123456
