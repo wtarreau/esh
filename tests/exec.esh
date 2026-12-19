@@ -1,12 +1,13 @@
-# "exec file [args]": the file replaces the script being run, at the
-# same level; only a file that cannot be loaded lets the script go on
+# "exec name [args]": the file or function runs in place of the shell,
+# at its level, and the shell ends with it; only a name which cannot be
+# loaded lets the script go on. Each case runs in a program (a shell of
+# its own) so that this test goes on, until its own "exec" at the end.
 echo 'echo "two $# [$1] [$2]"; exec three.esh; echo "not reached two"' > two.esh
 echo 'echo "three inherits $# [$1] [$2]"; return 3' > three.esh
-echo 'echo "sub starts"; exec empty.esh; echo "not reached sub"' > sub.esh
 echo -n > empty.esh
-echo 'echo inner; exec cap2.esh; echo "not reached cap"' > cap.esh
 echo 'echo "cap2 runs"' > cap2.esh
-echo 'echo "main $# [$1]"
+printf '#!esh
+echo "main $# [$1]"
 f() {
 	for i in 1 2 3; do
 		echo "f $i"
@@ -15,25 +16,33 @@ f() {
 	echo "not reached f"
 }
 exec nope.esh; echo "missing file: status $?, main goes on"
-. sub.esh; echo "empty file ended sub, status $?"
 f
-echo "not reached main"' > main.esh
-. main.esh a1
-echo "after main: status $?"
-v=$(exec cap.esh; echo "not reached capture")
+echo "not reached main"
+' > main
+main a1; echo "after main: status $?"
+# from a sourced file too: the shell ends, not only the file
+echo 'echo "sub2 starts"; exec empty.esh; echo "not reached sub2"' > sub2.esh
+printf '#!esh\n. sub2.esh; echo "not reached sub"\n' > sub
+sub; echo "empty file ended sub, status $?"
+v=$(echo inner; exec cap2.esh; echo "not reached capture")
 echo "captured [$v]"
 exec 2>&1
 echo 'echo before; if true; then echo x' > bad.esh
-echo 'exec bad.esh; echo "not reached: bad.esh replaced it"' > b.esh
-. b.esh; echo "bad.esh: status $?"
+printf '#!esh\nexec bad.esh; echo "not reached: bad.esh replaced it"\n' > b
+b; echo "bad.esh: status $?"
 
-# a function: called in place of the script, at its level (a tail call)
-echo 'f() { echo "f $# [$1] [$2]"; local l=1; echo "local $l"; return 4; echo "not reached f"; }
+# a function: called in place of the shell, at its level (a tail call)
+printf '#!esh
+f() { echo "f $# [$1] [$2]"; local l=1; echo "local $l"; return 4; echo "not reached f"; }
 g() { exec f 9 "8 7"; echo "not reached g"; }
 g
-echo "not reached fn.esh"' > fn.esh
-. fn.esh a1 a2; echo "after fn.esh: status $?"
-echo 'h() { unset -f h; echo "h runs, unset meanwhile"; }; exec h' > fn2.esh
-. fn2.esh; type h >/dev/null 2>&1 || echo "h is gone"
+echo "not reached fn"
+' > fn
+fn a1 a2; echo "after fn: status $?"
+printf '#!esh\nh() { unset -f h; echo "h runs, unset meanwhile"; }; exec h\n' > fn2
+fn2
 exec nofunc.esh; echo "neither a function nor a file: status $?"
 exec 3>out.txt; echo "redirections still work" >&3; exec 3>&-; cat out.txt
+# this shell's turn
+exec cap2.esh
+echo "not reached: the shell ended"

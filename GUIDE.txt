@@ -183,9 +183,7 @@ written by a script and read back by "autorun":
 
 A large program can be split into scripts that hand over to each other
 with "exec" (a menu, then the clock), without the nesting levels that
-"." takes. An "autorun" which loads functions and starts the program,
-". alarm; exec main", leaves one more level to the program than ". alarm;
-main".
+"." takes.
 
 An "autorun" script that runs forever keeps the console busy: ^C on the
 console stops it, and "rm autorun" then removes it. On a board with
@@ -1029,20 +1027,23 @@ exec redirections...
 exec function|file [args...]
     With only redirections, makes them permanent for the session: opens
     or closes descriptors. With a name, runs the function of that name,
-    or else the file, in place of the script being run (the file
-    sourced, "autorun", the line typed, a "$(..)"): at the same level,
-    so no nesting is added, and the rest of the script, its loops and
-    functions are left. A function is called as usual, with the
-    arguments given (a tail call); a file gets them, or keeps the
-    script's own without any, and an empty one just ends the script.
+    or else the file, in place of the shell, as on Unix: at the level of
+    the line typed (or of the program, or of the "$(..)"), so no nesting
+    is added, the rest of the line, its loops and functions are left,
+    and the shell ends with it, however it ends (^C and "kill"
+    included), with its status: nothing it loaded stays in a shell going
+    on. The console then starts a new shell (see "What is loaded, what
+    is kept"), a telnet session closes. A function is called as usual,
+    with the arguments given (a tail call); a file gets them, or keeps
+    the script's own without any, and an empty one just ends the shell.
     Only if there is no such function and the file cannot be read does
     the script go on, with status 1; a file's syntax error shows when it
-    runs.
+    runs. To keep a program's variables and functions at hand after it
+    stops, for debugging, source it instead: ". alarm".
         exec 3> log                  # open log on descriptor 3
         exec {in}< data              # open on a free descriptor, in $in
         exec 3>&- {in}<&-            # close both
         exec clock.esh               # from "autorun": the clock instead
-        . alarm; exec main           # main at the level of "autorun"
         [ -f setup.esh ] && exec setup.esh || exec main.esh
 
 exit [n]

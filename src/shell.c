@@ -607,10 +607,12 @@ void esh_run_exec(struct esh_ctx *c)
 	int sargc = c->argc;
 	char **sargv = c->argv, **argv, **held = NULL;
 	struct esh_func *fn;
+	int done = 0;
 	char *text;
 
 	/* the script may itself "exec" another one */
 	while (c->flow == FL_EXEC && !c->err) {
+		done = 1;
 		fn = c->exec_fn;
 		if (fn) {
 			/* a function: called as usual (its own arguments and
@@ -658,6 +660,12 @@ void esh_run_exec(struct esh_ctx *c)
 	c->argv = sargv;
 	esh_free(held);
 	exec_drop(c);
+	/* what "exec" ran replaced the shell, which ends with it, however
+	 * it ended (^C, "kill" included): nothing it loaded is left behind
+	 * in a shell going on. The console's makes a new shell.
+	 */
+	if (done)
+		c->flow = FL_EXIT;
 }
 
 /* a file run as part of the command line going on ("."): its errors and

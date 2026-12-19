@@ -1,13 +1,13 @@
 main 1 [a1]
 nope.esh: cannot open
 missing file: status 1, main goes on
-sub starts
-empty file ended sub, status 0
 f 1
 f 2
 two 2 [x] [y z]
 three inherits 2 [x] [y z]
 after main: status 3
+sub2 starts
+empty file ended sub, status 0
 captured [inner
 cap2 runs]
 before
@@ -15,10 +15,10 @@ syntax error: unexpected end of file
 bad.esh: status 2
 f 2 [9] [8 7]
 local 1
-after fn.esh: status 4
+after fn: status 4
 h runs, unset meanwhile
-h is gone
 nofunc.esh: cannot open
 neither a function nor a file: status 1
 redirections still work
+cap2 runs
 [exit 0]
