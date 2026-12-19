@@ -385,13 +385,13 @@ static int tel_write(struct esh_stream *s, const void *buf, int len)
 	int n, done = 0;
 
 	if (!t->binary)
-		return esh_port_sock_send(t->sock, buf, len);
+		return esh_port_sock_send(t->sock, buf, len, -1, NULL, NULL);
 	/* 255 is telnet's IAC: sent twice */
 	while (done < len) {
 		e = memchr(p + done, 255, len - done);
 		n = e ? e - (p + done) + 1 : len - done;
-		if (esh_port_sock_send(t->sock, p + done, n) != n ||
-		    (e && esh_port_sock_send(t->sock, e, 1) != 1))
+		if (esh_port_sock_send(t->sock, p + done, n, -1, NULL, NULL) != n ||
+		    (e && esh_port_sock_send(t->sock, e, 1, -1, NULL, NULL) != 1))
 			return -1;
 		done += n;
 	}
@@ -413,7 +413,7 @@ static int tel_ctl(struct esh_stream *s, int op, long *val)
 		nego[4] = 254;
 	}
 	t->binary = 0;
-	esh_port_sock_send(t->sock, nego, sizeof(nego));
+	esh_port_sock_send(t->sock, nego, sizeof(nego), -1, NULL, NULL);
 	t->binary = *val != 0;
 	return 0;
 }
@@ -468,7 +468,7 @@ static void session_task(void *arg)
 	struct tsession *t = arg;
 	struct esh_ctx *c;
 
-	esh_port_sock_send(t->sock, nego, sizeof(nego));
+	esh_port_sock_send(t->sock, nego, sizeof(nego), -1, NULL, NULL);
 	if (!tel_login(t) && (c = esh_new_shell(&t->s))) {
 		banner(c);
 		esh_repl(c);
@@ -499,7 +499,7 @@ static void telnet_task(void *arg)
 				xSemaphoreGive(sessions);
 		}
 		if (!t) {
-			esh_port_sock_send(sock, "esh: too many sessions\r\n", 24);
+			esh_port_sock_send(sock, "esh: too many sessions\r\n", 24, -1, NULL, NULL);
 			esh_port_sock_close(sock);
 			continue;
 		}

@@ -20,7 +20,11 @@ those functions and runs one shell context per console.
            "esh_port_fs_mkdir/rmdir/stat/list/info"
   network  "esh_port_tcp_connect/listen/accept",
            "esh_port_udp_open/sendto/recvfrom",
-           "esh_port_sock_send/recv/close" (only with "ESH_NET=1")
+           "esh_port_sock_send/recv/close" (only with "ESH_NET=1");
+           "esh_port_tcp_connect()" and "esh_port_sock_send()" take a
+           time limit and a break function (asked every 100 ms or so,
+           e.g. for ^C), returning ESH_TIMEOUT or ESH_BREAK: a host
+           which does not answer must not block the shell for minutes
 
 The core resolves the names typed by the user against the current directory
 of the context ("cd") and passes clean paths from the root of the file

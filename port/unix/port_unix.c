@@ -303,18 +303,57 @@ static void fmt_peer(const struct sockaddr_in *sa, char *buf, int len)
 	            (unsigned)(a >> 8) & 255, (unsigned)a & 255, (unsigned)ntohs(sa->sin_port));
 }
 
-int esh_port_tcp_connect(const char *host, int port)
+/* until s can be written (connected, or room to send) or failed: 1,
+ * else ESH_TIMEOUT after ms (< 0: never), ESH_BREAK as soon as brk(arg),
+ * asked every 100 ms, says so, -1
+ */
+static int wait_wr(int s, long ms, int (*brk)(void *), void *arg)
+{
+	struct pollfd p;
+	long t, sl;
+	int r;
+
+	for (t = 0;; t += sl) {
+		sl = ms >= 0 && ms - t < 100 ? ms - t : 100;
+		p.fd = s;
+		p.events = POLLOUT;
+		p.revents = 0;
+		r = poll(&p, 1, brk || ms >= 0 ? (int)sl : -1);
+		if (r > 0)
+			return 1;
+		if (r < 0 && errno != EINTR)
+			return -1;
+		if (brk && brk(arg))
+			return ESH_BREAK;
+		if (ms >= 0 && t + sl >= ms)
+			return ESH_TIMEOUT;
+	}
+}
+
+int esh_port_tcp_connect(const char *host, int port, long ms, int (*brk)(void *), void *arg)
 {
 	struct sockaddr_in sa;
-	int s;
+	socklen_t el = sizeof(int);
+	int s, fl, err = 0, r;
 
 	if (resolve(host, port, SOCK_STREAM, &sa))
 		return -1;
 	s = socket(AF_INET, SOCK_STREAM, 0);
-	if (s >= 0 && connect(s, (void *)&sa, sizeof(sa))) {
-		close(s);
-		s = -1;
+	if (s < 0)
+		return -1;
+	/* without blocking, so that it can be given up */
+	fl = fcntl(s, F_GETFL, 0);
+	fcntl(s, F_SETFL, fl | O_NONBLOCK);
+	if (connect(s, (void *)&sa, sizeof(sa))) {
+		r = errno == EINPROGRESS ? wait_wr(s, ms, brk, arg) : -1;
+		if (r == 1 && (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &el) || err))
+			r = -1;
+		if (r != 1) {
+			close(s);
+			return r;
+		}
 	}
+	fcntl(s, F_SETFL, fl);
 	return s;
 }
 
@@ -372,15 +411,24 @@ int esh_port_udp_open(int port)
 	return s;
 }
 
-int esh_port_sock_send(int s, const void *buf, int len)
+int esh_port_sock_send(int s, const void *buf, int len, long ms, int (*brk)(void *), void *arg)
 {
 	const char *p = buf;
-	int done = 0, n;
+	int done = 0, n, fl = MSG_NOSIGNAL;
 
+	/* what fits, waiting for room in between */
+	if (brk || ms >= 0)
+		fl |= MSG_DONTWAIT;
 	while (done < len) {
-		n = send(s, p + done, len - done, MSG_NOSIGNAL);
+		n = send(s, p + done, len - done, fl);
 		if (n < 0 && errno == EINTR)
 			continue;
+		if (n < 0 && (fl & MSG_DONTWAIT) && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			n = wait_wr(s, ms, brk, arg);
+			if (n == 1)
+				continue;
+			return done ? done : n;
+		}
 		if (n <= 0)
 			return done ? done : -1;
 		done += n;

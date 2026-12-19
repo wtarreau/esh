@@ -110,6 +110,7 @@ static inline void dir_close(struct dir_it *it)
 #define SOCK_DGRAM    2
 #endif
 #define MSG_NOSIGNAL  0x4000
+#define MSG_DONTWAIT  0x40
 #define TCSANOW       0
 #define TCSADRAIN     1
 #define TCSAFLUSH     2
@@ -154,6 +155,16 @@ static inline int accept(int fd, void *sa, socklen_t *len)
 static inline int setsockopt(int fd, int level, int opt, const void *val, socklen_t len)
 {
 	return __sysret(my_syscall5(__NR_setsockopt, fd, level, opt, val, len));
+}
+
+static inline int getsockopt(int fd, int level, int opt, void *val, socklen_t *len)
+{
+	return __sysret(my_syscall5(__NR_getsockopt, fd, level, opt, val, len));
+}
+
+static inline int fcntl(int fd, int cmd, long arg)
+{
+	return __sysret(my_syscall3(__NR_fcntl, fd, cmd, arg));
 }
 
 static inline ssize_t sendto(int fd, const void *buf, size_t len, int flags, const void *sa, socklen_t salen)

@@ -10,6 +10,7 @@
 
 #define ESH_EOF      (-1)
 #define ESH_TIMEOUT  (-2)
+#define ESH_BREAK    (-5)               /* stopped by the break function */
 
 #define ESH_SEEK_SET 0
 #define ESH_SEEK_CUR 1
@@ -96,13 +97,18 @@ int   esh_port_fs_list(const char *dir, int (*cb)(void *arg, const char *name, l
 int   esh_port_fs_info(const char *dir, long *total, long *used);
 
 #if ESH_NET
-/* sockets are small non-negative integers chosen by the port */
-int  esh_port_tcp_connect(const char *host, int port);
+/* sockets are small non-negative integers chosen by the port. A connect
+ * or a send gives up after ms (< 0: when the system does; for a send, ms
+ * without progress): ESH_TIMEOUT, or as soon as brk(arg), asked every
+ * 100 ms or so when not NULL, returns non-zero (e.g. esh_break() for
+ * ^C): ESH_BREAK. A send returns the bytes sent before, if any.
+ */
+int  esh_port_tcp_connect(const char *host, int port, long ms, int (*brk)(void *), void *arg);
 int  esh_port_tcp_listen(int port);
 /* returns a new socket, ESH_TIMEOUT or <0. peer receives "addr:port" */
 int  esh_port_tcp_accept(int lsock, int timeout_ms, char *peer, int peerlen);
 int  esh_port_udp_open(int port);                           /* port 0: any */
-int  esh_port_sock_send(int s, const void *buf, int len);
+int  esh_port_sock_send(int s, const void *buf, int len, long ms, int (*brk)(void *), void *arg);
 /* returns bytes, 0 when closed, ESH_TIMEOUT, or <0 */
 int  esh_port_sock_recv(int s, void *buf, int len, int timeout_ms);
 int  esh_port_udp_sendto(int s, const char *host, int port, const void *buf, int len);

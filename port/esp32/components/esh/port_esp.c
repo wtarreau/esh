@@ -493,12 +493,12 @@ ESH_CMD_TABLE(esh_fs_cmds,
 
 static int sock_ret(int r)
 {
-	return r == UX_ETIMEOUT ? ESH_TIMEOUT : r < 0 ? -1 : r;
+	return r == UX_ETIMEOUT ? ESH_TIMEOUT : r == UX_EINTR ? ESH_BREAK : r < 0 ? -1 : r;
 }
 
-int esh_port_tcp_connect(const char *host, int port)
+int esh_port_tcp_connect(const char *host, int port, long ms, int (*brk)(void *), void *arg)
 {
-	return sock_ret(ux_tcp_connect(host, port));
+	return sock_ret(ux_tcp_connect_wait(host, port, ms, brk, arg));
 }
 
 int esh_port_tcp_listen(int port)
@@ -516,9 +516,9 @@ int esh_port_udp_open(int port)
 	return sock_ret(ux_udp_open(port));
 }
 
-int esh_port_sock_send(int s, const void *buf, int len)
+int esh_port_sock_send(int s, const void *buf, int len, long ms, int (*brk)(void *), void *arg)
 {
-	return sock_ret(ux_sock_send(s, buf, len));
+	return sock_ret(ux_sock_send_wait(s, buf, len, ms, brk, arg));
 }
 
 int esh_port_sock_recv(int s, void *buf, int len, int timeout_ms)

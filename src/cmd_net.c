@@ -35,7 +35,7 @@ static int so_getc(struct esh_io *io, int timeout_ms)
 
 static int so_write(struct esh_io *io, const char *buf, int len)
 {
-	return esh_port_sock_send(((struct sockio *)io)->s, buf, len);
+	return esh_port_sock_send(((struct sockio *)io)->s, buf, len, -1, NULL, NULL);
 }
 
 static void so_close(struct esh_io *io)
@@ -78,7 +78,7 @@ static struct esh_io *tcp_connect(struct esh_ctx *c, const char *host, const cha
 
 	if (esh_port_arg(c, ps, &port))
 		return NULL;
-	s = esh_port_tcp_connect(host, port);
+	s = esh_port_tcp_connect(host, port, -1, NULL, NULL);
 	if (s < 0) {
 		esh_eprintf(c, "tcp: cannot connect to %s:%d\n", host, port);
 		return NULL;
@@ -304,7 +304,7 @@ static struct {
 static int mq_connect(void *a, const char *host, int port)
 {
 	(void)a;
-	return esh_port_tcp_connect(host, port);
+	return esh_port_tcp_connect(host, port, -1, NULL, NULL);
 }
 
 static int mq_recv(void *a, int s, void *buf, int len, int ms)
@@ -318,7 +318,7 @@ static int mq_recv(void *a, int s, void *buf, int len, int ms)
 static int mq_send(void *a, int s, const void *buf, int len)
 {
 	(void)a;
-	return esh_port_sock_send(s, buf, len);
+	return esh_port_sock_send(s, buf, len, -1, NULL, NULL);
 }
 
 static void mq_close(void *a, int s)

@@ -33,7 +33,7 @@ struct http {
 static int hc_connect(void *a, const char *host, int port)
 {
 	(void)a;
-	return esh_port_tcp_connect(host, port);
+	return esh_port_tcp_connect(host, port, -1, NULL, NULL);
 }
 
 static int hc_recv(void *a, int s, void *buf, int len, int ms)
@@ -47,7 +47,7 @@ static int hc_recv(void *a, int s, void *buf, int len, int ms)
 static int hc_send(void *a, int s, const void *buf, int len)
 {
 	(void)a;
-	return esh_port_sock_send(s, buf, len);
+	return esh_port_sock_send(s, buf, len, -1, NULL, NULL);
 }
 
 static void hc_close(void *a, int s)
@@ -490,7 +490,7 @@ static int hd_recv(void *a, int s, void *buf, int len, int ms)
 static int hd_send(void *a, int s, const void *buf, int len)
 {
 	(void)a;
-	return esh_port_sock_send(s, buf, len);
+	return esh_port_sock_send(s, buf, len, -1, NULL, NULL);
 }
 
 static void *hd_open(void *a, const char *path, long *size)
