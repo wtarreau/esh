@@ -1,0 +1,9 @@
+kill: no shell 9999
+no such shell: status 1
+kill: unknown signal: -FOO
+unknown signal: status 2
+usage: kill [-HUP|-INT|-TERM] id... - a ^C to these shells (ids from ps), HUP ends them
+no id: status 2
+hanging up
+^C
+[exit 130]

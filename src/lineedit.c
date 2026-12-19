@@ -293,9 +293,13 @@ static int le_dumb(struct esh_ctx *c, char *buf, int size)
 	int len = 0, ch;
 
 	for (;;) {
-		ch = esh_con_getc(c, -1);
-		if (ch == ESH_TIMEOUT)
-			continue;
+		/* a "kill -HUP" seen within 250 ms, ending the shell */
+		ch = esh_con_getc(c, 250);
+		if (ch == ESH_TIMEOUT) {
+			if (!c->hup)
+				continue;
+			return -1;
+		}
 		if (ch == ESH_EOF) {
 			if (!len)
 				return -1;
@@ -355,9 +359,16 @@ int esh_readline(struct esh_ctx *c, const char *prompt, char *buf, int size, con
 		esh_con_write(c, l.prompt, strlen(l.prompt));
 	}
 	for (;;) {
-		ch = esh_con_getc(c, -1);
-		if (ch == ESH_TIMEOUT)
-			continue;
+		/* a "kill -HUP" seen within 250 ms, ending the shell */
+		ch = esh_con_getc(c, 250);
+		if (ch == ESH_TIMEOUT) {
+			if (!c->hup)
+				continue;
+			le_end(&l);
+			esh_con_write(c, "\n", 1);
+			ret = -1;
+			goto end;
+		}
 		if (c->last_cr && (ch == '\n' || ch == 0)) {
 			c->last_cr = 0;
 			continue;

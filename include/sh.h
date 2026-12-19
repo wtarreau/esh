@@ -109,6 +109,8 @@ extern const char *esh_version;
 void *esh_user(struct esh_ctx *c);
 struct esh_stream *esh_console(struct esh_ctx *c);
 int  esh_exited(struct esh_ctx *c);
+/* 1 if c ended on "kill -HUP" (the console then runs "autorun" again) */
+int  esh_hungup(struct esh_ctx *c);
 int  esh_status(struct esh_ctx *c);
 
 /* commands */

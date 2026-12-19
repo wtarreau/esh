@@ -248,6 +248,7 @@ void esh_set_stack(struct esh_ctx *c, unsigned long bytes) { c->stack_max = byte
 void *esh_user(struct esh_ctx *c) { return c->user; }
 struct esh_stream *esh_console(struct esh_ctx *c) { return c->con; }
 int esh_exited(struct esh_ctx *c) { return c->flow == FL_EXIT; }
+int esh_hungup(struct esh_ctx *c) { return c->hup; }
 int esh_status(struct esh_ctx *c) { return c->status; }
 
 /* polls the console for ^C at most every 50ms; other keys are kept */
@@ -262,7 +263,7 @@ int esh_break(struct esh_ctx *c)
 	 * whose program this is
 	 */
 	for (k = c; k; k = k->up)
-		if (k->killed) {
+		if (k->killed || k->hup) {
 			k->killed = 0;
 			if (!c->brk)
 				c->brk = BRK_PENDING;
@@ -336,6 +337,9 @@ int esh_finish(struct esh_ctx *c)
 	c->err = 0;
 	c->brk = BRK_NONE;
 	c->killed = 0;
+	/* hung up: the line stopped, the shell ends */
+	if (c->hup)
+		c->flow = FL_EXIT;
 	c->running[0] = 0;
 	/* unread console input is not handed to the next command */
 	c->cin_len = c->cin_pos = 0;
@@ -806,7 +810,7 @@ void esh_shells_print(struct esh_ctx *c)
 	esh_free(rows);
 }
 
-int esh_shell_kill(int id)
+int esh_shell_kill(int id, int hup)
 {
 	struct esh_ctx *s;
 	int r = -1;
@@ -815,7 +819,11 @@ int esh_shell_kill(int id)
 	for (s = shells; s; s = s->next_shell)
 		if (s->id == id) {
 			r = s->running[0] ? 0 : 1;
-			if (!r)
+			if (hup) {
+				/* waiting at its prompt too */
+				s->hup = 1;
+				r = 0;
+			} else if (!r)
 				s->killed = 1;
 			break;
 		}

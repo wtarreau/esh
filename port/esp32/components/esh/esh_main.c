@@ -255,12 +255,14 @@ static int exists(const char *name)
  * nothing a stopped program loaded stays. Each sources "profile" (the
  * console's settings: ^C there only stops the file); the first one also
  * runs "autorun" in its place, "exec autorun": what starts the board's
- * program, never run again.
+ * program, run again only after a "kill -HUP" of the console's shell, as
+ * init reads its configuration again (to restart a program updated over
+ * telnet).
  */
 static void console_task(void *arg)
 {
 	struct esh_ctx *c;
-	int first = 1, skip = 0;
+	int again = 1, skip = 0;
 
 	/* as iot-core did: a button held at startup to get a shell without
 	 * the scripts which would take the board over
@@ -269,7 +271,7 @@ static void console_task(void *arg)
 		msg("esh: button held, profile and autorun skipped\n");
 		skip = 1;
 	}
-	for (;; first = 0) {
+	for (;;) {
 		c = esh_new_shell(&con);
 		if (!c) {
 			msg("esh: out of memory\n");
@@ -279,18 +281,21 @@ static void console_task(void *arg)
 		esh_set_name(c, "console");
 		if (!skip && exists(cfg.profile))
 			esh_source(c, cfg.profile, 0, NULL);
-		if (first && !skip && exists(cfg.autorun)) {
+		if (again && !skip && exists(cfg.autorun)) {
 			char line[48];
 
 			esh_snprintf(line, sizeof(line), "exec %s", cfg.autorun);
 			esh_run(c, line, strlen(line));
 		}
 		if (!esh_exited(c)) {
-			if (first)
+			if (again)
 				banner(c);
 			esh_repl(c);
 		}
+		again = esh_hungup(c);
 		esh_destroy(c);
+		/* the held button only spared the first shell */
+		skip = 0;
 		/* never a busy loop, should the console end at once */
 		vTaskDelay(1);
 	}

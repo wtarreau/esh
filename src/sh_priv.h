@@ -131,6 +131,7 @@ struct esh_ctx {
 	struct esh_ctx *next_shell;
 	int id;                  /* from 0, in the order of creation */
 	volatile int killed;     /* "kill" from another shell: a ^C at its next poll */
+	volatile int hup;        /* "kill -HUP": the shell ends, its line stopped */
 	struct esh_ctx *up;      /* a program's caller: its "kill" stops the program */
 	char name[24];           /* esh_set_name(): console, telnet a.b.c.d:p... */
 	char running[40];        /* the command line running, "" at the prompt */
@@ -165,7 +166,7 @@ int  esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
  * "kill": a ^C sent to shell id: 0, -1 no such shell, 1 nothing running
  */
 void esh_shells_print(struct esh_ctx *c);
-int  esh_shell_kill(int id);
+int  esh_shell_kill(int id, int hup);
 int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, int argc, char **argv);
 void esh_run_exec(struct esh_ctx *c);
 

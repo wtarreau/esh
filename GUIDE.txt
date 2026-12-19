@@ -169,7 +169,10 @@ root of the file system, both optional, set it up:
 Whenever the console's shell ends ("exit", or what "exec" ran stopping,
 by ^C or "kill" from telnet too), a new one starts, sourcing "profile"
 again but not running "autorun": nothing a stopped program loaded
-stays, and the prompt comes back. Telnet sessions run neither file.
+stays, and the prompt comes back. "kill -HUP" of the console's shell
+from telnet replaces it by a new one which runs "autorun" again, as at
+power on: an updated program restarts in place, with no extra memory.
+Telnet sessions run neither file.
 
 Each session (the console, each telnet client) has its own variables,
 functions, history, open files and current directory. They are all in
@@ -1198,12 +1201,17 @@ json path [file] | json -e words...
         json wifi.ssid config.json || echo "no ssid"
         echo "{\"msg\": $(json -e "$msg")}"
 
-kill id...
+kill [-HUP|-INT|-TERM] id...
     Sends a ^C to these shells, by their number in "ps": what each runs
     stops at its next check, as if ^C was typed on its console, with
     the program it runs if any. Status 1 if a shell does not exist or
-    runs nothing.
+    runs nothing. -INT and -TERM (or -2, -15) are the same. -HUP (or -1)
+    also ends the shell, within 250 ms when it waits at its prompt: a
+    telnet session closes, and the console's shell is replaced by a new
+    one which runs "autorun" again, as at power on: the way to restart
+    the board's program after updating it, from telnet.
         kill 0                       # the console's script, from telnet
+        kill -HUP 0                  # the console runs autorun again
 
 kv get ns key [var] | set ns key value... | del ns [key] | list ns
     Strings kept across restarts (NVS on ESP, a hidden file on the Wio,

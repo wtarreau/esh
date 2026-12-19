@@ -467,18 +467,32 @@ static int c_ps(struct esh_ctx *c, int argc, char **argv)
 static int c_kill(struct esh_ctx *c, int argc, char **argv)
 {
 	esh_int id;
-	int i, r, st = 0;
+	int i = 1, r, st = 0, hup = 0;
+	const char *s;
 
-	if (argc < 2)
+	/* HUP ends the shell (the console's runs "autorun" again), INT and
+	 * TERM are a ^C to what it runs
+	 */
+	if (argc > 1 && argv[1][0] == '-') {
+		s = argv[1] + 1;
+		if (!strcmp(s, "HUP") || !strcmp(s, "1"))
+			hup = 1;
+		else if (strcmp(s, "INT") && strcmp(s, "2") && strcmp(s, "TERM") && strcmp(s, "15")) {
+			esh_eprintf(c, "kill: unknown signal: %s\n", argv[1]);
+			return 2;
+		}
+		i++;
+	}
+	if (i >= argc)
 		return esh_usage(c, "kill");
-	for (i = 1; i < argc; i++) {
+	for (; i < argc; i++) {
 		/* a number only: "kill x" read as $((x)) was 0, often itself */
 		if (esh_parse_int(argv[i], &id)) {
 			esh_eprintf(c, "kill: not a shell number: %s\n", argv[i]);
 			st = 2;
 			continue;
 		}
-		r = esh_shell_kill((int)id);
+		r = esh_shell_kill((int)id, hup);
 		if (r < 0)
 			esh_eprintf(c, "kill: no shell %ld\n", (long)id);
 		else if (r > 0)
@@ -794,7 +808,7 @@ ESH_CMD_TABLE(esh_core_cmds,
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },
 	{ "ps",       c_ps,      "ps - the shells (console, telnet, jobs...) and what each runs" },
-	{ "kill",     c_kill,    "kill id... - a ^C to these shells (ids from ps)" },
+	{ "kill",     c_kill,    "kill [-HUP|-INT|-TERM] id... - a ^C to these shells (ids from ps), HUP ends them" },
 	{ "stty",     c_stty,    "stty [[speed] baud] [erase ^X] [echo|-echo] - console settings" },
 	{ "help",     c_help,    "help [cmd] - list commands or show usage" },
 	{ "type",     c_type,    "type name... - tell what a name is (shows function bodies)" },
