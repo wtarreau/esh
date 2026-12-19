@@ -34,5 +34,21 @@ usage: http get|post|put|recv|send ... - HTTP requests, status in $HTTPSTS
 http: give the data, or redirect the input
 a%20b%2Fc%3Fd%3D%C3%A9%20~x
 a b c/d %zz %4
+updates go to ota.slot (1024 kB)
+ota: the new firmware starts at the next reboot
+status 0
+5121
+ota: too short for a firmware image
+ota: not a firmware image
+ota: the image is larger than the slot
+ota: the image is larger than the slot
+status 1
+http: the answer is truncated
+http: 404 Not Found
+status 1
+5121
+usage: ota [-v] [url] - the firmware for the next start, from a GET (-v: progress); alone, where it runs and updates go
+ota: unknown option -x
+usage: ota [-v] [url] - the firmware for the next start, from a GET (-v: progress); alone, where it runs and updates go
 bye
 [exit 0]

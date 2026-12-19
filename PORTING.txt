@@ -25,6 +25,9 @@ those functions and runs one shell context per console.
            time limit and a break function (asked every 100 ms or so,
            e.g. for ^C), returning ESH_TIMEOUT or ESH_BREAK: a host
            which does not answer must not block the shell for minutes
+  updates  "esh_port_ota_begin/write/end/info" (only with "ESH_OTA=1"):
+           a firmware written where it does not run, checked, and
+           chosen for the next start only when whole ("ota")
 
 The core resolves the names typed by the user against the current directory
 of the context ("cd") and passes clean paths from the root of the file
@@ -146,6 +149,8 @@ Set these with "-D..." or in a header named by
   "ESH_JSON"             1       as needed  "json", over espux's lib/json.c
   "ESH_KV"               1       as needed  "kv", over espux's ux_kv_*
                                             (espux_sys.h)
+  "ESH_OTA"              0       1          "ota", firmware updates (with
+                                            ESH_NET)
   "ESH_XFER_BUF"         4096    4096       buffer of "http recv", from
                                             ESH_XFER_MALLOC() when defined
                                             (e.g. DMA capable memory)

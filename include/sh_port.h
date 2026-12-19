@@ -124,6 +124,23 @@ int  esh_port_ping(const char *host, int timeout_ms, long *us);
  * taken (1), given (0), recursive; nothing where shells are not tasks
  */
 void esh_port_lock(int take);
+
+#if ESH_OTA
+/* firmware updates ("ota"): esh_port_ota_begin() prepares the place of
+ * the next firmware for an image of size bytes (< 0: not known), NULL
+ * with *why set when there is none (a flash too small for two) or it is
+ * too small. esh_port_ota_write() takes the image in order, at least 64
+ * bytes in its first call, whose header it checks. esh_port_ota_end()
+ * then checks the whole image and makes it the one the next start runs
+ * if ok, or gives it up, and frees ota. Both return 0, or -1 with *why
+ * set. esh_port_ota_info() describes in buf where the firmware runs and
+ * where an update goes, or why there are no updates: -1.
+ */
+void *esh_port_ota_begin(long size, const char **why);
+int  esh_port_ota_write(void *ota, const void *buf, int len, const char **why);
+int  esh_port_ota_end(void *ota, int ok, const char **why);
+int  esh_port_ota_info(char *buf, int size);
+#endif
 #endif
 
 #endif

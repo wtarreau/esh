@@ -1,6 +1,8 @@
 CC       ?= cc
 CFLAGS   ?= -O2 -g -Wall -Wextra
 CPPFLAGS += -Iinclude
+# "ota" writes to the file named by $ESH_OTA_SLOT (port/unix/port_unix.c)
+CPPFLAGS += -DESH_OTA=1
 LDFLAGS  ?=
 
 CORE_SRC = src/util.c src/format.c src/io.c src/vars.c src/expr.c src/lex.c src/expand.c \
@@ -47,7 +49,7 @@ nolibc: esh-nolibc
 esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .version.h $(if $(filter .uapi,$(UAPI_INC)),.uapi/linux)
 	@test -e $(NOLIBC_INC)/nolibc.h || { echo "nolibc.h not found in NOLIBC_INC=$(NOLIBC_INC)"; exit 1; }
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
-		-include nolibc.h -Iinclude -I$(ESPUX)/include -DESH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
+		-include nolibc.h -Iinclude -I$(ESPUX)/include -DESH_OTA=1 -DESH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
 .uapi/linux:
 	mkdir -p .uapi

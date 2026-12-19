@@ -244,6 +244,9 @@ extern struct esh_cmd_table esh_edit_cmds;
 #if ESH_NET
 extern struct esh_cmd_table esh_net_cmds;
 extern struct esh_cmd_table esh_http_cmds;
+#if ESH_OTA
+extern struct esh_cmd_table esh_ota_cmds;
+#endif
 #endif
 #if ESH_DISP
 extern struct esh_cmd_table esh_disp_cmds;

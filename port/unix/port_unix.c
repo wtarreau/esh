@@ -496,6 +496,102 @@ void esh_port_lock(int take)
 	(void)take;
 }
 
+#if ESH_OTA
+/* ---- firmware updates ---- */
+
+/* the slot is the file named by $ESH_OTA_SLOT, 1 MB at most, written as
+ * NAME.part and renamed when complete: no firmware, but the command's
+ * course can be tested
+ */
+#define OTA_SLOT (1024L * 1024)
+
+struct uota {
+	int fd;
+	long off;
+	char part[ESH_PATH_MAX + 8];
+};
+
+void *esh_port_ota_begin(long size, const char **why)
+{
+	const char *slot = getenv("ESH_OTA_SLOT");
+	struct uota *o;
+
+	if (!slot || !*slot) {
+		*why = "no second slot for the firmware ($ESH_OTA_SLOT may name a file)";
+		return NULL;
+	}
+	if (size > OTA_SLOT) {
+		*why = "the image is larger than the slot";
+		return NULL;
+	}
+	o = malloc(sizeof(*o));
+	if (!o || esh_snprintf(o->part, sizeof(o->part), "%s.part", slot) >= (int)sizeof(o->part) ||
+	    (o->fd = open(o->part, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0) {
+		free(o);
+		*why = "cannot write the slot";
+		return NULL;
+	}
+	o->off = 0;
+	return o;
+}
+
+int esh_port_ota_write(void *ota, const void *buf, int len, const char **why)
+{
+	struct uota *o = ota;
+	const unsigned char *b = buf;
+
+	if (!o->off && len < 64) {
+		*why = "too short for a firmware image";
+		return -1;
+	}
+	if (!o->off && b[0] != 0xe9) {
+		*why = "not a firmware image";
+		return -1;
+	}
+	if (len > OTA_SLOT - o->off) {
+		*why = "the image is larger than the slot";
+		return -1;
+	}
+	if (esh_port_fs_write(FD2H(o->fd), buf, len) != len) {
+		*why = "cannot write the slot";
+		return -1;
+	}
+	o->off += len;
+	return 0;
+}
+
+int esh_port_ota_end(void *ota, int ok, const char **why)
+{
+	struct uota *o = ota;
+	int r = 0;
+
+	close(o->fd);
+	if (ok && !o->off) {
+		*why = "the image is empty";
+		r = -1;
+	} else if (ok && rename(o->part, getenv("ESH_OTA_SLOT"))) {
+		*why = "cannot write the slot";
+		r = -1;
+	}
+	if (!ok || r)
+		unlink(o->part);
+	free(o);
+	return r;
+}
+
+int esh_port_ota_info(char *buf, int size)
+{
+	const char *slot = getenv("ESH_OTA_SLOT");
+
+	if (!slot || !*slot) {
+		esh_snprintf(buf, size, "no second slot for the firmware ($ESH_OTA_SLOT may name a file)");
+		return -1;
+	}
+	esh_snprintf(buf, size, "updates go to %s (%ld kB)", slot, OTA_SLOT / 1024);
+	return 0;
+}
+#endif
+
 static long now_us(void)
 {
 	struct timespec ts;

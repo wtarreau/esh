@@ -6,6 +6,7 @@
  *   http recv [-v] url [file | dir/] GET into a file, named after the URL
  *   http send url file               PUT of a file
  *   urlencode string..., urldecode string...
+ *   ota [-v] [url]                   the next firmware, from a GET
  *
  * Requests are HTTP/1.0 in close mode, with a Host header and a
  * Content-Length for bodies; the reply ends at its Content-Length or when
@@ -27,6 +28,7 @@ struct http {
 	struct esh_ctx *c;
 	int verbose;                    /* recv -v: progress dots */
 	int dots;
+	int wsaid;                      /* the body's writer told why it failed */
 	unsigned long t0;
 };
 
@@ -210,7 +212,8 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 		if (len) {
 			w = f ? f->ops->write(f, buf, len) : esh_write(h->c, fd, buf, len);
 			if (w != len) {
-				esh_eprintf(h->c, "http: cannot write the body\n");
+				if (!h->wsaid)
+					esh_eprintf(h->c, "http: cannot write the body\n");
 				r = -1000;
 				break;
 			}
@@ -459,6 +462,94 @@ static int c_http(struct esh_ctx *c, int argc, char **argv)
 {
 	return esh_subcmd(c, argc, argv);
 }
+
+#if ESH_OTA
+/* ---- firmware updates ---- */
+
+/* the body goes to the port's slot as to a file */
+struct ota_io {
+	struct esh_io io;
+	struct http *h;
+	void *ota;
+};
+
+static int ota_write(struct esh_io *io, const char *buf, int len)
+{
+	struct ota_io *o = (struct ota_io *)io;
+	const char *why = "cannot write the firmware";
+
+	if (!esh_port_ota_write(o->ota, buf, len, &why))
+		return len;
+	esh_eprintf(o->h->c, "ota: %s\n", why);
+	o->h->wsaid = 1;
+	return -1;
+}
+
+static const struct esh_io_ops ota_ops = { NULL, ota_write, NULL, NULL };
+
+/* ota [-v] url: the firmware which the next start runs, from a GET as
+ * "http recv" does; without url, where the firmware runs and updates go.
+ * Nothing changes for the next start unless the whole image came and
+ * passed the port's checks.
+ */
+static int c_ota(struct esh_ctx *c, int argc, char **argv)
+{
+	struct http h;
+	struct ota_io o;
+	struct esh_getopt g = ESH_GETOPT_INIT;
+	const char *why = "cannot write the firmware";
+	char info[128];
+	int r, e, opt;
+
+	h_init(&h, c);
+	while ((opt = esh_getopt(c, &g, argc, argv, "v")) != -1) {
+		if (opt == '?')
+			return esh_usage(c, argv[0]);
+		h.verbose = 1;
+	}
+	argc -= g.ind - 1, argv += g.ind - 1;
+	if (argc > 2)
+		return esh_usage(c, argv[0]);
+	if (argc == 1) {
+		r = esh_port_ota_info(info, sizeof(info));
+		if (r)
+			esh_eprintf(c, "ota: %s\n", info);
+		else
+			esh_printf(c, "%s\n", info);
+		return !!r;
+	}
+	h.t0 = esh_port_ms();
+	if ((r = h_request(&h, "GET", argv[1], NULL, -1, NULL, 0)) || (r = h_reply(&h))) {
+		h_close(&h);
+		return r;
+	}
+	memset(&o, 0, sizeof(o));
+	o.io.ops = &ota_ops;
+	o.h = &h;
+	o.ota = esh_port_ota_begin(h.u.clen, &why);
+	if (!o.ota) {
+		h_close(&h);
+		esh_eprintf(c, "ota: %s\n", why);
+		return 1;
+	}
+	r = h_body(&h, -1, &o.io);
+	h_close(&h);
+	e = esh_port_ota_end(o.ota, !r, &why);
+	if (r)
+		return r;
+	if (e) {
+		esh_eprintf(c, "ota: %s\n", why);
+		return 1;
+	}
+	esh_printf(c, "ota: the new firmware starts at the next reboot\n");
+	return 0;
+}
+
+ESH_CMD_TABLE(esh_ota_cmds,
+	{ "ota", c_ota, "ota [-v] [url] - the firmware for the next start, from a GET "
+	                "(-v: progress); alone, where it runs and updates go" },
+);
+#endif
 
 /* ---- URL encoding (espux's lib/url.c) ---- */
 

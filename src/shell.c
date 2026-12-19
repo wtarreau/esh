@@ -87,6 +87,9 @@ static void core_init(void)
 #if ESH_NET
 	esh_register(&esh_http_cmds);
 	esh_register(&esh_net_cmds);
+#if ESH_OTA
+	esh_register(&esh_ota_cmds);
+#endif
 #endif
 #if ESH_EDIT
 	esh_register(&esh_edit_cmds);

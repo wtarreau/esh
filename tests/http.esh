@@ -20,6 +20,18 @@ class H(http.server.BaseHTTPRequestHandler):
             self.reply(200, self.path.encode() + b"\n")
         elif self.path == "/hdr":
             self.reply(200, ("%s|%s\n" % (self.headers.get("X-Token"), self.headers.get("Host"))).encode())
+        elif self.path == "/fw":
+            self.reply(200, b"\xe9" + bytes(range(256)) * 20)
+        elif self.path == "/fwbig":
+            self.reply(200, b"\xe9" * (1024 * 1024 + 1))
+        elif self.path == "/fwnolen":
+            self.send_response(200); self.end_headers()
+            self.wfile.write(b"\xe9" * (1024 * 1024 + 4096))
+        elif self.path == "/fwcut":
+            self.send_response(200)
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            self.wfile.write(b"\xe9" * 10000)
         elif self.path == "/quit":
             global done
             done = True
@@ -68,4 +80,9 @@ http send $U/three d/hello.txt; cat put.three
 http get https://example.com/; http get ftp://x/; http get http://127.0.0.1:1/
 http get; http put $U/x
 urlencode "a b/c?d=é" ~x; urldecode "a%20b+c%2Fd" %zz %4
+ota; ota $U/fw; echo "status $?"; size ota.slot
+ota $U/hello.txt; ota $U/big; ota $U/fwbig; ota $U/fwnolen; echo "status $?"
+ota $U/fwcut; ota $U/missing; echo "status $?"; size ota.slot
+[ -e ota.slot.part ] && echo "a part is left"
+ota a b; ota -x
 http get $U/quit

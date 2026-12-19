@@ -62,6 +62,9 @@
 #ifndef ESH_KV
 #define ESH_KV             1      /* 'kv', needs espux's ux_kv_* */
 #endif
+#ifndef ESH_OTA
+#define ESH_OTA            0      /* 'ota', needs esh_port_ota_* and ESH_NET */
+#endif
 
 /* memory allocator */
 #ifndef esh_malloc

@@ -1230,6 +1230,22 @@ ntp [server | sync | off]   (board)
         ntp 192.168.1.1
         every 24h ntp sync
 
+ota [-v] [url]   (board)
+    Installs a new firmware from a web server, as "http recv" gets a
+    file (-v: the progress): the image goes to the second application
+    slot of the flash while the current firmware keeps running, and
+    becomes the one the next start ("reboot") runs only once it came
+    whole and its checksum and hash match. Before anything is written,
+    its first bytes must show an application for this chip (build/
+    esh.bin, not the whole flash's image, which begins with the
+    bootloader), on the ESP8266 one built for that slot. A failure, ^C
+    or a power cut leaves the board with the firmware it had; the files
+    and settings stay. Without url, it tells which slot runs and where
+    an update goes. With 1 MB of flash there is room for one firmware
+    only, which "ota" says (the ports' READMEs give the partitions).
+        ota
+        ota -v http://192.168.1.10:8000/esh.bin && reboot
+
 peek addr   (board)
     Prints the byte at an address, in decimal.
         peek 0x3ffb0000

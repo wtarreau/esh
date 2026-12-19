@@ -6,6 +6,8 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 esh=$(cd "$(dirname "${ESH:-$top/esh}")" && pwd)/$(basename "${ESH:-$top/esh}")
 pass=0
 fail=0
+# the slot of "ota" (http.esh), in each test's directory
+export ESH_OTA_SLOT=ota.slot
 
 # *.esh are run as scripts, *.in are typed into the REPL on stdin
 for t in "$top"/tests/*.esh "$top"/tests/*.in; do
