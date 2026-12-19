@@ -129,8 +129,15 @@ void esh_set_name(struct esh_ctx *c, const char *name)
  */
 static void set_running(struct esh_ctx *c, const char *text, int len)
 {
+	const char *e = text + len, *nl;
 	int n = 0, max = sizeof(c->running) - 1;
 
+	/* a file's comments ("#!esh"...) say less than its first command */
+	while (text < e && (*text == '#' || *text == '\n') &&
+	       (nl = memchr(text, '\n', e - text)) && nl + 1 < e) {
+		len -= nl + 1 - text;
+		text = nl + 1;
+	}
 	while (n < len && n < max && text[n] != '\n') {
 		c->running[n] = text[n];
 		n++;
@@ -350,6 +357,78 @@ int esh_run(struct esh_ctx *c, const char *text, int len)
 	esh_exec_text(c, text, len, 1);
 	esh_run_exec(c);
 	return esh_finish(c);
+}
+
+/* 1 if the file name is an esh program: its first line starts with
+ * "#!esh", or "#!/" and a path ending in "/esh" ("#!/esh",
+ * "#!/usr/bin/esh"), then a blank or its end. "#!/bin/sh" is another
+ * program's, which a port may still run (the Unix one).
+ */
+static int is_program(struct esh_ctx *c, const char *name)
+{
+	struct esh_io *io = esh_file_open(c, name, "r");
+	char line[64], *e;
+	int ch, n = 0;
+
+	if (!io)
+		return 0;
+	while (n < (int)sizeof(line) - 1 && (ch = esh_io_getc(io, -1)) >= 0 && ch != '\n')
+		line[n++] = ch;
+	esh_io_unref(io);
+	line[n] = 0;
+	if (n < 5 || line[0] != '#' || line[1] != '!')
+		return 0;
+	for (e = line + 2; *e && *e != ' ' && *e != '\t' && *e != '\r'; e++)
+		;
+	if (e - line == 5)
+		return !strncmp(line + 2, "esh", 3);
+	return line[2] == '/' && !strncmp(e - 4, "/esh", 4);
+}
+
+/* argv[0], a file starting with "#!" for esh, run as a program: in a
+ * shell of its own on the same console and in the same task, with
+ * fresh variables and functions, the caller's directory, time zone and
+ * redirected descriptors, and its own arguments; it ends with the file.
+ * It nests as a function call would, on the caller's stack. -1 if argv[0] is no
+ * such file; else its status, a ^C ending the caller's command too.
+ */
+int esh_run_program(struct esh_ctx *c, int argc, char **argv)
+{
+	struct esh_strbuf b;
+	struct esh_ctx *p;
+	const char *tz;
+	int i, st;
+
+	if (!is_program(c, argv[0]))
+		return -1;
+	if (esh_load_script(c, argv[0], &b, 1))
+		return 1;
+	p = esh_new(c->con);
+	if (!p) {
+		esh_sb_free(&b);
+		esh_eprintf(c, "%s: out of memory\n", argv[0]);
+		return 1;
+	}
+	esh_set_name(p, argv[0]);
+	p->notfound = c->notfound;
+	memcpy(p->cwd, c->cwd, sizeof(p->cwd));
+	if ((tz = esh_getvar(c, "TZ")))
+		esh_setvar(p, "TZ", tz);
+	for (i = 0; i < 3; i++)
+		if (c->fd[i] && c->fd[i] != &c->conio.io)
+			esh_fd_set(p, i, c->fd[i]);
+	/* the same task: nested as a call, with the caller's stack */
+	p->depth = c->depth;
+	p->stack_top = c->stack_top;
+	p->stack_max = c->stack_max;
+	esh_set_args(p, argv[0], argc - 1, argv + 1);
+	st = esh_run(p, b.s, b.len);
+	esh_sb_free(&b);
+	/* a ^C stops the caller too: it was told already */
+	if (st == 130 && !c->brk)
+		c->brk = BRK_ECHOED;
+	esh_destroy(p);
+	return st;
 }
 
 int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check)

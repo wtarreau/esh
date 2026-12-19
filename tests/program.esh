@@ -1,0 +1,29 @@
+# files starting with "#!esh" run by name, in a shell of their own
+printf '#!esh\n# a comment\necho "prog: $# [$1] [$2] X=[$X] TZ=$TZ"\nX=set; f() { :; }\nexit 3\n' > prog
+X=mine TZ=UTC-2
+prog a "b c"; echo "status $? X=$X"
+f 2>/dev/null || echo "no f here"
+# esh by a path, what follows a blank ignored; not "#!" alone, nor a
+# name only ending in esh
+printf '#!/esh\necho root\n' > root; root
+printf '#!/usr/local/bin/esh -x\necho by path\n' > bypath; bypath
+printf '#!\necho bare\n' > bare; bare
+printf '#!fresh\necho fresh\n' > fresh; fresh
+printf '#!/bin/fresh\necho fresh\n' > fresh2; fresh2
+printf '#!esh2\necho esh2\n' > esh2; esh2
+# not programs: other interpreters, data, nothing
+printf '#!/bin/sh\necho no\n' > shell; shell; echo "status $?"
+printf 'data\n' > data; data; echo "status $?"
+nosuch; echo "status $?"
+# a function or a builtin of that name comes first
+printf '#!esh\necho file echo\n' > echo
+echo builtin first
+f2() { echo function first; }; printf '#!esh\necho file\n' > f2; f2
+# the caller's directory, redirections and pipes
+mkdir sub; printf '#!esh\necho "in $(pwd)"; cat\n' > sub/where
+cd sub; echo piped | where > ../out; cd ..; cat out
+# by path, and arguments shifted
+printf '#!esh\nshift; echo "rest: $*"\n' > sub/args; sub/args 1 2 3
+# exit status of the last command, and an error inside
+printf '#!esh\nfalse\n' > fails; fails; echo "status $?"
+printf '#!esh\nif then\n' > broken; broken; echo "status $?"

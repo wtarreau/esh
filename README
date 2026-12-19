@@ -188,6 +188,10 @@ card is "/sd". "xrecv [file | dir/]" receives a file over the console
 with XMODEM or YMODEM, "xsend file" and "ysend file" send one, from a
 terminal program such as Tera Term, minicom or picocom with lrzsz.
 
+A script whose first line is "#!esh" (or a path ending in "/esh") is also
+a program: its name runs it in a fresh shell, with the caller's directory,
+redirections and arguments. Its variables and functions do not persist.
+
 Networking
 ~~~~~~~~~~
 

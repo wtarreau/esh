@@ -576,6 +576,22 @@ the current session, with arguments in $1, $2...:
     echo 'echo "hello $1"' > hi
     . hi world               # hello world
 
+A script whose first line is "#!esh" (or a path ending in "/esh":
+"#!/esh", "#!/usr/bin/esh") is also a program: its name runs it like a
+command, when no function nor builtin has that name, from the current
+directory or by its path. It runs in a shell of its own, which starts
+with no variables nor functions but $TZ, gets the arguments in $1,
+$2..., the current directory and the redirections, and ends with the
+file; "exit n" gives its status. Its variables and functions are gone
+afterwards, ^C stops it and the line which ran it, and "ps" lists it
+under its name while it runs. Other files are not run, so that a data
+file typed by mistake does nothing; naming programs "*.esh" shows them
+in "ls", but is not required.
+
+    printf '#!esh\necho "hello $1"\n' > hi
+    hi world                 # hello world
+    sd/tools/backup.esh /log # by its path
+
 "return" ends a script early. The whole script is checked for syntax
 errors before it starts, so a typo does not leave it half done.
 Arithmetic errors and runaway recursion stop the script. "set -x" shows
@@ -678,7 +694,9 @@ esh follows the Bourne shell where it can. The main differences:
 
   - No subshells: "(...)", "$(...)" and pipes run in the current session,
     one after the other, so their variables remain afterwards. Only
-    "exit", "return" and "break" stop at the end of "$(...)"; inside
+    programs (files starting with "#!esh") run in a shell of their own,
+    looked up in the current directory rather than $PATH. "exit",
+    "return" and "break" stop at the end of "$(...)"; inside
     "(...)" they act on the session.
   - Integer assignments: "x:=expr", "x+=1", "x++", and "((...))".
   - ">@var", ">>@var" and "<@var" capture output into variables and read

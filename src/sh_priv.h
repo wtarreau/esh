@@ -144,6 +144,8 @@ struct esh_ctx {
 
 /* exec.c */
 int  esh_stack_low(struct esh_ctx *c);
+/* shell.c: argv[0] run as an esh program ("#!"), -1 if it is none */
+int  esh_run_program(struct esh_ctx *c, int argc, char **argv);
 
 /* exec.c: a function called (argv[0] its name) */
 void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv);

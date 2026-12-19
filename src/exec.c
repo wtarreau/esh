@@ -476,6 +476,8 @@ static void run_command(struct esh_ctx *c, int argc, char **argv)
 		esh_call_func(c, fn, argc, argv);
 	else if ((cmd = esh_find_cmd(argv[0])))
 		c->status = cmd->fn(c, argc, argv);
+	else if ((i = esh_run_program(c, argc, argv)) >= 0)
+		c->status = i;
 	else if (!c->notfound || (c->status = c->notfound(c, argc, argv)) < 0) {
 		esh_eprintf(c, "%s: not found\n", argv[0]);
 		c->status = 127;

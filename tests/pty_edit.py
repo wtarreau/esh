@@ -226,6 +226,18 @@ def main():
     t.send("kill 0\r")
     t.send("echo after\r")
     t.expect("after\r\n")
+    # ^C in a program (a "#!" file run by name) stops it and the rest
+    # of the caller's line, once
+    t.send("printf '#!esh\\nwhile true; do :; done\\n' > /loop\r")
+    start = len(t.all)
+    t.send("/loop; echo not-reached\r", 0.3)
+    t.send("\x03")
+    t.expect("^C")
+    t.send("echo alive in the caller\r")
+    t.expect("alive in the caller\r\n")
+    seg = t.all[start:]
+    assert "\nnot-reached" not in seg, "the caller went on after ^C: %r" % seg
+    assert seg.count("^C") == 1, "^C told %d times: %r" % (seg.count("^C"), seg)
     t.send("exit 3\r")
     _, st = os.waitpid(t.pid, 0)
     assert os.WEXITSTATUS(st) == 3, "exit status %d" % os.WEXITSTATUS(st)
