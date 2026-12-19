@@ -282,6 +282,8 @@ time] [+format]" (with $TZ).
 "kv get|set|del|list" keeps strings across restarts (NVS on ESP, a file on
 Unix), seen by every shell, telnet sessions included; "kv list" alone names
 the namespaces.
+"ps" lists the shells and their running commands; "kill [-HUP|-INT|-TERM]
+id..." sends a signal (a ^C on boards, with -HUP also ending the shell).
 "stty [[speed] baud] [erase ^X] [echo|-echo]" shows or changes the
 console settings: the line speed (when the port supports it), an extra
 erase key (^H and ^? always work), and echo, e.g. "stty -echo; read

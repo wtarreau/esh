@@ -1,0 +1,7 @@
+  ID  SHELL                    RUNNING
+*  0  console                  ps
+kill: no shell 9
+st 1
+kill: not a shell number: x
+st 2
+[exit 0]

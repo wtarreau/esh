@@ -1,0 +1,3 @@
+ps
+kill 9; echo "st $?"
+kill x; echo "st $?"

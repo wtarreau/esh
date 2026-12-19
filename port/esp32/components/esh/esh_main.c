@@ -248,6 +248,7 @@ static void console_task(void *arg)
 		msg("esh: out of memory\n");
 		vTaskDelete(NULL);
 	}
+	esh_set_name(c, "console");
 	/* as iot-core did: a button held at startup to get a shell without
 	 * the script which would take the board over
 	 */
@@ -320,6 +321,7 @@ struct tsession {
 	int sock, tstate, len, pos;
 	int binary;                     /* no CR handling, IAC doubled */
 	unsigned char buf[128];
+	char peer[24];                  /* a.b.c.d:port, for "ps" */
 };
 
 static SemaphoreHandle_t sessions;	/* free session slots */
@@ -470,6 +472,10 @@ static void session_task(void *arg)
 
 	esh_port_sock_send(t->sock, nego, sizeof(nego), -1, NULL, NULL);
 	if (!tel_login(t) && (c = esh_new_shell(&t->s))) {
+		char name[32];
+
+		snprintf(name, sizeof(name), "telnet %s", t->peer);
+		esh_set_name(c, name);
 		banner(c);
 		esh_repl(c);
 		esh_destroy(c);
@@ -504,6 +510,7 @@ static void telnet_task(void *arg)
 			continue;
 		}
 		t->sock = sock;
+		strncpy(t->peer, peer, sizeof(t->peer) - 1);
 		t->s.getch = tel_getch;
 		t->s.write = tel_write;
 		t->s.ctl = tel_ctl;

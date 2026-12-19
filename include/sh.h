@@ -87,6 +87,10 @@ int  esh_source(struct esh_ctx *c, const char *name, int argc, char **argv);
 void esh_set_args(struct esh_ctx *c, const char *arg0, int argc, char **argv);
 void esh_set_notfound(struct esh_ctx *c, esh_cmd_fn fn);  /* return <0 if not found */
 void esh_set_user(struct esh_ctx *c, void *user);
+/* what "ps" calls the shell: "console", "telnet a.b.c.d:port"... ("shell"
+ * by default)
+ */
+void esh_set_name(struct esh_ctx *c, const char *name);
 /* stack the shell may use below the esh_repl/esh_run/esh_source call, which
  * should leave room for the deepest libc and port calls: deeper nesting
  * is refused. 0 (the default) does not check.

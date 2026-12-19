@@ -85,7 +85,11 @@ static struct esh_stream bg_stream = {
 
 struct esh_ctx *esh_port_bg_shell(void)
 {
-	return esh_new_shell(&bg_stream);
+	struct esh_ctx *c = esh_new_shell(&bg_stream);
+
+	if (c)
+		esh_set_name(c, "background");
+	return c;
 }
 
 /* ---- scheduling ---- */
@@ -126,7 +130,9 @@ static void jobs_task(void *arg)
 	int i, id;
 
 	for (;;) {
-		if (!c && !(c = esh_new_shell(&job_stream))) {
+		if (!c && (c = esh_new_shell(&job_stream)))
+			esh_set_name(c, "jobs");
+		if (!c) {
 			ux_sleep_ms(1000);
 			continue;
 		}

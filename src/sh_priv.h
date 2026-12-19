@@ -126,6 +126,12 @@ struct esh_ctx {
 	unsigned long last_poll, rnd;
 	unsigned char ta[16];    /* type-ahead collected while polling for ^C */
 	int ta_len;
+	/* the shells' list, for "ps" and "kill" (under esh_port_lock()) */
+	struct esh_ctx *next_shell;
+	int id;                  /* from 0, in the order of creation */
+	volatile int killed;     /* "kill" from another shell: a ^C at its next poll */
+	char name[24];           /* esh_set_name(): console, telnet a.b.c.d:p... */
+	char running[40];        /* the command line running, "" at the prompt */
 	esh_cmd_fn notfound;
 	void *user;
 	char num[24];
@@ -149,6 +155,11 @@ void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv
  */
 int  esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check);
 int  esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv);
+/* "ps": the shells' numbers, names and what they run, printed on c;
+ * "kill": a ^C sent to shell id: 0, -1 no such shell, 1 nothing running
+ */
+void esh_shells_print(struct esh_ctx *c);
+int  esh_shell_kill(int id);
 int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, int argc, char **argv);
 void esh_run_exec(struct esh_ctx *c);
 

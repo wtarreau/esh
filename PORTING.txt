@@ -90,6 +90,7 @@ A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
     {
     	struct esh_ctx *c = esh_new(&uart);
 
+    	esh_set_name(c, "console");             /* for "ps" */
     	esh_register(&board_cmds);              /* your commands, see below */
     	esh_source(c, "autorun", 0, NULL);      /* like NodeMCU's init.lua */
     	for (;;)

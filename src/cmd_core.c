@@ -452,6 +452,43 @@ static int c_exec(struct esh_ctx *c, int argc, char **argv)
 	return 0;
 }
 
+static int c_ps(struct esh_ctx *c, int argc, char **argv)
+{
+	(void)argv;
+	if (argc != 1)
+		return esh_usage(c, "ps");
+	esh_shells_print(c);
+	return 0;
+}
+
+/* a ^C to other shells: what they run stops at its next check, as if
+ * typed on their console
+ */
+static int c_kill(struct esh_ctx *c, int argc, char **argv)
+{
+	esh_int id;
+	int i, r, st = 0;
+
+	if (argc < 2)
+		return esh_usage(c, "kill");
+	for (i = 1; i < argc; i++) {
+		/* a number only: "kill x" read as $((x)) was 0, often itself */
+		if (esh_parse_int(argv[i], &id)) {
+			esh_eprintf(c, "kill: not a shell number: %s\n", argv[i]);
+			st = 2;
+			continue;
+		}
+		r = esh_shell_kill((int)id);
+		if (r < 0)
+			esh_eprintf(c, "kill: no shell %ld\n", (long)id);
+		else if (r > 0)
+			esh_eprintf(c, "kill: shell %ld runs nothing\n", (long)id);
+		if (r && !st)
+			st = 1;
+	}
+	return st;
+}
+
 static int c_source(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc < 2)
@@ -756,6 +793,8 @@ ESH_CMD_TABLE(esh_core_cmds,
 	{ "read",     c_read,    "read [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },
+	{ "ps",       c_ps,      "ps - the shells (console, telnet, jobs...) and what each runs" },
+	{ "kill",     c_kill,    "kill id... - a ^C to these shells (ids from ps)" },
 	{ "stty",     c_stty,    "stty [[speed] baud] [erase ^X] [echo|-echo] - console settings" },
 	{ "help",     c_help,    "help [cmd] - list commands or show usage" },
 	{ "type",     c_type,    "type name... - tell what a name is (shows function bodies)" },

@@ -110,6 +110,40 @@ static void core_init(void)
 	esh_register(&esh_core_cmds);
 }
 
+/* every shell, for "ps" and "kill": the list and the next number */
+static struct esh_ctx *shells;
+static int shell_ids;
+
+void esh_set_name(struct esh_ctx *c, const char *name)
+{
+	strncpy(c->name, name, sizeof(c->name) - 1);
+	c->name[sizeof(c->name) - 1] = 0;
+}
+
+/* what c runs, for "ps": the first line of text (len bytes), "" for
+ * nothing. Written by its own shell only, read by others without lock:
+ * the last byte stays 0, the worst is a mixed text for a moment.
+ */
+static void set_running(struct esh_ctx *c, const char *text, int len)
+{
+	int n = 0, max = sizeof(c->running) - 1;
+
+	while (n < len && n < max && text[n] != '\n') {
+		c->running[n] = text[n];
+		n++;
+	}
+	c->running[n] = 0;
+}
+
+/* a top-level command line starting: a "kill" sent while c had nothing
+ * running is forgotten, else it cut that line short
+ */
+static void begin(struct esh_ctx *c, const char *text, int len)
+{
+	c->killed = 0;
+	set_running(c, text, len);
+}
+
 struct esh_ctx *esh_new(struct esh_stream *con)
 {
 	struct esh_ctx *c;
@@ -131,6 +165,12 @@ struct esh_ctx *esh_new(struct esh_stream *con)
 	esh_setvar(c, "IFS", " \t\n");
 	esh_setvar(c, "PS1", "$ ");
 	esh_setvar(c, "PS2", "> ");
+	esh_set_name(c, "shell");
+	esh_port_lock(1);
+	c->id = shell_ids++;
+	c->next_shell = shells;
+	shells = c;
+	esh_port_lock(0);
 	return c;
 }
 
@@ -138,10 +178,18 @@ static void exec_drop(struct esh_ctx *c);
 
 void esh_destroy(struct esh_ctx *c)
 {
+	struct esh_ctx **p;
 	int i;
 
 	if (!c)
 		return;
+	esh_port_lock(1);
+	for (p = &shells; *p; p = &(*p)->next_shell)
+		if (*p == c) {
+			*p = c->next_shell;
+			break;
+		}
+	esh_port_lock(0);
 	for (i = 0; i < ESH_MAX_FD; i++)
 		esh_fd_set(c, i, NULL);
 #if ESH_DISP
@@ -198,6 +246,13 @@ int esh_break(struct esh_ctx *c)
 	unsigned long now;
 	int ch, n;
 
+	/* "kill" from another shell: as a ^C */
+	if (c->killed) {
+		c->killed = 0;
+		if (!c->brk)
+			c->brk = BRK_PENDING;
+		return 1;
+	}
 	if (c->brk)
 		return 1;
 	now = esh_port_ms();
@@ -265,6 +320,8 @@ int esh_finish(struct esh_ctx *c)
 	}
 	c->err = 0;
 	c->brk = BRK_NONE;
+	c->killed = 0;
+	c->running[0] = 0;
 	/* unread console input is not handed to the next command */
 	c->cin_len = c->cin_pos = 0;
 	c->nest = 0;
@@ -281,6 +338,7 @@ int esh_run(struct esh_ctx *c, const char *text, int len)
 
 	/* an "exit" of an earlier run or session is over */
 	c->flow = FL_NONE;
+	begin(c, text, len);
 	if (r) {
 		c->err = r;
 		c->status = 2;
@@ -380,6 +438,7 @@ void esh_run_exec(struct esh_ctx *c)
 			c->exec_fn = NULL;
 			c->exec_argv = NULL;
 			c->flow = FL_NONE;
+			set_running(c, fn->name, strlen(fn->name));
 			esh_call_func(c, fn, c->exec_argc, argv);
 			esh_func_release(c, fn);
 			esh_free(argv);
@@ -454,6 +513,7 @@ int esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
 int esh_source(struct esh_ctx *c, const char *name, int argc, char **argv)
 {
 	c->flow = FL_NONE;
+	begin(c, name, strlen(name));
 	esh_source_file(c, name, argc, argv);
 	return esh_finish(c);
 }
@@ -499,6 +559,7 @@ int esh_repl(struct esh_ctx *c)
 		if (r == ESH_EINCOMPLETE)
 			esh_eprintf(c, "input too long\n");
 		if (!r) {
+			begin(c, acc.s, acc.len);
 			esh_exec_text(c, acc.s, acc.len, 1);
 			esh_run_exec(c);
 			esh_finish(c);
@@ -509,4 +570,65 @@ int esh_repl(struct esh_ctx *c)
 	esh_sb_free(&acc);
 	esh_free(line);
 	return c->status;
+}
+
+/* ---- "ps" and "kill" ---- */
+
+struct shell_row {
+	int id, self;
+	char name[24], running[40];
+};
+
+/* copied under the lock, printed after it: a slow telnet client must
+ * not hold the lock which every shell's start and end takes
+ */
+void esh_shells_print(struct esh_ctx *c)
+{
+	struct shell_row *rows;
+	struct esh_ctx *s;
+	int n = 0, i;
+
+	esh_port_lock(1);
+	for (s = shells; s; s = s->next_shell)
+		n++;
+	rows = esh_malloc(n * sizeof(*rows) + 1);
+	if (rows) {
+		/* oldest first: the list has the newest in front */
+		i = n;
+		for (s = shells; s; s = s->next_shell) {
+			i--;
+			rows[i].id = s->id;
+			rows[i].self = s == c;
+			memcpy(rows[i].name, s->name, sizeof(rows[i].name));
+			memcpy(rows[i].running, s->running, sizeof(rows[i].running));
+			rows[i].running[sizeof(rows[i].running) - 1] = 0;
+		}
+	}
+	esh_port_lock(0);
+	if (!rows) {
+		esh_eprintf(c, "ps: out of memory\n");
+		return;
+	}
+	esh_printf(c, "  ID  SHELL                    RUNNING\n");
+	for (i = 0; i < n; i++)
+		esh_printf(c, "%c%3d  %-23s  %s\n", rows[i].self ? '*' : ' ', rows[i].id,
+		           rows[i].name, rows[i].running[0] ? rows[i].running : "-");
+	esh_free(rows);
+}
+
+int esh_shell_kill(int id)
+{
+	struct esh_ctx *s;
+	int r = -1;
+
+	esh_port_lock(1);
+	for (s = shells; s; s = s->next_shell)
+		if (s->id == id) {
+			r = s->running[0] ? 0 : 1;
+			if (!r)
+				s->killed = 1;
+			break;
+		}
+	esh_port_lock(0);
+	return r;
 }

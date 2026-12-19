@@ -70,6 +70,16 @@ new prompt, since the console cannot be closed. A session whose
 connection is lost (the client closed, or silent for about 90 seconds)
 ends too, and what it ran stops as at ^C.
 
+"ps" lists the shells (the console, each telnet session, the one of the
+jobs of "at" and "every") with what each runs, and "kill" sends a ^C to
+one: from telnet, a script started on the console can be stopped.
+
+    $ ps
+      ID  SHELL                    RUNNING
+       0  console                  main
+    *  2  telnet 192.168.1.20:5123 ps
+    $ kill 0
+
 The password travels in clear text, like everything on telnet: anybody
 who can watch the network can read it, then open a shell on the board,
 read its files and run its commands. Only connect such boards to
@@ -1139,6 +1149,12 @@ json path [file] | json -e words...
         json wifi.ssid config.json || echo "no ssid"
         echo "{\"msg\": $(json -e "$msg")}"
 
+kill id...
+    Sends a ^C to these shells, by their number in "ps": what each runs
+    stops at its next check, as if ^C was typed on its console. Status
+    1 if a shell does not exist or runs nothing.
+        kill 0                       # the console's script, from telnet
+
 kv get ns key [var] | set ns key value... | del ns [key] | list ns
     Strings kept across restarts (NVS on ESP, a hidden file on the Wio,
     on Unix the file $ESPUX_KV or .espux_kv where esh was started),
@@ -1243,6 +1259,13 @@ printf format [args...]
     asked.
         printf "%-8s %5d\n" apples 12 pears 7
         printf "0x%04x\n" 255
+
+ps
+    Lists the shells: number, name (console, telnet and the client's
+    address, jobs for "at" and "every") and the first line of what each
+    runs, "-" at its prompt; '*' marks this one. Numbers follow their
+    creation and are never reused.
+        ps
 
 pulse pin 0|1 [ms]   (board)
     Prints the length in microseconds of the next pulse at level 0 or 1

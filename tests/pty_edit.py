@@ -219,6 +219,13 @@ def main():
     t.expect("^C")
     t.send("echo alive again\r")
     t.expect("alive again\r\n")
+    # "kill" of the shell's own number (0, the only one): as a ^C, and
+    # one sent while nothing runs does not cut the next line short
+    t.send("while true; do kill 0; done\r", 0.3)
+    t.expect("^C")
+    t.send("kill 0\r")
+    t.send("echo after\r")
+    t.expect("after\r\n")
     t.send("exit 3\r")
     _, st = os.waitpid(t.pid, 0)
     assert os.WEXITSTATUS(st) == 3, "exit status %d" % os.WEXITSTATUS(st)

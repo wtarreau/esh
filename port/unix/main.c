@@ -60,7 +60,7 @@ static int serve(int port, int xtrace)
 	struct ustream u;
 	struct esh_stream s;
 	struct esh_ctx *c;
-	char peer[64];
+	char peer[64], name[80];
 	int l = esh_port_tcp_listen(port), sock;
 
 	if (l < 0) {
@@ -76,6 +76,8 @@ static int serve(int port, int xtrace)
 		ustream_init_telnet(&u, &s, sock);
 		c = esh_new(&s);
 		if (c) {
+			snprintf(name, sizeof(name), "telnet %s", peer);
+			esh_set_name(c, name);
 			esh_set_notfound(c, unix_exec);
 			if (xtrace)
 				esh_run(c, "set -x", 6);
@@ -129,6 +131,7 @@ int main(int argc, char **argv)
 	c = esh_new(&con_s);
 	if (!c)
 		return 1;
+	esh_set_name(c, "console");
 	esh_set_notfound(c, unix_exec);
 	if (xtrace)
 		esh_run(c, "set -x", 6);
