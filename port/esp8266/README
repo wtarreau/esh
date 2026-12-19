@@ -11,7 +11,7 @@ tools and must not be used in a terminal where ESP-IDF was set up.
     idf.py -p /dev/ttyUSB0 flash monitor
 
 Without idf.py, for example with an esptool of its own or from another
-machine, a build is made of three parts, each at its offset in the
+machine, a build is made of four parts, each at its offset in the
 flash:
 
     0x000000  build/bootloader/bootloader.bin     the SDK's bootloader,
@@ -19,6 +19,8 @@ flash:
     0x008000  build/partition_table/partition-table.bin
                                                   from partitions.csv
     0x010000  build/esh.bin                       the application
+    0x100000  build/ota_data_initial.bin          the choice of slot,
+                                                  empty: ota_0
 
 The build also joins them into build/esh-full.bin, the whole image to
 write at 0x0 (tools/merge_image.py, reading the offsets from
@@ -49,9 +51,35 @@ image is build-1mb/esh-1mb-full.bin, written with "-fm dout -fs 1MB"
 The first boot formats the file system, which takes a few seconds
 before the banner.
 
+Updates: partitions.csv holds two application slots of 960 kB, ota_0
+at 0x10000 and ota_1 at 0x110000, for "ota" (see GUIDE.txt), which
+installs a new build/esh.bin from a web server while the current one
+runs, the files and settings staying:
+
+    cd build && python3 -m http.server 8000             # on the PC
+    ota -v http://192.168.1.10:8000/esh.bin && reboot   # on the board
+
+Both slots are at 0x10000 of their megabyte, the place the ESP8266's
+applications are linked for (the cache maps a whole megabyte), so that
+the same esh.bin runs in either. The SDK has no rollback: a firmware
+which starts then crashes stays chosen, and the serial port is the way
+back. The full image (esh-full.bin) fills the gaps with 0xff, which
+erases the settings (nvs: "kv", the Wi-Fi network, the telnet
+password). Over the serial port, the application alone keeps them,
+written into ota_0 with otadata erased so that ota_0 is the one which
+starts:
+
+    esptool.py --port /dev/ttyUSB0 --baud 115200 write_flash \
+        -fm dio -ff 40m -fs 4MB 0x10000 build/esh.bin
+    esptool.py --port /dev/ttyUSB0 erase_region 0x100000 0x2000
+
+Builds before "ota" had one application and the files at 0x100000:
+the first full image with two slots formats the file system, so keep a
+copy of the files first ("http send", "xsend").
+
 Everything described in ../esp32/README applies, except:
 
-  - files are in SPIFFS (1 MB, names of up to 30 characters), which has
+  - files are in SPIFFS (2 MB, names of up to 30 characters), which has
     no directories: "mkdir" fails and "cd" only goes to "/". A '/' in a
     name is accepted as a plain character ("echo x > lib/a" creates a
     file named "lib/a" at the root)
@@ -94,7 +122,8 @@ For a clock:
 
 ESP8285 and other modules with 1 MB of flash: sdkconfig.1mb is a
 complete defaults file for them (partitions-1mb.csv: 704 kB for the
-application, 256 kB of files, the flash in DOUT mode), used in a build
+application, 256 kB of files, the flash in DOUT mode; no room for a
+second application, which "ota" says), used in a build
 directory of its own, build-1mb/, so that it never mixes with the 4 MB
 build of build/. tools/build-1mb.sh does it (its arguments go to
 idf.py), and names the image esh-1mb-full.bin:

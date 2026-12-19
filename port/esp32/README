@@ -44,7 +44,8 @@ after sdkconfig.defaults when the configuration (sdkconfig) is created:
 
   file                  board
   --------------------  ----------------------------------------------
-  odroid-go.defaults    ODROID-GO: 16 MB of flash (14 MB of files, from
+  odroid-go.defaults    ODROID-GO: 16 MB of flash (12 MB of files and
+                        two application slots, from
                         partitions-16mb.csv), PSRAM, espux's ODROID-GO
                         board (SD card on SPI, LCD), Bluetooth keyboard
   esp32-cam.defaults    AI-Thinker ESP32-CAM: PSRAM, SD card on the
@@ -383,8 +384,20 @@ drops: choose them again, or rename them as boards/*.defaults show
 
 "sdkconfig.defaults" sets 1 ms FreeRTOS ticks, keeps only error messages
 from the system on the console, enables long file names on FAT and
-selects "partitions.csv": a 1.5 MB application and a 384 kB file system
-on 4 MB of flash.
+selects "partitions.csv": two application slots of 1.75 MB, ota_0 and
+ota_1, and a 384 kB file system on 4 MB of flash. "ota" (GUIDE.txt)
+installs a new build/esh.bin from a web server into the slot which does
+not run, the files and settings staying, and the next start runs it:
+
+    cd build && python3 -m http.server 8000             # on the PC
+    ota -v http://192.168.1.10:8000/esh.bin && reboot   # on the board
+
+"idf.py flash" writes the application into ota_0 and an empty otadata,
+so that ota_0 starts whichever slot ran before. Builds before "ota" had
+one application: the first flash with two slots moves the file system,
+which is formatted, so keep a copy of the files first. With the
+ODROID-GO's launcher, which makes its own partitions with one
+application, "ota" says that there is no second slot.
 
 The application is about 770 kB on ESP32, most of which is the Wi-Fi
 and IP stacks; with the QEMU Ethernet instead it is about 390 kB.

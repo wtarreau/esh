@@ -1,5 +1,10 @@
+# 4 MB of flash: two application slots for "ota", each at 0x10000 of its
+# megabyte, the place the ESP8266's applications are linked for: the same
+# esh.bin runs in both. nvs stays where it was without the second slot.
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x6000
 phy_init, data, phy,     0xf000,   0x1000
-factory,  app,  factory, 0x10000,  0xf0000
-storage,  data, spiffs,  0x100000, 0x100000
+ota_0,    app,  ota_0,   0x10000,  0xf0000
+otadata,  data, ota,     0x100000, 0x2000
+ota_1,    app,  ota_1,   0x110000, 0xf0000
+storage,  data, spiffs,  0x200000, 0x200000
