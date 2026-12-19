@@ -499,7 +499,8 @@ int esh_run_bg(struct esh_ctx *c, const char *text, int len)
 		j->len = len;
 		if (esh_port_spawn("esh-bg", bg_task, j, 0) >= 0)
 			return 0;
-		why = "no background here";
+		/* a task's stack refused, or no tasks at all */
+		why = "no room for a task, or no background here";
 	}
 	if (j && j->c)
 		esh_destroy(j->c);
@@ -529,7 +530,15 @@ int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, i
 			esh_sb_free(b);
 			return 1;
 		}
-		esh_sb_addc(b, ch);
+		/* a script cut short where memory ran out would only fail
+		 * later as a syntax error
+		 */
+		if (esh_sb_addc(b, ch)) {
+			esh_eprintf(c, "%s: out of memory\n", name);
+			esh_io_unref(io);
+			esh_sb_free(b);
+			return 1;
+		}
 	}
 	esh_io_unref(io);
 	esh_sb_str(b);
