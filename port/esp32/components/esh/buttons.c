@@ -6,7 +6,7 @@
  * timer through espux's debouncer, so that scripts miss no press while
  * they do something else. A press counts however short: an interrupt
  * latches taps falling between two polls (ux_pin_latch()), and the
- * button must stay up 30 ms to count as released:
+ * button must stay up 50 ms to count as released:
  *
  *   button                         the buttons followed, held or not
  *   button add n[,n...] | del n    follows / forgets pins
