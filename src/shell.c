@@ -196,7 +196,7 @@ int esh_status(struct esh_ctx *c) { return c->status; }
 int esh_break(struct esh_ctx *c)
 {
 	unsigned long now;
-	int ch;
+	int ch, n;
 
 	if (c->brk)
 		return 1;
@@ -207,7 +207,12 @@ int esh_break(struct esh_ctx *c)
 	esh_port_yield();
 	if (!(c->con->flags & ESH_STREAM_TTY))
 		return 0;
-	while (c->ta_len < (int)sizeof(c->ta)) {
+	/* all that came: past what the type-ahead holds, keys are dropped
+	 * but still read, else a ^C behind them was never seen (a few Enters
+	 * typed while a script ran made it deaf to ^C for good). Bounded, in
+	 * case keys come faster than they are read.
+	 */
+	for (n = 0; n < 256; n++) {
 		ch = c->con->getch(c->con, 0);
 		if (ch < 0)
 			break;
@@ -216,7 +221,8 @@ int esh_break(struct esh_ctx *c)
 			c->ta_len = 0;
 			return 1;
 		}
-		c->ta[c->ta_len++] = ch;
+		if (c->ta_len < (int)sizeof(c->ta))
+			c->ta[c->ta_len++] = ch;
 	}
 	return 0;
 }
