@@ -61,6 +61,10 @@ input (open quotes, "if" without "fi", here-docs...) continues on the next
 line with the "$PS2" prompt. "^C" cancels the line, or interrupts a running
 loop, "sleep", "cat", a network wait, and so on.
 
+On ESP consoles, each new shell sources "profile"; the first also runs
+"autorun" with "exec". When a shell exits or is killed, a new one starts
+and sources "profile" again, but "autorun" runs only once.
+
 "edit file" is a small line-numbered editor in the spirit of BASIC:
 
   command         effect
@@ -96,7 +100,7 @@ Bourne shell subset
     "local", "return [n]"
   - "break [n]", "continue [n]", "shift [n]", "set -- args", "set -x", "exit
     [n]", "source file" / ". file", "exec function|file [args]" (it
-    replaces the running script at the same level, e.g. from "autorun")
+    replaces the shell at the same level, which ends with it)
   - quoting '...', "...", "\x", comments "#"
   - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
     "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",

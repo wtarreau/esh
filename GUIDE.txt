@@ -156,11 +156,20 @@ key for terminals sending something unusual, and the echo of typed keys:
 3. What is loaded, what is kept
 -------------------------------
 
-At power on, the board starts the shell on its console. If a file named
-"autorun" exists at the root of the file system, it is run there first,
-as a script, before the first prompt. It is the place for settings and
-for programs that must start by themselves. Telnet sessions do not run
-it.
+At power on, the board starts a shell on its console. Two files at the
+root of the file system, both optional, set it up:
+
+  - "profile" is sourced by every shell of the console, before its
+    prompt: the place for the console's settings ($TZ, functions to type).
+    ^C during it only stops the file.
+  - "autorun", once at power on, then runs in place of the first shell,
+    as "exec autorun" would: the place for the programs that must start
+    by themselves, the board's application.
+
+Whenever the console's shell ends ("exit", or what "exec" ran stopping,
+by ^C or "kill" from telnet too), a new one starts, sourcing "profile"
+again but not running "autorun": nothing a stopped program loaded
+stays, and the prompt comes back. Telnet sessions run neither file.
 
 Each session (the console, each telnet client) has its own variables,
 functions, history, open files and current directory. They are all in
@@ -176,7 +185,7 @@ What survives a restart:
   - the telnet password.
 
 Anything else that must survive goes into a file, for instance settings
-written by a script and read back by "autorun":
+written by a script and read back by "profile" or "autorun":
 
     echo "threshold=25" > settings
     . settings                       # sets $threshold again
@@ -185,10 +194,13 @@ A large program can be split into scripts that hand over to each other
 with "exec" (a menu, then the clock), without the nesting levels that
 "." takes.
 
-An "autorun" script that runs forever keeps the console busy: ^C on the
-console stops it, and "rm autorun" then removes it. On a board with
-push buttons configured (see "button"), holding the first one while it
-starts skips "autorun".
+An "autorun" that runs forever keeps the console busy: ^C on the console
+or "kill" from telnet stops it, a new shell gives the prompt, and "rm
+autorun" then removes it. To work on the program with its variables and
+functions at hand after ^C, start it by "." instead of "exec" (". alarm"
+typed at the prompt). On a board with push buttons configured (see
+"button"), holding the first one while it starts skips "profile" and
+"autorun".
 
 Commands that must run regularly are better given to "at" (once) and
 "every" (periodically, or every day at a given time), which run them in
@@ -221,7 +233,7 @@ week, from 1 to 5 and 0 = Sunday, then the hour):
     TZ=EST5EDT,M3.2.0,M11.1.0          # US east coast
     TZ=JST-9                           # Japan, no summer time
 
-Each session has its own $TZ: put it in "autorun" for the console, and
+Each session has its own $TZ: put it in "profile" for the console, and
 set it in the firmware ("idf.py menuconfig") for all sessions.
 
 
@@ -596,7 +608,7 @@ That shell gets a copy of the variables, functions and current
 directory; its input and output are closed, so it should write to files
 or to the screen it drives. "ps" lists it as "bg", "kill" stops it, and
 it goes on after the session which started it ends: an application
-started this way from "autorun" or telnet can be stopped and started
+started this way from telnet can be stopped and started
 again over telnet, to update it. A few run at once (see "Limits"), past
 which "&" fails with "too many jobs".
 
@@ -822,7 +834,8 @@ button [n | add n[,n...] | del n|all | wait n[,n...] [ms]]   (board)
       wait n[,n...] [ms] the next event of these buttons, in the order
                          they came (8 are kept): $PIN, and $EVENT short,
                          long or repeat; status 1 when ms pass first
-    Holding the first button of the setting at startup skips "autorun":
+    Holding the first button of the setting at startup skips "profile"
+    and "autorun":
     a way back to the shell when a script takes the board over.
         [ $(button 13) = 2 ] && echo "settings"
         while true; do

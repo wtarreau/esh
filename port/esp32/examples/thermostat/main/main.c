@@ -148,6 +148,7 @@ void app_main(void)
 
 	/* the shell, with the application's commands */
 	esh_register(&thermo_cmds);
-	cfg.autorun = NULL;             /* no file system */
+	cfg.profile = NULL;             /* no file system */
+	cfg.autorun = NULL;
 	esh_start(&cfg);
 }

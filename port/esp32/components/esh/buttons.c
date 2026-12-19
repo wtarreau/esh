@@ -18,7 +18,8 @@
  *
  * A short press is reported at its release, a long one once held for
  * 1 s, then "repeat" every 200 ms while held. The first button of
- * CONFIG_ESH_BUTTONS held at startup skips "autorun" (esh_buttons_held()).
+ * CONFIG_ESH_BUTTONS held at startup skips "profile" and "autorun"
+ * (esh_buttons_held()).
  */
 #include <string.h>
 #include <stdlib.h>

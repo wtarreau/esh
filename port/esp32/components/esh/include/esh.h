@@ -53,7 +53,8 @@ struct esh_config {
 	int telnet_port;        /* 0: no telnet server */
 	int sessions;           /* telnet sessions at once */
 	int stack;              /* of each shell task, in bytes */
-	const char *autorun;    /* script run on the console first, or NULL */
+	const char *profile;    /* sourced by each console shell, or NULL */
+	const char *autorun;    /* exec'd by the first one, or NULL */
 	const char *tz;         /* initial $TZ of the shells, NULL or "": UTC */
 	const char *version;    /* the firmware's, shown in the banner, or NULL */
 	/* for esh_start() only */
@@ -88,6 +89,7 @@ struct esh_config {
 	.telnet_port = CONFIG_ESH_TELNET_PORT,          \
 	.sessions = CONFIG_ESH_SESSIONS,                \
 	.stack = CONFIG_ESH_STACK,                      \
+	.profile = "profile",                           \
 	.autorun = "autorun",                           \
 	.tz = CONFIG_ESH_TZ,                            \
 	.bt_keyboard = 1,                               \
@@ -128,7 +130,9 @@ void esh_register_board_cmds(void);
  *   esh_console_open()   reads the console (ESH_CONSOLE_UART at baud,
  *                        its pins reserved, or ESH_CONSOLE_USB), and
  *                        registers "ctty"
- *   esh_console_shell()  the shell on it, after the "autorun" script
+ *   esh_console_shell()  the shell on it, sourcing "profile", the first
+ *                        one exec'ing "autorun", a new one whenever one
+ *                        ends
  *   esh_telnet_start()   the telnet server, with nsessions at once
  *   esh_bt_start()       the Bluetooth keyboard, when built in
  *   esh_buttons_follow() the buttons on these pins ("12,13") for "button"

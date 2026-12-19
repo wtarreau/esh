@@ -97,7 +97,7 @@ config ESH_BUTTONS
 	  Pins of buttons wired to the ground, separated by commas (for
 	  example "12,13"): the "button" command reports their short and
 	  long presses, polled every 10 ms. Holding the first one at
-	  startup skips the "autorun" script. Others can be added with
+	  startup skips the "profile" and "autorun" scripts. Others can be added with
 	  "button add".
 
 config ESH_BT_KEYBOARD

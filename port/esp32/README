@@ -125,8 +125,9 @@ Consoles
 --------
 
 A shell runs on the console (UART0, the USB Serial/JTAG port of the
-C3/S3/C6, or CDC-ACM on the S2's USB), and a script named "autorun"
-runs there at startup.
+C3/S3/C6, or CDC-ACM on the S2's USB). Each of its shells sources a
+script named "profile", and the first one runs "autorun" in its place
+at startup; a new shell starts whenever one ends.
 
 Each telnet client gets its own shell (2 at once by default), with its
 own variables and current directory, as soon as the board has an address:
@@ -348,7 +349,8 @@ Menu "esh", the shell itself:
                                chips: "i2c pins" first)
   push buttons        (none)   pins of buttons to the ground followed
                                from startup, e.g. "12,13"; the first one
-                               held at startup skips "autorun"
+                               held at startup skips "profile" and
+                               "autorun"
 
 Menu "esh firmware", what the firmware sets up for it:
 

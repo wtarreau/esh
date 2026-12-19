@@ -1,7 +1,8 @@
 /*
  * esh - ESP-IDF and ESP8266_RTOS_SDK component: a shell on the console
  * (UART0 or the USB Serial/JTAG port) and one per telnet client, after a
- * password. A script named "autorun" runs on the console first.
+ * password. Each console shell sources "profile", the first one exec's
+ * "autorun".
  *
  * The telnet password is kept with espux's strings (ux_kv_*: NVS on ESP,
  * a file on the Wio, namespace "esh") when the application set them up,
@@ -239,28 +240,60 @@ struct esh_ctx *esh_new_shell(struct esh_stream *s)
 	return c;
 }
 
+/* 1 if file name exists */
+static int exists(const char *name)
+{
+	void *f = name ? esh_port_fs_open(name, "r") : NULL;
+
+	if (f)
+		esh_port_fs_close(f);
+	return !!f;
+}
+
+/* As a Unix console's getty: a shell, then a new one whenever it ends
+ * ("exit", or what "exec" ran stopping, by ^C or "kill" too), so that
+ * nothing a stopped program loaded stays. Each sources "profile" (the
+ * console's settings: ^C there only stops the file); the first one also
+ * runs "autorun" in its place, "exec autorun": what starts the board's
+ * program, never run again.
+ */
 static void console_task(void *arg)
 {
-	struct esh_ctx *c = esh_new_shell(&con);
-	void *f;
+	struct esh_ctx *c;
+	int first = 1, skip = 0;
 
-	if (!c) {
-		msg("esh: out of memory\n");
-		vTaskDelete(NULL);
-	}
-	esh_set_name(c, "console");
 	/* as iot-core did: a button held at startup to get a shell without
-	 * the script which would take the board over
+	 * the scripts which would take the board over
 	 */
-	if (cfg.autorun && esh_buttons_held())
-		msg("esh: button held, autorun skipped\n");
-	else if (cfg.autorun && (f = esh_port_fs_open(cfg.autorun, "r"))) {
-		esh_port_fs_close(f);
-		esh_source(c, cfg.autorun, 0, NULL);
+	if ((cfg.profile || cfg.autorun) && esh_buttons_held()) {
+		msg("esh: button held, profile and autorun skipped\n");
+		skip = 1;
 	}
-	banner(c);
-	for (;;)
-		esh_repl(c);	/* "exit" starts a new prompt */
+	for (;; first = 0) {
+		c = esh_new_shell(&con);
+		if (!c) {
+			msg("esh: out of memory\n");
+			vTaskDelay(pdMS_TO_TICKS(1000));
+			continue;
+		}
+		esh_set_name(c, "console");
+		if (!skip && exists(cfg.profile))
+			esh_source(c, cfg.profile, 0, NULL);
+		if (first && !skip && exists(cfg.autorun)) {
+			char line[48];
+
+			esh_snprintf(line, sizeof(line), "exec %s", cfg.autorun);
+			esh_run(c, line, strlen(line));
+		}
+		if (!esh_exited(c)) {
+			if (first)
+				banner(c);
+			esh_repl(c);
+		}
+		esh_destroy(c);
+		/* never a busy loop, should the console end at once */
+		vTaskDelay(1);
+	}
 }
 
 /* ---- telnet password ---- */
