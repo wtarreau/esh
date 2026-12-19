@@ -4,9 +4,10 @@
  * CONFIG_ESH_BUTTONS ("12,13") and those of "button add", wired to the
  * ground with the internal pull-up, are polled every 10 ms by a FreeRTOS
  * timer through espux's debouncer, so that scripts miss no press while
- * they do something else. A press counts however short: an interrupt
- * latches taps falling between two polls (ux_pin_latch()), and the
- * button must stay up 66 ms to count as released:
+ * they do something else. A press counts once the button stayed down
+ * 20 ms (a rattle after a release does not), a release once it stayed
+ * up 50 ms; an interrupt makes a bounce between two polls count as down
+ * (ux_pin_latch()):
  *
  *   button                         the buttons followed, held or not
  *   button add n[,n...] | del n    follows / forgets pins
