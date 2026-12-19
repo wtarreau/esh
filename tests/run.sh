@@ -9,10 +9,15 @@ fail=0
 # the slot of "ota" (http.esh), in each test's directory
 export ESH_OTA_SLOT=ota.slot
 
+# bg*: only where commands run in the background (not with nolibc)
+nobg=
+"$esh" -c ': &' >/dev/null 2>&1 || nobg=1
+
 # *.esh are run as scripts, *.in are typed into the REPL on stdin
 for t in "$top"/tests/*.esh "$top"/tests/*.in; do
 	name=$(basename "$t")
 	name=${name%.*}
+	case "$name" in bg*) if [ -n "$nobg" ]; then echo "skipped: $name (no background)"; continue; fi ;; esac
 	dir=$(mktemp -d)
 	case "$t" in
 	*.esh) out=$("$esh" -d "$dir" "$t" a1 "b 2" </dev/null 2>&1; echo "[exit $?]") ;;

@@ -45,6 +45,7 @@ struct tok {
 struct esh_src {
 	const char *base, *p, *end;
 	const char *hd_op, *hd_end;
+	const char *amp;         /* the last lone '&' of the text, or NULL */
 };
 
 struct esh_strbuf {
@@ -130,6 +131,7 @@ struct esh_ctx {
 	struct esh_ctx *next_shell;
 	int id;                  /* from 0, in the order of creation */
 	volatile int killed;     /* "kill" from another shell: a ^C at its next poll */
+	struct esh_ctx *up;      /* a program's caller: its "kill" stops the program */
 	char name[24];           /* esh_set_name(): console, telnet a.b.c.d:p... */
 	char running[40];        /* the command line running, "" at the prompt */
 	esh_cmd_fn notfound;
@@ -146,6 +148,8 @@ struct esh_ctx {
 int  esh_stack_low(struct esh_ctx *c);
 /* shell.c: argv[0] run as an esh program ("#!"), -1 if it is none */
 int  esh_run_program(struct esh_ctx *c, int argc, char **argv);
+/* shell.c: text run in a shell of its own in the background ("&") */
+int  esh_run_bg(struct esh_ctx *c, const char *text, int len);
 
 /* exec.c: a function called (argv[0] its name) */
 void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv);

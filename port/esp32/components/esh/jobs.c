@@ -83,9 +83,9 @@ static struct esh_stream bg_stream = {
 	bg_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL
 };
 
-struct esh_ctx *esh_port_bg_shell(void)
+struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
 {
-	struct esh_ctx *c = esh_new_shell(&bg_stream);
+	struct esh_ctx *c = esh_new_shell(s ? s : &bg_stream);
 
 	if (c)
 		esh_set_name(c, "background");

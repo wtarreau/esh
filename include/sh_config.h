@@ -18,6 +18,9 @@
 #ifndef ESH_MAX_FD
 #define ESH_MAX_FD         10     /* handles #0..#(ESH_MAX_FD-1) */
 #endif
+#ifndef ESH_MAX_BG
+#define ESH_MAX_BG         4      /* commands at once in the background ("&") */
+#endif
 #ifndef ESH_MAX_DEPTH
 #define ESH_MAX_DEPTH      32     /* nested function calls / $(..) / source */
 #endif

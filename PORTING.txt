@@ -141,6 +141,9 @@ Set these with "-D..." or in a header named by
   "ESH_SCRIPT_MAX"       16384   4096       script size loaded by "source"
   "ESH_MAX_FD"           10      6          file descriptors 0..n (at most
                                             10)
+  "ESH_MAX_BG"           4       2          commands at once in the
+                                            background ("&"), each a task
+                                            with a shell's stack
   "ESH_NET", "ESH_EDIT"  1       as needed  tcp/udp and edit commands (~3.5
                                             KB each)
   "ESH_CLOCK"            1       as needed  "date", with its own calendar

@@ -592,6 +592,20 @@ in "ls", but is not required.
     hi world                 # hello world
     sd/tools/backup.esh /log # by its path
 
+A command followed by a lone "&" runs in the background: in a shell of
+its own, in a task of its own, while the next command starts at once.
+That shell gets a copy of the variables, functions and current
+directory; its input and output are closed, so it should write to files
+or to the screen it drives. "ps" lists it as "bg", "kill" stops it, and
+it goes on after the session which started it ends: an application
+started this way from "autorun" or telnet can be stopped and started
+again over telnet, to update it. A few run at once (see "Limits"), past
+which "&" fails with "too many jobs".
+
+    alarm &                  # the program "alarm", in the background
+    ps                       # 3  bg  alarm ...
+    kill 3                   # stops it, and what it runs
+
 "return" ends a script early. The whole script is checked for syntax
 errors before it starts, so a typo does not leave it half done.
 Arithmetic errors and runaway recursion stop the script. "set -x" shows
@@ -675,16 +689,17 @@ values (they are chosen when the firmware is built):
   characters in a path                     95      95       95
   integers, in bits                        32      32       64
   telnet sessions at once                  2       1
+  commands in the background ("&")         4       2        4 (**)
 
   (*) also limited by the stack, see below.
+  (**) none in the build without a libc (nolibc).
 
 The stack of each session also bounds the nesting: on an ESP32, about 14
 levels of function calls, or 8 when each also uses "$(..)". Going deeper
 stops with "nesting too deep" instead of crashing the board. "free"
 (board) shows the memory left.
 
-There are no floating point numbers or arrays. "&" to run a command in
-the background is also unavailable (boards have "at" and "every" for that).
+There are no floating point numbers or arrays.
 
 
 8. For those who know the Unix shell
@@ -704,7 +719,9 @@ esh follows the Bourne shell where it can. The main differences:
   - Pathname globbing: unquoted "*", "?" and "[...]" in a word give
     matching file names in name order; matching nothing, or quoted, the
     word stays as it is.
-  - Missing: "eval", "export", traps, "set -e", job control, backquotes
+  - "&" runs a command in a shell of its own, without "$!", "wait",
+    "jobs", "fg" nor "bg": "ps" and "kill" instead.
+  - Missing: "eval", "export", traps, "set -e", backquotes
     (use "$(...)"), arrays, "<<<", "$$".
   - Extra builtins: "readline", "eof", "seek", "tell", "inkey", "tcp",
     "udp", "edit", "size", "hexdump"... and the commands of each board.
@@ -1169,8 +1186,9 @@ json path [file] | json -e words...
 
 kill id...
     Sends a ^C to these shells, by their number in "ps": what each runs
-    stops at its next check, as if ^C was typed on its console. Status
-    1 if a shell does not exist or runs nothing.
+    stops at its next check, as if ^C was typed on its console, with
+    the program it runs if any. Status 1 if a shell does not exist or
+    runs nothing.
         kill 0                       # the console's script, from telnet
 
 kv get ns key [var] | set ns key value... | del ns [key] | list ns
@@ -1300,9 +1318,9 @@ printf format [args...]
 
 ps
     Lists the shells: number, name (console, telnet and the client's
-    address, jobs for "at" and "every") and the first line of what each
-    runs, "-" at its prompt; '*' marks this one. Numbers follow their
-    creation and are never reused.
+    address, jobs for "at" and "every", bg for "&", a program's name)
+    and the first line of what each runs, "-" at its prompt; '*' marks
+    this one. Numbers follow their creation and are never reused.
         ps
 
 pulse pin 0|1 [ms]   (board)

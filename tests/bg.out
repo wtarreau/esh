@@ -1,0 +1,17 @@
+started: 0
+f 7 /d
+a & b
+and
+two
+&: too many jobs
+fifth: 1
+bg 4, programs 4
+start 1
+start 2
+start 3
+start 4
+bg 0, programs 0
+room again: 0
+bg 1, programs 1
+bg 0, programs 0
+[exit 0]

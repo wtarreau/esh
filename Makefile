@@ -33,7 +33,7 @@ NOLIBC_CFLAGS ?= -Os -g -Wall -Wextra -fno-asynchronous-unwind-tables -fno-ident
 all: esh
 
 esh: $(OBJ)
-	$(CC) $(LDFLAGS) -o $@ $(OBJ)
+	$(CC) $(LDFLAGS) -o $@ $(OBJ) -pthread
 
 $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h port/unix/compat.h
 

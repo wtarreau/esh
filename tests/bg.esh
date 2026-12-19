@@ -1,0 +1,39 @@
+# "cmd &": in a shell of its own, with a copy of the variables, functions
+# and directory, input and output closed
+x=7; f() { echo "f $x $(pwd)" > /out; echo "lost"; }
+mkdir d; cd d
+f &
+echo "started: $?"
+sleep 0.3; cat /out; cd /
+# a lone '&' only: not "&&", redirections nor quoted
+echo "a & b" && echo "and" >&2
+echo one & echo two
+# the shells running, by name ("ps" numbers them in their order of start)
+count() {
+	nb=0 np=0; ps >@p
+	while read a b r; do case "$b" in bg) nb++;; forever) np++;; esac; done <@p
+	echo "bg $nb, programs $np"
+}
+killbg() { ps >@p; while read a b r; do [ "$b" = bg ] && kill $a; done <@p; }
+# the shells, once they are as expected (or after 5 s)
+waitfor() {
+	n=0
+	while ((n < 50)); do count >@c; [ "$c" = "$1" ] && break; sleep 0.1; n++; done
+	echo "$c"
+}
+# programs in the background, at most 4 at once
+printf '#!esh\necho "start $1" > /log$1; while true; do sleep 1; done\n' > forever
+forever 1 & forever 2 &
+forever 3 & forever 4 &
+forever 5 &
+echo "fifth: $?"
+waitfor "bg 4, programs 4"
+cat log1 log2 log3 log4
+# "kill" of a "bg" shell also stops the program it runs
+killbg
+waitfor "bg 0, programs 0"
+forever &
+echo "room again: $?"
+waitfor "bg 1, programs 1"
+killbg
+waitfor "bg 0, programs 0"

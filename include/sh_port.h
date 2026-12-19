@@ -59,10 +59,11 @@ struct esh_stream {
  */
 int  esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack);
 /* stack 0 above: the stack of a shell task, for a shell made by
- * esh_port_bg_shell(): no input, its output on the console; NULL where there
- * is no background or no memory. esh_destroy() frees it.
+ * esh_port_bg_shell() on stream s, or with s NULL no input and its output
+ * on the console; NULL where there is no background or no memory.
+ * esh_destroy() frees it.
  */
-struct esh_ctx *esh_port_bg_shell(void);
+struct esh_ctx *esh_port_bg_shell(struct esh_stream *s);
 unsigned long esh_port_ms(void);              /* monotonic milliseconds */
 void esh_port_sleep_ms(unsigned long ms);
 void esh_port_yield(void);                    /* feed watchdogs, let other tasks run */

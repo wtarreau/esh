@@ -87,6 +87,8 @@ Bourne shell subset
 
   - lists ";" and newlines, "&&", "||", "!", pipes "|", groups "{ ...; }"
     and "( ... )"
+  - "cmd &" runs cmd in the background, in a shell of its own with a copy
+    of the variables, functions and current directory
   - "if/then/elif/else/fi", "while"/"until ... do ... done", "for v [in
     words]; do ... done", "case word in pat|pat) ... ;; esac" with "*", "?",
     "[a-z]", "[!x]"
@@ -303,7 +305,7 @@ Differences from the Bourne shell
     context, so "cat f | while read l; do n+=1; done" keeps "n" afterwards.
     Only "exit"/"return"/"break" are confined to "$(...)".
   - Pipeline stages run one after the other through a memory buffer.
-  - No "eval", background jobs, backquotes, arrays, "export".
+  - No "eval", backquotes, arrays, "export".
   - A script is entirely syntax-checked before it runs. Fatal errors (bad
     "${..}", arithmetic errors in "$((..))", runaway recursion) abort the
     script or the current command line.

@@ -253,16 +253,21 @@ int esh_status(struct esh_ctx *c) { return c->status; }
 /* polls the console for ^C at most every 50ms; other keys are kept */
 int esh_break(struct esh_ctx *c)
 {
+	struct esh_ctx *k;
 	unsigned long now;
 	int ch, n;
 
-	/* "kill" from another shell: as a ^C */
-	if (c->killed) {
-		c->killed = 0;
-		if (!c->brk)
-			c->brk = BRK_PENDING;
-		return 1;
-	}
+
+	/* "kill" from another shell: as a ^C, also when sent to a shell
+	 * whose program this is
+	 */
+	for (k = c; k; k = k->up)
+		if (k->killed) {
+			k->killed = 0;
+			if (!c->brk)
+				c->brk = BRK_PENDING;
+			return 1;
+		}
 	if (c->brk)
 		return 1;
 	now = esh_port_ms();
@@ -410,6 +415,7 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 		return 1;
 	}
 	esh_set_name(p, argv[0]);
+	p->up = c;
 	p->notfound = c->notfound;
 	memcpy(p->cwd, c->cwd, sizeof(p->cwd));
 	if ((tz = esh_getvar(c, "TZ")))
@@ -429,6 +435,80 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 		c->brk = BRK_ECHOED;
 	esh_destroy(p);
 	return st;
+}
+
+/* the background's input and output: closed */
+static int bg_getch(struct esh_stream *s, int timeout_ms)
+{
+	(void)s, (void)timeout_ms;
+	return ESH_EOF;
+}
+
+static int bg_write(struct esh_stream *s, const void *buf, int len)
+{
+	(void)s, (void)buf;
+	return len;
+}
+
+static struct esh_stream bg_stream = { bg_getch, bg_write, NULL, 0, NULL, NULL };
+static int bg_jobs;
+
+struct bg_job {
+	struct esh_ctx *c;
+	int len;
+	char text[];
+};
+
+static void bg_task(void *arg)
+{
+	struct bg_job *j = arg;
+
+	esh_run(j->c, j->text, j->len);
+	esh_destroy(j->c);
+	esh_free(j);
+	esh_port_lock(1);
+	bg_jobs--;
+	esh_port_lock(0);
+}
+
+/* "text &": run by a shell of its own in a task of its own, with a copy
+ * of the caller's variables, functions and directory, input and output
+ * closed; listed by "ps" as "bg", stopped by "kill", ending with the
+ * text. ESH_MAX_BG of them at once.
+ */
+int esh_run_bg(struct esh_ctx *c, const char *text, int len)
+{
+	struct bg_job *j;
+	const char *why = "out of memory";
+	int n;
+
+	esh_port_lock(1);
+	n = bg_jobs < ESH_MAX_BG ? ++bg_jobs : -1;
+	esh_port_lock(0);
+	if (n < 0) {
+		esh_eprintf(c, "&: too many jobs\n");
+		return 1;
+	}
+	j = esh_malloc(sizeof(*j) + len + 1);
+	if (j && !(j->c = esh_port_bg_shell(&bg_stream)))
+		why = "no background here";
+	else if (j && !esh_copy_env(j->c, c)) {
+		esh_set_name(j->c, "bg");
+		memcpy(j->text, text, len);
+		j->text[len] = 0;
+		j->len = len;
+		if (esh_port_spawn("esh-bg", bg_task, j, 0) >= 0)
+			return 0;
+		why = "no background here";
+	}
+	if (j && j->c)
+		esh_destroy(j->c);
+	esh_free(j);
+	esh_port_lock(1);
+	bg_jobs--;
+	esh_port_lock(0);
+	esh_eprintf(c, "&: %s\n", why);
+	return 1;
 }
 
 int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check)

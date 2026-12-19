@@ -32,17 +32,71 @@ void esh_port_yield(void)
 {
 }
 
-/* no threads in this port (it also builds with nolibc) */
+#ifndef NOLIBC
+/* threads, for the commands in the background ("&") and "httpd -b" */
+#include <pthread.h>
+
+static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+
+struct spawn {
+	void (*fn)(void *arg);
+	void *arg;
+};
+
+static void *spawn_thread(void *arg)
+{
+	struct spawn sp = *(struct spawn *)arg;
+
+	free(arg);
+	sp.fn(sp.arg);
+	return NULL;
+}
+
+int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+{
+	struct spawn *sp = malloc(sizeof(*sp));
+	pthread_t t;
+
+	(void)name, (void)stack;
+	if (!sp)
+		return -1;
+	sp->fn = fn;
+	sp->arg = arg;
+	if (pthread_create(&t, NULL, spawn_thread, sp)) {
+		free(sp);
+		return -1;
+	}
+	pthread_detach(t);
+	return 0;
+}
+
+/* only for "&": "httpd -b -e" has no console output to give its shell */
+struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
+{
+	return s ? esh_new(s) : NULL;
+}
+
+void esh_port_lock(int take)
+{
+	if (take)
+		pthread_mutex_lock(&lock);
+	else
+		pthread_mutex_unlock(&lock);
+}
+#else
+/* no threads with nolibc */
 int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
 {
 	(void)name, (void)fn, (void)arg, (void)stack;
 	return -1;
 }
 
-struct esh_ctx *esh_port_bg_shell(void)
+struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
 {
+	(void)s;
 	return NULL;
 }
+#endif
 
 long long esh_port_time(void)
 {
@@ -491,10 +545,12 @@ void esh_port_sock_close(int s)
 #endif
 
 /* one task: telnet sessions are served one after the other */
+#ifdef NOLIBC
 void esh_port_lock(int take)
 {
 	(void)take;
 }
+#endif
 
 #if ESH_OTA
 /* ---- firmware updates ---- */

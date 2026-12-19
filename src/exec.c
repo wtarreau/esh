@@ -1124,6 +1124,52 @@ static void parse_and_or(struct esh_ctx *c, int ex)
 	}
 }
 
+/* the last '&' of text which is neither "&&" nor part of a redirection
+ * (">&2", "<&3", "&>"), or NULL: a command before it may be put in the
+ * background. In quotes or comments, it only costs a parse for nothing.
+ */
+static const char *last_amp(const char *p, const char *e)
+{
+	const char *q, *amp = NULL;
+
+	for (; p < e && (q = memchr(p, '&', e - p)); p = q + 1) {
+		if (q + 1 < e && (q[1] == '&' || q[1] == '>')) {
+			q++;
+			continue;
+		}
+		if (q > p && (q[-1] == '>' || q[-1] == '<'))
+			continue;
+		amp = q;
+	}
+	return amp;
+}
+
+/* the and-or list coming, put in the background if a lone '&' ends it:
+ * parsed first without running it, then given as text to a shell of its
+ * own. 1 if it was, else the parse goes back to where it was.
+ */
+static ESH_NOINLINE int run_bg(struct esh_ctx *c)
+{
+	struct esh_src save = *c->src;
+	const char *end;
+	struct tok t;
+
+	parse_and_or(c, 0);
+	if (c->err)
+		return 1;
+	end = c->src->p;
+	esh_lex_peek(c, &t);
+	if (t.type != T_AMP) {
+		*c->src = save;
+		return 0;
+	}
+	esh_lex_next(c, &t);
+	while (save.p < end && (*save.p == ' ' || *save.p == '\t'))
+		save.p++;
+	c->status = esh_run_bg(c, save.p, end - save.p);
+	return 1;
+}
+
 static void parse_list(struct esh_ctx *c, int ex)
 {
 	struct tok t;
@@ -1139,6 +1185,11 @@ static void parse_list(struct esh_ctx *c, int ex)
 		}
 		if (is_terminator(&t))
 			return;
+		if (RUN(c, ex) && c->src->amp && c->src->amp >= c->src->p && run_bg(c)) {
+			if (c->err)
+				return;
+			continue;
+		}
 		parse_and_or(c, ex);
 		if (c->err)
 			return;
@@ -1178,6 +1229,7 @@ int esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex)
 	src.base = src.p = text;
 	src.end = text + len;
 	src.hd_op = src.hd_end = NULL;
+	src.amp = ex ? last_amp(text, text + len) : NULL;
 	c->src = &src;
 	c->depth++;
 	parse_list(c, ex);

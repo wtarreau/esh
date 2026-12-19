@@ -774,7 +774,7 @@ static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 		/* the command runs in a shell of the background, which a
 		 * shell task's stack allows
 		 */
-		if (cmd && (!(d->c = esh_port_bg_shell()) || esh_copy_env(d->c, c))) {
+		if (cmd && (!(d->c = esh_port_bg_shell(NULL)) || esh_copy_env(d->c, c))) {
 			esh_destroy(d->c);
 			esh_port_sock_close(d->lsock);
 			esh_free(d);
