@@ -30,10 +30,20 @@ struct http {
 	unsigned long t0;
 };
 
+static int hc_break(void *a);
+
+/* espux's codes for a time out or a ^C */
+static int hc_ux(int r)
+{
+	return r == ESH_TIMEOUT ? UX_ETIMEOUT : r == ESH_BREAK ? UX_EINTR : r;
+}
+
+/* given up after the same idle time as the answers, or at ^C: a host
+ * which does not answer would otherwise block for a minute or more
+ */
 static int hc_connect(void *a, const char *host, int port)
 {
-	(void)a;
-	return esh_port_tcp_connect(host, port, -1, NULL, NULL);
+	return hc_ux(esh_port_tcp_connect(host, port, HTTP_IDLE_MS, hc_break, a));
 }
 
 static int hc_recv(void *a, int s, void *buf, int len, int ms)
@@ -46,8 +56,7 @@ static int hc_recv(void *a, int s, void *buf, int len, int ms)
 
 static int hc_send(void *a, int s, const void *buf, int len)
 {
-	(void)a;
-	return esh_port_sock_send(s, buf, len, -1, NULL, NULL);
+	return hc_ux(esh_port_sock_send(s, buf, len, HTTP_IDLE_MS, hc_break, a));
 }
 
 static void hc_close(void *a, int s)
@@ -119,7 +128,9 @@ static int h_err(struct http *h, int e, const char *url)
 
 static int h_send(struct http *h, const void *buf, int len)
 {
-	return ux_http_send(&h->u, buf, len) ? h_err(h, UX_EIO, NULL) : 0;
+	ux_err_t e = ux_http_send(&h->u, buf, len);
+
+	return e ? h_err(h, e, NULL) : 0;
 }
 
 static int h_request(struct http *h, const char *method, const char *url, const char *type,

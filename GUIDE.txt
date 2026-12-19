@@ -1064,7 +1064,10 @@ http send url file
     and the time; "send" sends a file with PUT. $HTTPSTS
     receives the status; the command fails (status 1) when it is not
     2xx, when the server cannot be reached, or after 10 seconds without
-    data; ^C stops it. Only "http://", not HTTPS.
+    an answer, also to connect (a host behind a firewall which drops
+    the packets) or to send; ^C stops it at any time, except while the
+    name is being looked up (DNS: a few seconds at most). Only
+    "http://", not HTTPS.
         http get http://192.168.1.10:8000/hello.txt
         http post -t application/json http://host/api '{"t": 21}'
         http get -H "Authorization: Bearer $token" http://host/api/state
