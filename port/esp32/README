@@ -392,6 +392,13 @@ not run, the files and settings staying, and the next start runs it:
     cd build && python3 -m http.server 8000             # on the PC
     ota -v http://192.168.1.10:8000/esh.bin && reboot   # on the board
 
+The bootloader's rollback is enabled: a new firmware is kept once it
+got an address, and the previous one starts again if the board
+restarts before, so that a firmware which crashes or never joins the
+network does not need the serial port. An sdkconfig made before needs
+it set (menuconfig, Bootloader config, Enable app rollback support),
+and the new bootloader written once with "idf.py flash".
+
 "idf.py flash" writes the application into ota_0 and an empty otadata,
 so that ota_0 starts whichever slot ran before. Builds before "ota" had
 one application: the first flash with two slots moves the file system,

@@ -15,3 +15,6 @@ CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 # a TCP receive window of 8 segments instead of 4, as in ebasic: downloads
 # no longer wait for the window to reopen after each burst
 CONFIG_LWIP_TCP_WND_DEFAULT=11520
+# a new firmware installed by "ota" is kept once it got an address: if
+# the board restarts before, the bootloader starts the previous one
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

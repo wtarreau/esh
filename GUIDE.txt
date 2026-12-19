@@ -1240,8 +1240,12 @@ ota [-v] [url]   (board)
     esh.bin, not the whole flash's image, which begins with the
     bootloader), on the ESP8266 one built for that slot. A failure, ^C
     or a power cut leaves the board with the firmware it had; the files
-    and settings stay. Without url, it tells which slot runs and where
-    an update goes. With 1 MB of flash there is room for one firmware
+    and settings stay. On the ESP32 the new firmware is kept once it
+    got an address: if the board restarts before (a crash, a firmware
+    which never joins the network), the previous one starts again, and
+    until then "ota" refuses to write over it. Without url, it tells
+    which slot runs, where an update goes, and whether the firmware
+    running is not confirmed yet or the other one was rolled back. With 1 MB of flash there is room for one firmware
     only, which "ota" says (the ports' READMEs give the partitions).
         ota
         ota -v http://192.168.1.10:8000/esh.bin && reboot
