@@ -1372,7 +1372,8 @@ tcp accept fd|var listen_fd [timeout_ms]
     Network connections on descriptors, given as a number or as the name
     of a variable receiving a free one. "accept" waits for a client
     (status 1 after the timeout) and sets $TCP_PEER. Close with "exec
-    n<&-".
+    n<&-". "connect" waits as long as the system tries (a minute or
+    more for a host which does not answer), ^C stopping it.
         tcp connect s 192.168.1.10 80
         tcp listen l 2000; tcp accept c $l 10000 && echo "$TCP_PEER"
 

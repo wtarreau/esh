@@ -72,15 +72,23 @@ static int esh_port_arg(struct esh_ctx *c, const char *s, int *port)
 	return 0;
 }
 
+/* ^C, for the waits of a connection */
+static int net_brk(void *c)
+{
+	return esh_break(c);
+}
+
 static struct esh_io *tcp_connect(struct esh_ctx *c, const char *host, const char *ps)
 {
 	int port, s;
 
 	if (esh_port_arg(c, ps, &port))
 		return NULL;
-	s = esh_port_tcp_connect(host, port, -1, NULL, NULL);
+	/* as long as the system tries, unless ^C */
+	s = esh_port_tcp_connect(host, port, -1, net_brk, c);
 	if (s < 0) {
-		esh_eprintf(c, "tcp: cannot connect to %s:%d\n", host, port);
+		if (s != ESH_BREAK)
+			esh_eprintf(c, "tcp: cannot connect to %s:%d\n", host, port);
 		return NULL;
 	}
 	return sock_io(s);
@@ -301,24 +309,37 @@ static struct {
 
 #define MQ_MS 5000              /* for the broker's answers */
 
+/* espux's codes for a time out or a ^C */
+static int mq_ux(int r)
+{
+	return r == ESH_TIMEOUT ? UX_ETIMEOUT : r == ESH_BREAK ? UX_EINTR : r;
+}
+
+/* a is the shell of the command (mq_lock()): ^C stops the waits, and a
+ * broker which vanished is given up after MQ_MS, not lwIP's minutes
+ */
 static int mq_connect(void *a, const char *host, int port)
 {
-	(void)a;
-	return esh_port_tcp_connect(host, port, -1, NULL, NULL);
+	return mq_ux(esh_port_tcp_connect(host, port, MQ_MS, net_brk, a));
 }
 
 static int mq_recv(void *a, int s, void *buf, int len, int ms)
 {
-	int r = esh_port_sock_recv(s, buf, len, ms);
+	int r, t, sl;
 
-	(void)a;
-	return r == ESH_TIMEOUT ? UX_ETIMEOUT : r;
+	for (t = 0;; t += sl) {
+		sl = ms - t < 100 ? ms - t : 100;
+		r = esh_port_sock_recv(s, buf, len, sl);
+		if (r != ESH_TIMEOUT || t + sl >= ms)
+			return mq_ux(r);
+		if (net_brk(a))
+			return UX_EINTR;
+	}
 }
 
 static int mq_send(void *a, int s, const void *buf, int len)
 {
-	(void)a;
-	return esh_port_sock_send(s, buf, len, -1, NULL, NULL);
+	return mq_ux(esh_port_sock_send(s, buf, len, MQ_MS, net_brk, a));
 }
 
 static void mq_close(void *a, int s)
@@ -327,14 +348,15 @@ static void mq_close(void *a, int s)
 	esh_port_sock_close(s);
 }
 
-/* the lock taken, mq set up the first time */
-static void mq_lock(void)
+/* the lock taken, mq set up the first time, for shell c */
+static void mq_lock(struct esh_ctx *c)
 {
 	esh_port_lock(1);
 	if (!mq.connect) {
 		ux_mqtt_init(&mq);
 		mq.connect = mq_connect, mq.recv = mq_recv, mq.send = mq_send, mq.close = mq_close;
 	}
+	mq.arg = c;
 }
 
 /* with mqc, the lock held: 0, or 1 with a message */
@@ -348,6 +370,8 @@ static int mq_open(struct esh_ctx *c)
 	                    mqc.has_pass ? mqc.pass : NULL, mqc.keep, MQ_MS);
 	if (e == UX_OK)
 		return 0;
+	if (esh_break(c))       /* ^C: nothing to say */
+		return 130;
 	if (mq.rc)
 		esh_eprintf(c, "mqtt: refused by %s: %s\n", mqc.host,
 		           mq.rc < 6 ? why[mq.rc] : "unknown reason");
@@ -384,7 +408,7 @@ static int mq_conn(struct esh_ctx *c, int argc, char **argv)
 	esh_int v;
 	int r, o;
 
-	mq_lock();
+	mq_lock(c);
 	ux_mqtt_close(&mq);
 	memset(&mqc, 0, sizeof(mqc));
 	mqc.port = 1883;
@@ -444,14 +468,16 @@ static int mq_pub(struct esh_ctx *c, int argc, char **argv)
 			esh_sb_addc(&b, ' ');
 		esh_sb_adds(&b, argv[r]);
 	}
-	mq_lock();
+	mq_lock(c);
 	r = mq_up(c);
 	if (!r) {
 		e = ux_mqtt_publish(&mq, argv[i], esh_sb_str(&b), b.len, qos, retain, MQ_MS);
-		/* lost meanwhile: once more on a new connection */
-		if (e == UX_EIO && !mq_open(c))
+		/* lost meanwhile: once more on a new connection, unless ^C */
+		if (e == UX_EIO && !esh_break(c) && !mq_open(c))
 			e = ux_mqtt_publish(&mq, argv[i], esh_sb_str(&b), b.len, qos, retain, MQ_MS);
-		if (e != UX_OK) {
+		if (e != UX_OK && esh_break(c)) {
+			r = 130;
+		} else if (e != UX_OK) {
 			esh_eprintf(c, "mqtt: %s\n", e == UX_ETIMEOUT ? "no acknowledgement" :
 			           "connection lost");
 			r = 1;
@@ -469,14 +495,15 @@ static int mq_ping(struct esh_ctx *c, int argc, char **argv)
 	(void)argv;
 	if (argc != 1)
 		return esh_usage(c, "mqtt");
-	mq_lock();
+	mq_lock(c);
 	r = mq_up(c);
 	/* lost meanwhile: once more on a new connection */
 	if (!r && ux_mqtt_ping(&mq, MQ_MS) != UX_OK) {
-		r = mq_open(c);
+		r = esh_break(c) ? 130 : mq_open(c);
 		if (!r && ux_mqtt_ping(&mq, MQ_MS) != UX_OK) {
-			esh_eprintf(c, "mqtt: no answer to ping\n");
-			r = 1;
+			r = esh_break(c) ? 130 : 1;
+			if (r == 1)
+				esh_eprintf(c, "mqtt: no answer to ping\n");
 		}
 	}
 	esh_port_lock(0);
@@ -490,7 +517,7 @@ static int mq_state(struct esh_ctx *c, int argc, char **argv)
 	(void)argv;
 	if (argc != 1)
 		return esh_usage(c, "mqtt");
-	mq_lock();
+	mq_lock(c);
 	up = mqc.set && ux_mqtt_alive(&mq);
 	if (!mqc.set)
 		esh_printf(c, "not connected\n");
@@ -508,7 +535,7 @@ static int mq_disc(struct esh_ctx *c, int argc, char **argv)
 	(void)argv;
 	if (argc != 1)
 		return esh_usage(c, "mqtt");
-	mq_lock();
+	mq_lock(c);
 	ux_mqtt_close(&mq);
 	mqc.set = 0;
 	esh_port_lock(0);
