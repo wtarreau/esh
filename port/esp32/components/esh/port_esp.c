@@ -13,6 +13,9 @@
 #include "espux_fs.h"
 #include "espux_net.h"           /* UX_HAVE_NET */
 #include "espux_sock.h"
+#if ESH_OTA
+#include "espux_ota.h"
+#endif
 #if UX_ESP_IDF
 #include "esp_heap_caps.h"
 #endif
@@ -554,6 +557,30 @@ int esh_port_ping(const char *host, int timeout_ms, long *us)
 	ux_err_t e = ux_ping(host, timeout_ms, us);
 
 	return e == UX_OK ? 0 : e == UX_ETIMEOUT ? ESH_TIMEOUT : e == UX_ENOENT ? -3 : -4;
+}
+#endif
+
+#if ESH_OTA
+/* ---- firmware updates: espux's, into the other application slot ---- */
+
+void *esh_port_ota_begin(long size, const char **why)
+{
+	return ux_ota_begin(size, why);
+}
+
+int esh_port_ota_write(void *ota, const void *buf, int len, const char **why)
+{
+	return ux_ota_write(ota, buf, len, why) ? -1 : 0;
+}
+
+int esh_port_ota_end(void *ota, int ok, const char **why)
+{
+	return ux_ota_end(ota, ok, why) ? -1 : 0;
+}
+
+int esh_port_ota_info(char *buf, int size)
+{
+	return ux_ota_info(buf, size) ? -1 : 0;
 }
 #endif
 
