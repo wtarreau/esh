@@ -405,7 +405,10 @@ void esh_run_exec(struct esh_ctx *c)
 	exec_drop(c);
 }
 
-int esh_source(struct esh_ctx *c, const char *name, int argc, char **argv)
+/* a file run as part of the command line going on ("."): its errors and
+ * ^C are left to that command line
+ */
+int esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
 {
 	struct esh_strbuf b;
 	int sargc = c->argc;
@@ -427,6 +430,18 @@ int esh_source(struct esh_ctx *c, const char *name, int argc, char **argv)
 	c->argc = sargc;
 	c->argv = sargv;
 	return c->status;
+}
+
+/* a file run on its own, like esh_run(): a port's autorun. The state it
+ * leaves (a ^C, an error) is reset as after a command line, else the
+ * next one found it: the first command typed did nothing and the ^C
+ * came out after the next one.
+ */
+int esh_source(struct esh_ctx *c, const char *name, int argc, char **argv)
+{
+	c->flow = FL_NONE;
+	esh_source_file(c, name, argc, argv);
+	return esh_finish(c);
 }
 
 int esh_repl(struct esh_ctx *c)

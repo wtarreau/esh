@@ -456,7 +456,7 @@ static int c_source(struct esh_ctx *c, int argc, char **argv)
 {
 	if (argc < 2)
 		return esh_usage(c, argv[0]);
-	return esh_source(c, argv[1], argc - 2, argv + 2);
+	return esh_source_file(c, argv[1], argc - 2, argv + 2);
 }
 
 /* ---- I/O ---- */

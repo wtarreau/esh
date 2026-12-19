@@ -148,6 +148,7 @@ void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv
  * text which ended
  */
 int  esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check);
+int  esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv);
 int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, int argc, char **argv);
 void esh_run_exec(struct esh_ctx *c);
 
