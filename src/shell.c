@@ -515,12 +515,23 @@ int esh_run_bg(struct esh_ctx *c, const char *text, int len)
 int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check)
 {
 	struct esh_io *io = esh_file_open(c, name, "r");
+	char path[ESH_PATH_MAX];
+	long size;
 	int ch, r;
 
 	b->s = NULL;
 	b->len = b->cap = 0;
 	if (!io) {
 		esh_eprintf(c, "%s: cannot open\n", name);
+		return 1;
+	}
+	/* one block of the file's size: growing by doubling, a 7 kB script
+	 * needed 4 kB and 8 kB at once, too much for a small board's heap
+	 */
+	if (esh_path(c, name, path, sizeof(path)) && !esh_port_fs_stat(path, &size) &&
+	    size > 0 && size <= ESH_SCRIPT_MAX && esh_sb_reserve(b, size)) {
+		esh_eprintf(c, "%s: out of memory\n", name);
+		esh_io_unref(io);
 		return 1;
 	}
 	while ((ch = esh_io_getc(io, -1)) >= 0) {

@@ -170,6 +170,7 @@ int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, 
 void esh_run_exec(struct esh_ctx *c);
 
 /* util.c */
+int  esh_sb_reserve(struct esh_strbuf *b, int need);
 int  esh_sb_add(struct esh_strbuf *b, const char *p, int n);
 int  esh_sb_addc(struct esh_strbuf *b, int ch);
 int  esh_sb_adds(struct esh_strbuf *b, const char *s);

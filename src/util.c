@@ -21,6 +21,21 @@ static int sb_grow(struct esh_strbuf *b, int need)
 	return 0;
 }
 
+/* room for exactly need more bytes (and the NUL), at once: 0, or -1 */
+int esh_sb_reserve(struct esh_strbuf *b, int need)
+{
+	char *s;
+
+	if (b->len + need + 1 <= b->cap)
+		return 0;
+	s = esh_realloc(b->s, b->len + need + 1);
+	if (!s)
+		return -1;
+	b->s = s;
+	b->cap = b->len + need + 1;
+	return 0;
+}
+
 int esh_sb_add(struct esh_strbuf *b, const char *p, int n)
 {
 	if (sb_grow(b, n))
