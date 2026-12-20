@@ -42,15 +42,25 @@ struct tok {
 /* source text being executed; here-doc bodies are skipped at the newline
  * following the operator (hd_op) up to hd_end.
  */
+struct esh_strbuf {
+	char *s;
+	int len, cap;
+};
+
 struct esh_src {
 	const char *base, *p, *end;
 	const char *hd_op, *hd_end;
 	const char *amp;         /* the last lone '&' of the text, or NULL */
 };
 
-struct esh_strbuf {
-	char *s;
-	int len, cap;
+/* a loaded file's text, released as it runs (esh_exec_buf()): kept in the
+ * context, not in each level's esh_src, as only the file's level has one
+ */
+struct esh_rel {
+	struct esh_strbuf *buf;  /* the file's text */
+	struct esh_src *src;     /* its level, NULL until it starts */
+	int lists;               /* its outermost list's depth (c->lists) */
+	int lines;               /* lines dropped before src->base */
 };
 
 /* NUL-separated list of fields being built by expansion */
@@ -140,6 +150,8 @@ struct esh_ctx {
 	char num[24];
 	char cwd[ESH_PATH_MAX];   /* current directory, "" for the root */
 	char *stack_top;         /* stack at the outermost esh_exec_text() */
+	struct esh_rel rel;      /* the file being released, if any */
+	int lists;               /* lists being parsed, all levels */
 	unsigned long stack_max; /* bytes usable from there, 0: unchecked */
 	int hist_len;
 	char hist[ESH_HIST_SIZE];
@@ -238,6 +250,8 @@ struct esh_io *esh_tcp_open(struct esh_ctx *c, const char *spec);
 
 /* exec.c */
 int  esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex);
+/* a loaded file's text run, released as it runs (b->s may change) */
+int  esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b);
 int  esh_check(struct esh_ctx *c, const char *text, int len);
 char *esh_capture(struct esh_ctx *c, const char *p, int len, int *outlen);
 void esh_syntax_error(struct esh_ctx *c, const struct tok *t);

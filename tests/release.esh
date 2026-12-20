@@ -1,0 +1,48 @@
+# a file's text is released as it runs, 512 bytes at a time: what
+# follows (functions defined before, here-documents, loops, "&") must
+# not see it
+{
+	echo 'f() { echo "f $1"; }'
+	i=0
+	while ((i < 40)); do
+		echo "# filler line $i, a comment taking room in the file's text"
+		echo "x$i=$i"
+		i++
+	done
+	echo 'f one'
+	echo 'cat <<END'
+	echo 'here $x39'
+	echo 'END'
+	echo 'n=0; while ((n < 3)); do f "loop $n"; n++; done'
+	echo 'echo "x0=$x0 x20=$x20"'
+} > big
+printf '#!esh\n. big\n' > prog
+prog
+# a syntax error after a release tells its line in the file
+{
+	i=0
+	while ((i < 30)); do echo "# comment $i, making the file longer than 512 bytes"; i++; done
+	echo 'echo before'
+	echo 'fi'
+} > bad
+printf '#!esh\nexec bad\n' > badprog
+badprog 2>&1
+# a released file sourcing another: each released in turn, the outer
+# one going on after the inner one, its lines counted on ("." checks a
+# file first: the error is in one run by "exec")
+{
+	i=0
+	while ((i < 30)); do echo "# outer $i, making the file longer than 512 bytes"; i++; done
+	echo '. inner'
+	echo 'echo "back, inner said $IN"'
+	i=0
+	while ((i < 30)); do echo "# outer again $i, more than 512 bytes"; i++; done
+	echo 'exec bad'
+} > outer
+{
+	i=0
+	while ((i < 20)); do echo "# inner $i, making the file longer than 512 bytes"; i++; done
+	echo 'IN=yes'
+} > inner
+printf '#!esh\n. outer\n' > nest
+nest 2>&1

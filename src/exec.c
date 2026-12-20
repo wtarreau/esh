@@ -71,7 +71,7 @@ static int line_of(struct esh_ctx *c, const char *p)
 
 	for (q = c->src->base; q < p; q++)
 		n += *q == '\n';
-	return n;
+	return n + (c->src == c->rel.src ? c->rel.lines : 0);
 }
 
 void esh_syntax_error(struct esh_ctx *c, const struct tok *t)
@@ -1170,34 +1170,79 @@ static ESH_NOINLINE int run_bg(struct esh_ctx *c)
 	return 1;
 }
 
+/* text released past this much run: a file's functions and its global
+ * code are not needed once run, only what follows (a program's loop)
+ */
+#define RELEASE_AT 512
+
+/* between two commands of a loaded file's outermost list: what ran goes,
+ * the rest moved to the start of its buffer, which shrinks. Nothing else
+ * points into the text there: functions hold copies, here-documents are
+ * read by their command.
+ */
+ESH_NOINLINE static int release_run(struct esh_ctx *c)
+{
+	struct esh_src *s = c->src;
+	struct esh_strbuf *b = c->rel.buf;
+	const char *q;
+	int run = s->p - s->base, left = s->end - s->p;
+	char *n;
+
+	if (s != c->rel.src || c->lists != c->rel.lists || run < RELEASE_AT ||
+	    s->hd_end || s->base != b->s)
+		return 0;
+	for (q = s->base; q < s->p; q++)
+		c->rel.lines += *q == '\n';
+	memmove(b->s, s->p, left);
+	b->s[left] = 0;
+	b->len = left;
+	/* in place on most heaps, else it stays as it is */
+	n = esh_realloc(b->s, left + 1);
+	if (n) {
+		b->s = n;
+		b->cap = left + 1;
+	}
+	s->amp = s->amp && s->amp >= s->p ? b->s + (s->amp - s->p) : NULL;
+	s->base = s->p = b->s;
+	s->end = b->s + left;
+	return 1;
+}
+
 static void parse_list(struct esh_ctx *c, int ex)
 {
 	struct tok t;
 
+	/* the depth, for release_run() */
+	c->lists++;
 	for (;;) {
 		for (;;) {
 			esh_lex_peek(c, &t);
 			if (c->err)
-				return;
+				goto out;
 			if (t.type != T_NL && t.type != T_SEMI)
 				break;
 			esh_lex_next(c, &t);
 		}
+		/* the token peeked is read again from where it moved */
+		if (RUN(c, ex) && release_run(c))
+			esh_lex_peek(c, &t);
 		if (is_terminator(&t))
-			return;
+			goto out;
 		if (RUN(c, ex) && c->src->amp && c->src->amp >= c->src->p && run_bg(c)) {
 			if (c->err)
-				return;
+				goto out;
 			continue;
 		}
 		parse_and_or(c, ex);
 		if (c->err)
-			return;
+			goto out;
 		esh_lex_peek(c, &t);
 		if (t.type != T_SEMI && t.type != T_NL && t.type != T_AMP)
-			return;
+			goto out;
 		esh_lex_next(c, &t);
 	}
+out:
+	c->lists--;
 }
 
 /* ---- entry points ---- */
@@ -1230,6 +1275,11 @@ int esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex)
 	src.end = text + len;
 	src.hd_op = src.hd_end = NULL;
 	src.amp = ex ? last_amp(text, text + len) : NULL;
+	/* the file of esh_exec_buf() starts */
+	if (ex && c->rel.buf && !c->rel.src) {
+		c->rel.src = &src;
+		c->rel.lists = c->lists + 1;
+	}
 	c->src = &src;
 	c->depth++;
 	parse_list(c, ex);
@@ -1241,6 +1291,20 @@ int esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex)
 	c->depth--;
 	c->src = old;
 	return c->status;
+}
+
+int esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b)
+{
+	/* the one of a file running this one (".") goes on after it */
+	struct esh_rel up = c->rel;
+	int r;
+
+	c->rel.buf = b;
+	c->rel.src = NULL;
+	c->rel.lines = 0;
+	r = esh_exec_text(c, b->s, b->len, 1);
+	c->rel = up;
+	return r;
 }
 
 /* dry run: returns 0, ESH_EINCOMPLETE or ESH_ESYNTAX (message printed) */

@@ -510,10 +510,11 @@ int esh_finish(struct esh_ctx *c)
 	return c->status;
 }
 
-/* text run by c, shown by "ps" as argv's words if given (a program,
- * as typed), else as its first line
+/* text run by c, or b's (a loaded file's), shown by "ps" as argv's
+ * words if given (a program, as typed), else as its first line
  */
-static int run_as(struct esh_ctx *c, const char *text, int len, int argc, char **argv)
+static int run_as(struct esh_ctx *c, struct esh_strbuf *b, const char *text, int len,
+                  int argc, char **argv)
 {
 	int r = esh_check(c, text, len);
 
@@ -527,14 +528,18 @@ static int run_as(struct esh_ctx *c, const char *text, int len, int argc, char *
 		c->status = 2;
 		return esh_finish(c);
 	}
-	esh_exec_text(c, text, len, 1);
+	/* a file's text (b): released as it runs */
+	if (b)
+		esh_exec_buf(c, b);
+	else
+		esh_exec_text(c, text, len, 1);
 	esh_run_exec(c);
 	return esh_finish(c);
 }
 
 int esh_run(struct esh_ctx *c, const char *text, int len)
 {
-	return run_as(c, text, len, 0, NULL);
+	return run_as(c, NULL, text, len, 0, NULL);
 }
 
 /* 1 if the file name is an esh program: its first line starts with
@@ -601,7 +606,7 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 	p->stack_top = c->stack_top;
 	p->stack_max = c->stack_max;
 	esh_set_args(p, argv[0], argc - 1, argv + 1);
-	st = run_as(p, b.s, b.len, argc, argv);
+	st = run_as(p, &b, b.s, b.len, argc, argv);
 	esh_sb_free(&b);
 	/* a ^C stops the caller too: it was told already */
 	if (st == 130 && !c->brk)
@@ -705,6 +710,7 @@ int esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, i
 
 void esh_run_exec(struct esh_ctx *c)
 {
+	struct esh_strbuf tb;
 	int sargc = c->argc;
 	char **sargv = c->argv, **argv, **held = NULL;
 	struct esh_func *fn;
@@ -743,7 +749,12 @@ void esh_run_exec(struct esh_ctx *c)
 			esh_free(held);
 			held = argv;
 		}
-		esh_exec_text(c, text, c->exec_len, 1);
+		/* released as it runs: the buffer may move */
+		tb.s = text;
+		tb.len = c->exec_len;
+		tb.cap = tb.len + 1;
+		esh_exec_buf(c, &tb);
+		text = tb.s;
 		if (c->flow == FL_RETURN)
 			c->flow = FL_NONE;
 		/* unchecked when loaded, its syntax error ends it like the
@@ -785,7 +796,7 @@ int esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
 		c->argc = argc;
 		c->argv = argv;
 	}
-	esh_exec_text(c, b.s, b.len, 1);
+	esh_exec_buf(c, &b);
 	esh_sb_free(&b);
 	if (c->flow == FL_RETURN)
 		c->flow = FL_NONE;

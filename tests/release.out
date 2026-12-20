@@ -1,0 +1,12 @@
+f one
+here 39
+f loop 0
+f loop 1
+f loop 2
+x0=0 x20=20
+before
+line 32: syntax error near 'fi'
+back, inner said yes
+before
+line 32: syntax error near 'fi'
+[exit 2]
