@@ -1,9 +1,9 @@
-kill: no shell 9999
-no such shell: status 1
+kill: no process 99999999
+no such process: status 1
 kill: unknown signal: -FOO
 unknown signal: status 2
-usage: kill [-HUP|-INT|-TERM] id... - a ^C to these shells (ids from ps), HUP ends them
+usage: kill [-HUP|-INT|-TERM|-KILL|-n] id... - a signal to these processes (ids from ps), TERM by default, -0 tells if they exist
 no id: status 2
-hanging up
-^C
-[exit 130]
+hung up: status 0
+the job ended
+[exit 0]

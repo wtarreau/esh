@@ -91,8 +91,9 @@ Bourne shell subset
 
   - lists ";" and newlines, "&&", "||", "!", pipes "|", groups "{ ...; }"
     and "( ... )"
-  - "cmd &" runs cmd in the background, in a shell of its own with a copy
-    of the variables, functions and current directory
+  - "cmd &" runs cmd in the background, in a shell and process of its own
+    with a copy of the variables, functions and current directory; its input
+    and output are closed, and "ps" lists it and "kill" stops it
   - "if/then/elif/else/fi", "while"/"until ... do ... done", "for v [in
     words]; do ... done", "case word in pat|pat) ... ;; esac" with "*", "?",
     "[a-z]", "[!x]"
@@ -292,8 +293,9 @@ time] [+format]" (with $TZ).
 "kv get|set|del|list" keeps strings across restarts (NVS on ESP, a file on
 Unix), seen by every shell, telnet sessions included; "kv list" alone names
 the namespaces.
-"ps" lists the shells and their running commands; "kill [-HUP|-INT|-TERM]
-id..." sends a signal (a ^C on boards, with -HUP also ending the shell).
+"ps" lists processes and what they run; "kill [-HUP|-INT|-TERM|-KILL|-n]
+id..." sends a signal (TERM by default; -0 only checks existence). On
+boards, signals stop the shell's command, and -HUP also ends the shell.
 "stty [[speed] baud] [erase ^X] [echo|-echo]" shows or changes the
 console settings: the line speed (when the port supports it), an extra
 erase key (^H and ^? always work), and echo, e.g. "stty -echo; read
@@ -305,6 +307,9 @@ Differences from the Bourne shell
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
   - Integer assignments: "x:=expr", "x+=1", "x++", and "((...))".
+  - "&" runs a command in a shell and process of its own, without "$!",
+    "wait", "jobs", "fg" nor "bg": "ps" and "kill" instead. "$$" is the
+    shell's process id.
   - No subshells: "(...)", "$(...)" and pipeline stages run in the current
     context, so "cat f | while read l; do n+=1; done" keeps "n" afterwards.
     Only "exit"/"return"/"break" are confined to "$(...)".

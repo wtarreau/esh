@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <sys/time.h>
+#include "espux_proc.h"
 #include "espux_rtos.h"
 #include "espux_sys.h"
 #include "espux_fs.h"
@@ -49,35 +50,10 @@ int esh_port_settime(long long t)
 	return settimeofday(&tv, NULL);
 }
 
-struct spawn {
-	void (*fn)(void *arg);
-	void *arg;
-};
-
-static void spawn_task(void *arg)
+long esh_port_spawn(const char *name, int (*fn)(void *arg), void *arg, int stack)
 {
-	struct spawn sp = *(struct spawn *)arg;
-
-	free(arg);
-	sp.fn(sp.arg);
-	vTaskDelete(NULL);
-}
-
-int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
-{
-	struct spawn *sp = malloc(sizeof(*sp));
-
-	if (!sp)
-		return -1;
-	sp->fn = fn;
-	sp->arg = arg;
 	/* a shell's task: its stack, and the priority of the others */
-	if (xTaskCreate(spawn_task, name, UX_STACK(stack ? stack : esh_stack()), sp,
-	                stack ? 4 : 1, NULL) != pdPASS) {
-		free(sp);
-		return -1;
-	}
-	return 0;
+	return ux_proc_spawn(name, fn, arg, stack ? stack : esh_stack(), stack ? 4 : 1);
 }
 
 /* lets the idle task run now and then for the task watchdog */

@@ -9,7 +9,7 @@ fail=0
 # the slot of "ota" (http.esh), in each test's directory
 export ESH_OTA_SLOT=ota.slot
 
-# bg*: only where commands run in the background (not with nolibc)
+# bg*: only where commands run in the background (a fork)
 nobg=
 "$esh" -c ': &' >/dev/null 2>&1 || nobg=1
 

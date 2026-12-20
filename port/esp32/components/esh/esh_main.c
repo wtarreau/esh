@@ -27,11 +27,6 @@
 
 static struct esh_config cfg;
 
-/* stack left to libc, lwIP and the file system below the deepest nesting
- * accepted by the shell
- */
-#define STACK_RESERVE 4096
-
 /* ---- console: UART0 or the USB Serial/JTAG port (espux) ---- */
 
 #if ESH_DISP
@@ -233,7 +228,10 @@ struct esh_ctx *esh_new_shell(struct esh_stream *s)
 	struct esh_ctx *c = esh_new(s);
 
 	if (c) {
-		esh_set_stack(c, cfg.stack - STACK_RESERVE);
+		/* below the deepest nesting accepted, for libc, lwIP and
+		 * the file system
+		 */
+		esh_set_stack(c, cfg.stack - ESH_STACK_RESERVE);
 		if (cfg.tz && *cfg.tz)
 			esh_setvar(c, "TZ", cfg.tz);
 	}

@@ -54,19 +54,20 @@ struct esh_stream {
 };
 
 /* time */
-/* runs fn(arg) in a task (thread) of its own named name, with stack
- * bytes of stack; <0 where the port has none
+/* runs fn(arg) in a process of its own named name (espux_proc.h): a
+ * task with stack bytes of stack on the boards, which owns arg; on Unix
+ * a forked copy, input and output closed, its caller keeping arg to
+ * free. Its id, <0 where the port has none.
  */
-int  esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack);
+long esh_port_spawn(const char *name, int (*fn)(void *arg), void *arg, int stack);
 /* stack 0 above: the stack of a shell task, for a shell made by
  * esh_port_bg_shell() on stream s, or with s NULL no input and its output
  * on the console; NULL where there is no background or no memory.
  * esh_destroy() frees it.
  */
 struct esh_ctx *esh_port_bg_shell(struct esh_stream *s);
-/* the lock of what shells share (the shells' list, the MQTT
- * connection): taken (1), given (0), recursive; nothing where shells are
- * not tasks
+/* the lock of what shells share (the jobs of "&", the MQTT connection):
+ * taken (1), given (0), recursive; nothing where shells are not tasks
  */
 void esh_port_lock(int take);
 unsigned long esh_port_ms(void);              /* monotonic milliseconds */

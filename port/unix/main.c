@@ -6,6 +6,7 @@
  */
 #include "compat.h"
 #include "sh.h"
+#include "espux_proc.h"
 #include "port_unix.h"
 
 static struct ustream con_u;
@@ -68,11 +69,13 @@ static int serve(int port, int xtrace)
 		return 1;
 	}
 	fprintf(stderr, "esh: listening on port %d\n", port);
+	unix_session_fds[0] = l;
 	for (;;) {
 		sock = esh_port_tcp_accept(l, -1, peer, sizeof(peer));
 		if (sock < 0)
 			continue;
 		fprintf(stderr, "esh: session from %s\n", peer);
+		unix_session_fds[1] = sock;
 		ustream_init_telnet(&u, &s, sock);
 		c = esh_new(&s);
 		if (c) {
@@ -86,6 +89,7 @@ static int serve(int port, int xtrace)
 			esh_destroy(c);
 		}
 		esh_port_sock_close(sock);
+		unix_session_fds[1] = -1;
 		fprintf(stderr, "esh: session from %s closed\n", peer);
 	}
 }
@@ -97,6 +101,8 @@ int main(int argc, char **argv)
 	int opt, port = -1, xtrace = 0, st, len;
 	char *text;
 
+	/* what "ps" shows of esh: the line it runs (argv's room) */
+	ux_proc_init(argc, argv);
 	while ((opt = getopt(argc, argv, "+d:l:c:xh")) != -1) {
 		switch (opt) {
 		case 'd': dir = optarg; break;

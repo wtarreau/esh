@@ -2,6 +2,7 @@
  * esh - contexts, command registry, REPL and script entry points.
  */
 #include "sh_priv.h"
+#include "espux_proc.h"
 
 struct esh_cmd_table *esh_tables;
 
@@ -113,19 +114,47 @@ static void core_init(void)
 	esh_register(&esh_core_cmds);
 }
 
-/* every shell, for "ps" and "kill": the list and the next number */
-static struct esh_ctx *shells;
-static int shell_ids;
-
 void esh_set_name(struct esh_ctx *c, const char *name)
 {
 	strncpy(c->name, name, sizeof(c->name) - 1);
 	c->name[sizeof(c->name) - 1] = 0;
+	if (c->attached)
+		ux_proc_set_name(c->name);
+}
+
+/* c's task joins the processes as c first runs something, there: the
+ * task which made c may not be the one which runs it ("&", "httpd -b"),
+ * and some code makes its own tasks for shells (ebasic's SHELL). A
+ * program's shell joins its caller's, the same task: one process.
+ */
+static void attach(struct esh_ctx *c)
+{
+	if (c->attached || ux_proc_attach(c->name) < 0)
+		return;
+	c->attached = 1;
+	/* what "ps" compares the most it used with */
+	if (c->stack_max)
+		ux_proc_set_stack(c->stack_max + ESH_STACK_RESERVE);
+}
+
+/* a signal read (the boards' "kill"): a hang up ends the shell, and the
+ * caller of the program it runs; 1 if it is one at all
+ */
+static int signalled(struct esh_ctx *c, int sig)
+{
+	if (sig == UX_SIGHUP)
+		for (; c; c = c->up)
+			c->hup = 1;
+	return sig != 0;
+}
+
+int esh_signalled(struct esh_ctx *c)
+{
+	return signalled(c, ux_proc_pending());
 }
 
 /* what c runs, for "ps": the first line of text (len bytes), "" for
- * nothing. Written by its own shell only, read by others without lock:
- * the last byte stays 0, the worst is a mixed text for a moment.
+ * nothing; shown as its process's
  */
 static void set_running(struct esh_ctx *c, const char *text, int len)
 {
@@ -143,14 +172,143 @@ static void set_running(struct esh_ctx *c, const char *text, int len)
 		n++;
 	}
 	c->running[n] = 0;
+	if (c->attached)
+		ux_proc_set_running(n ? c->running : NULL, n);
 }
 
-/* a top-level command line starting: a "kill" sent while c had nothing
- * running is forgotten, else it cut that line short
+/* ---- "&" ---- */
+
+/* the background's input and output: closed */
+static int bg_getch(struct esh_stream *s, int timeout_ms)
+{
+	(void)s, (void)timeout_ms;
+	return ESH_EOF;
+}
+
+static int bg_write(struct esh_stream *s, const void *buf, int len)
+{
+	(void)s, (void)buf;
+	return len;
+}
+
+static struct esh_stream bg_stream = { bg_getch, bg_write, NULL, 0, NULL, NULL };
+
+/* the processes of "&" running, ids + 1 (0: a free slot, -1: one
+ * starting), under esh_port_lock(): ESH_MAX_BG at once
+ */
+static long bg_ids[ESH_MAX_BG];
+
+struct bg_job {
+	struct esh_ctx *c;
+	int len;
+	char text[];
+};
+
+/* the jobs which ended leave their slot: on Linux reaped (no zombies),
+ * on the boards gone from the processes
+ */
+void esh_bg_reap(void)
+{
+	long id;
+	int i, st;
+
+	esh_port_lock(1);
+	while (ux_proc_reap(&id, &st) > 0)
+		for (i = 0; i < ESH_MAX_BG; i++)
+			if (bg_ids[i] == id + 1)
+				bg_ids[i] = 0;
+	for (i = 0; i < ESH_MAX_BG; i++)
+		if (bg_ids[i] > 0 && ux_proc_kill(bg_ids[i] - 1, 0) != UX_OK)
+			bg_ids[i] = 0;
+	esh_port_lock(0);
+}
+
+static int bg_task(void *arg)
+{
+	struct bg_job *j = arg;
+	int st;
+
+	st = esh_run(j->c, j->text, j->len);
+	esh_destroy(j->c);
+	esh_free(j);
+	return st;
+}
+
+/* "text &": run by a shell of its own in a process of its own (a task
+ * on the boards, a forked copy on Unix), with a copy of the caller's
+ * variables, functions and directory, input and output closed; listed
+ * by "ps" as "bg", stopped by "kill", ending with the text. ESH_MAX_BG
+ * of them at once.
+ */
+int esh_run_bg(struct esh_ctx *c, const char *text, int len)
+{
+	const char *why = "out of memory";
+	struct bg_job *j;
+	long id;
+	int i;
+
+	esh_bg_reap();
+	esh_port_lock(1);
+	for (i = 0; i < ESH_MAX_BG && bg_ids[i]; i++)
+		;
+	/* held while the job starts */
+	if (i < ESH_MAX_BG)
+		bg_ids[i] = -1;
+	esh_port_lock(0);
+	if (i == ESH_MAX_BG) {
+		esh_eprintf(c, "&: too many jobs\n");
+		return 1;
+	}
+	j = esh_malloc(sizeof(*j) + len + 1);
+	if (j && !(j->c = esh_port_bg_shell(&bg_stream)))
+		why = "no background here";
+	else if (j && !esh_copy_env(j->c, c)) {
+		esh_set_name(j->c, "bg");
+		memcpy(j->text, text, len);
+		j->text[len] = 0;
+		j->len = len;
+		id = esh_port_spawn("bg", bg_task, j, 0);
+		if (id >= 0) {
+			esh_port_lock(1);
+			bg_ids[i] = id + 1;
+			esh_port_lock(0);
+#ifndef UX_BOARD
+			/* the job runs on a copy of them */
+			esh_destroy(j->c);
+			esh_free(j);
+#endif
+			return 0;
+		}
+		/* a task's stack refused, a full table, or no processes */
+		why = "no room for a process, or no background here";
+	}
+	if (j && j->c)
+		esh_destroy(j->c);
+	esh_free(j);
+	esh_port_lock(1);
+	bg_ids[i] = 0;
+	esh_port_lock(0);
+	esh_eprintf(c, "&: %s\n", why);
+	return 1;
+}
+
+/* a top-level command line starting: a "kill" sent while the shell ran
+ * nothing is forgotten, else it cut that line short; not for a
+ * program's (depth > 0), which a "kill" just sent to its caller's line
+ * must stop
  */
 static void begin(struct esh_ctx *c, const char *text, int len)
 {
-	c->killed = 0;
+	int sig;
+
+	attach(c);
+	if (!c->depth) {
+		/* a hang up is never forgotten */
+		sig = ux_proc_pending();
+		if (sig == UX_SIGHUP)
+			signalled(c, sig);
+		esh_bg_reap();
+	}
 	set_running(c, text, len);
 }
 
@@ -176,11 +334,6 @@ struct esh_ctx *esh_new(struct esh_stream *con)
 	esh_setvar(c, "PS1", "$ ");
 	esh_setvar(c, "PS2", "> ");
 	esh_set_name(c, "shell");
-	esh_port_lock(1);
-	c->id = shell_ids++;
-	c->next_shell = shells;
-	shells = c;
-	esh_port_lock(0);
 	return c;
 }
 
@@ -188,18 +341,13 @@ static void exec_drop(struct esh_ctx *c);
 
 void esh_destroy(struct esh_ctx *c)
 {
-	struct esh_ctx **p;
 	int i;
 
 	if (!c)
 		return;
-	esh_port_lock(1);
-	for (p = &shells; *p; p = &(*p)->next_shell)
-		if (*p == c) {
-			*p = c->next_shell;
-			break;
-		}
-	esh_port_lock(0);
+	/* in the task which ran it */
+	if (c->attached)
+		ux_proc_detach();
 	for (i = 0; i < ESH_MAX_FD; i++)
 		esh_fd_set(c, i, NULL);
 #if ESH_DISP
@@ -254,21 +402,9 @@ int esh_status(struct esh_ctx *c) { return c->status; }
 /* polls the console for ^C at most every 50ms; other keys are kept */
 int esh_break(struct esh_ctx *c)
 {
-	struct esh_ctx *k;
 	unsigned long now;
 	int ch, n;
 
-
-	/* "kill" from another shell: as a ^C, also when sent to a shell
-	 * whose program this is
-	 */
-	for (k = c; k; k = k->up)
-		if (k->killed || k->hup) {
-			k->killed = 0;
-			if (!c->brk)
-				c->brk = BRK_PENDING;
-			return 1;
-		}
 	if (c->brk)
 		return 1;
 	now = esh_port_ms();
@@ -276,6 +412,13 @@ int esh_break(struct esh_ctx *c)
 		return 0;
 	c->last_poll = now;
 	esh_port_yield();
+	/* "kill" (the boards): as a ^C, also for a program run by the shell
+	 * killed, in the same task
+	 */
+	if (esh_signalled(c)) {
+		c->brk = BRK_PENDING;
+		return 1;
+	}
 	if (!(c->con->flags & ESH_STREAM_TTY))
 		return 0;
 	/* all that came: past what the type-ahead holds, keys are dropped
@@ -336,11 +479,10 @@ int esh_finish(struct esh_ctx *c)
 	}
 	c->err = 0;
 	c->brk = BRK_NONE;
-	c->killed = 0;
 	/* hung up: the line stopped, the shell ends */
 	if (c->hup)
 		c->flow = FL_EXIT;
-	c->running[0] = 0;
+	set_running(c, "", 0);
 	/* unread console input is not handed to the next command */
 	c->cin_len = c->cin_pos = 0;
 	c->nest = 0;
@@ -438,82 +580,10 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 	if (st == 130 && !c->brk)
 		c->brk = BRK_ECHOED;
 	esh_destroy(p);
+	/* the task's process shows the caller's line again */
+	if (c->attached)
+		ux_proc_set_running(c->running[0] ? c->running : NULL, strlen(c->running));
 	return st;
-}
-
-/* the background's input and output: closed */
-static int bg_getch(struct esh_stream *s, int timeout_ms)
-{
-	(void)s, (void)timeout_ms;
-	return ESH_EOF;
-}
-
-static int bg_write(struct esh_stream *s, const void *buf, int len)
-{
-	(void)s, (void)buf;
-	return len;
-}
-
-static struct esh_stream bg_stream = { bg_getch, bg_write, NULL, 0, NULL, NULL };
-static int bg_jobs;
-
-struct bg_job {
-	struct esh_ctx *c;
-	int len;
-	char text[];
-};
-
-static void bg_task(void *arg)
-{
-	struct bg_job *j = arg;
-
-	esh_run(j->c, j->text, j->len);
-	esh_destroy(j->c);
-	esh_free(j);
-	esh_port_lock(1);
-	bg_jobs--;
-	esh_port_lock(0);
-}
-
-/* "text &": run by a shell of its own in a task of its own, with a copy
- * of the caller's variables, functions and directory, input and output
- * closed; listed by "ps" as "bg", stopped by "kill", ending with the
- * text. ESH_MAX_BG of them at once.
- */
-int esh_run_bg(struct esh_ctx *c, const char *text, int len)
-{
-	struct bg_job *j;
-	const char *why = "out of memory";
-	int n;
-
-	esh_port_lock(1);
-	n = bg_jobs < ESH_MAX_BG ? ++bg_jobs : -1;
-	esh_port_lock(0);
-	if (n < 0) {
-		esh_eprintf(c, "&: too many jobs\n");
-		return 1;
-	}
-	j = esh_malloc(sizeof(*j) + len + 1);
-	if (j && !(j->c = esh_port_bg_shell(&bg_stream)))
-		why = "no background here";
-	else if (j && !esh_copy_env(j->c, c)) {
-		esh_set_name(j->c, "bg");
-		memcpy(j->text, text, len);
-		j->text[len] = 0;
-		j->len = len;
-		if (esh_port_spawn("esh-bg", bg_task, j, 0) >= 0)
-			return 0;
-		/* a task's stack refused, or no tasks at all */
-		why = "no room for a task, or no background here";
-	}
-	if (j && j->c)
-		esh_destroy(j->c);
-	esh_free(j);
-	esh_port_lock(1);
-	bg_jobs--;
-	esh_port_lock(0);
-	esh_eprintf(c, "&: %s\n", why);
-	return 1;
 }
 
 int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check)
@@ -766,67 +836,41 @@ int esh_repl(struct esh_ctx *c)
 	return c->status;
 }
 
-/* ---- "ps" and "kill" ---- */
+/* ---- "ps" ---- */
 
-struct shell_row {
-	int id, self;
-	char name[24], running[40];
-};
-
-/* copied under the lock, printed after it: a slow telnet client must
- * not hold the lock which every shell's start and end takes
- */
-void esh_shells_print(struct esh_ctx *c)
+static void stack_kb(char *buf, int size, long bytes)
 {
-	struct shell_row *rows;
-	struct esh_ctx *s;
-	int n = 0, i;
-
-	esh_port_lock(1);
-	for (s = shells; s; s = s->next_shell)
-		n++;
-	rows = esh_malloc(n * sizeof(*rows) + 1);
-	if (rows) {
-		/* oldest first: the list has the newest in front */
-		i = n;
-		for (s = shells; s; s = s->next_shell) {
-			i--;
-			rows[i].id = s->id;
-			rows[i].self = s == c;
-			memcpy(rows[i].name, s->name, sizeof(rows[i].name));
-			memcpy(rows[i].running, s->running, sizeof(rows[i].running));
-			rows[i].running[sizeof(rows[i].running) - 1] = 0;
-		}
-	}
-	esh_port_lock(0);
-	if (!rows) {
-		esh_eprintf(c, "ps: out of memory\n");
-		return;
-	}
-	esh_printf(c, "  ID  SHELL                    RUNNING\n");
-	for (i = 0; i < n; i++)
-		esh_printf(c, "%c%3d  %-23s  %s\n", rows[i].self ? '*' : ' ', rows[i].id,
-		           rows[i].name, rows[i].running[0] ? rows[i].running : "-");
-	esh_free(rows);
+	esh_snprintf(buf, size, "%ld.%ldk", bytes / 1024, bytes % 1024 * 10 / 1024);
 }
 
-int esh_shell_kill(int id, int hup)
+static int ps_row(const struct ux_proc *p, void *arg)
 {
-	struct esh_ctx *s;
-	int r = -1;
+	struct esh_ctx *c = arg;
+	char parent[12], used[12], size[12], stack[24];
 
-	esh_port_lock(1);
-	for (s = shells; s; s = s->next_shell)
-		if (s->id == id) {
-			r = s->running[0] ? 0 : 1;
-			if (hup) {
-				/* waiting at its prompt too */
-				s->hup = 1;
-				r = 0;
-			} else if (!r)
-				s->killed = 1;
-			break;
-		}
-	esh_port_lock(0);
-	return r;
+	if (p->parent >= 0)
+		esh_snprintf(parent, sizeof(parent), "%ld", p->parent);
+	else
+		strcpy(parent, "-");
+	/* the most used of its stack, of its size: what "ps" can tell of
+	 * the boards' RAM
+	 */
+	if (p->stack > 0 && p->stack_used >= 0) {
+		stack_kb(used, sizeof(used), p->stack_used);
+		stack_kb(size, sizeof(size), p->stack);
+		esh_snprintf(stack, sizeof(stack), "%s/%s", used, size);
+	} else
+		strcpy(stack, "-");
+	esh_printf(c, "%c %5ld %6s  %-23s %-11s %s\n", p->self ? '*' : ' ', p->id, parent,
+	           p->name, stack, p->running[0] ? p->running : "-");
+	return esh_break(c);
+}
+
+/* the processes: on the boards the shells, jobs and servers; on Linux
+ * the system's, those with a command line
+ */
+void esh_procs_print(struct esh_ctx *c)
+{
+	esh_printf(c, "     ID PARENT  NAME                    STACK       RUNNING\n");
+	ux_proc_list(ps_row, c);
 }

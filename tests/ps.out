@@ -1,7 +1,10 @@
-  ID  SHELL                    RUNNING
-*  0  console                  ps
-kill: no shell 9
+ID PARENT NAME STACK RUNNING 
+self: $$, running something
+kill: no process 99999999
 st 1
-kill: not a shell number: x
+kill: not a process id: x
 st 2
+-0, it exists: st 0
+kill: unknown signal: -99
+unknown signal: st 2
 [exit 0]

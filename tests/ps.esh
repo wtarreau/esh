@@ -1,3 +1,13 @@
-ps
-kill 9; echo "st $?"
+# "ps": a row per process, "*" for its own (on Linux, all the system's)
+ps >@p
+n=0
+while read a b c d e r; do
+	((n++)) || echo "$a $b $c $d $e $r"
+	if [ "$a" = "*" ]; then
+		[ "$b" = "$$" -a -n "$r" ] && echo "self: \$\$, running something"
+	fi
+done <@p
+kill 99999999; echo "st $?"
 kill x; echo "st $?"
+kill -0 $$; echo "-0, it exists: st $?"
+kill -99 $$; echo "unknown signal: st $?"

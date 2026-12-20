@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A telnet session lost while a command runs: the command stops as at
 ^C and the session ends, so that the next client gets a shell (esh -l
-serves one session at a time). Also "ps" names the sessions."""
+serves one session at a time). Also "ps" shows the session's line."""
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -52,7 +53,8 @@ def main():
         read_until(b, "esh ready")
         b.sendall(b"ps\r\n")
         out = read_until(b, "$ ", 3.0)
-        assert "telnet 127.0.0.1:" in out, "ps: %r" % out
+        # its own process, running "ps" (on Linux among all of them)
+        assert re.search(r"^\* +%d .* ps\r?$" % p.pid, out, re.M), "ps: %r" % out
         b.sendall(b"exit\r\n")
         b.close()
     finally:

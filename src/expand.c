@@ -2,6 +2,7 @@
  * esh - word expansion: quotes, parameters, ${..} operators, $(..),
  * $((..)), field splitting and pathname globbing.
  */
+#include "espux_proc.h"
 #include "sh_priv.h"
 #include "sh_port.h"
 
@@ -157,6 +158,10 @@ static const char *lookup(struct esh_ctx *c, const char *n, int len)
 			return c->num;
 		case '#':
 			esh_snprintf(c->num, sizeof(c->num), "%d", c->argc);
+			return c->num;
+		case '$':
+			/* the shell's process: its pid on Linux */
+			esh_snprintf(c->num, sizeof(c->num), "%ld", ux_proc_self());
 			return c->num;
 		case '0':
 			return c->arg0 ? c->arg0 : "esh";
@@ -448,7 +453,7 @@ static const char *x_dollar(struct esh_ctx *c, const char *p, const char *e,
 		x_args(c, f, mode, quoted, *p == '@');
 		return p + 1;
 	}
-	if (*p == '?' || *p == '#' || (*p >= '0' && *p <= '9')) {
+	if (*p == '?' || *p == '#' || *p == '$' || (*p >= '0' && *p <= '9')) {
 		v = lookup(c, p, 1);
 		if (v)
 			emits(c, f, v, quoted, mode);

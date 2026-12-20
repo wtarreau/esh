@@ -17,7 +17,8 @@ ESPUX    ?= ../espux
 CPPFLAGS += -I$(ESPUX)/include
 ESPUX_SRC = $(ESPUX)/lib/url.c $(ESPUX)/lib/json.c $(ESPUX)/lib/http.c $(ESPUX)/lib/httpd.c $(ESPUX)/lib/gfx_fb.c $(ESPUX)/lib/png.c \
             $(ESPUX)/lib/cp437.c $(ESPUX)/lib/font8x8.c $(ESPUX)/lib/font8x16.c \
-            $(ESPUX)/lib/vt.c $(ESPUX)/lib/seg7.c $(ESPUX)/lib/icmp.c $(ESPUX)/lib/mqtt.c $(ESPUX)/platform/unix/kv_unix.c
+            $(ESPUX)/lib/vt.c $(ESPUX)/lib/seg7.c $(ESPUX)/lib/icmp.c $(ESPUX)/lib/mqtt.c $(ESPUX)/platform/unix/kv_unix.c \
+            $(ESPUX)/platform/unix/proc_unix.c
 
 OBJ = $(CORE_SRC:.c=.o) $(UNIX_SRC:.c=.o)
 
@@ -33,7 +34,7 @@ NOLIBC_CFLAGS ?= -Os -g -Wall -Wextra -fno-asynchronous-unwind-tables -fno-ident
 all: esh
 
 esh: $(OBJ)
-	$(CC) $(LDFLAGS) -o $@ $(OBJ) -pthread
+	$(CC) $(LDFLAGS) -o $@ $(OBJ)
 
 $(OBJ): include/sh.h include/sh_config.h include/sh_port.h src/sh_priv.h port/unix/port_unix.h port/unix/compat.h
 

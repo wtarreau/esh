@@ -94,11 +94,19 @@ A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
     	struct esh_ctx *c = esh_new(&uart);
 
     	esh_set_name(c, "console");             /* for "ps" */
+    	esh_set_stack(c, 10240 - ESH_STACK_RESERVE); /* the task's, less
+    	                                           * the system's share */
     	esh_register(&board_cmds);              /* your commands, see below */
     	esh_source(c, "autorun", 0, NULL);      /* like NodeMCU's init.lua */
     	for (;;)
     		esh_repl(c);
     }
+
+"ps" and "kill" work on espux's processes (espux_proc.h): a shell's task
+joins them as the shell first runs something, so link espux's
+"lib/proc_rtos.c" on an RTOS ("platform/unix/proc_unix.c" on Unix, where
+they are the system's). "esh_port_spawn()" starts the processes of "&"
+and "httpd -b": ux_proc_spawn() on a board, a fork on Unix.
 
 The complete port in "port/esp32/" (ESP-IDF) adds the USB console, the
 telnet server, the file system, Wi-Fi and board commands to this, as a
@@ -144,6 +152,9 @@ Set these with "-D..." or in a header named by
   "ESH_MAX_BG"           4       2          commands at once in the
                                             background ("&"), each a task
                                             with a shell's stack
+  "ESH_STACK_RESERVE"    4096    4096       bytes of a shell task's stack
+                                            left to the system's calls,
+                                            below the nesting allowed
   "ESH_NET", "ESH_EDIT"  1       as needed  tcp/udp and edit commands (~3.5
                                             KB each)
   "ESH_CLOCK"            1       as needed  "date", with its own calendar

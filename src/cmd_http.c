@@ -14,6 +14,7 @@
  * gives status 1, as do connection failures and 10 seconds without data;
  * ^C stops waiting (status 130). Only plain "http://" works, no HTTPS.
  */
+#include "espux_proc.h"
 #include "sh_priv.h"
 #include "espux_url.h"
 #include "espux_http.h"
@@ -660,7 +661,35 @@ static const char *hd_page(void *a, const char *path, const char *query, int *st
 	return d->body;
 }
 
-static struct httpd *bg;                /* the one in the background */
+/* the one in the background: on the boards its task, which stops when
+ * told; on Unix a forked process, stopped by a signal
+ */
+#ifdef UX_BOARD
+static struct httpd *bg;
+
+static int bg_runs(void)
+{
+	return bg != NULL;
+}
+
+static void bg_stop(void)
+{
+	bg->stop = 1;
+}
+#else
+static long bg_id;
+
+static int bg_runs(void)
+{
+	return bg_id > 0 && ux_proc_kill(bg_id, 0) == UX_OK;
+}
+
+static void bg_stop(void)
+{
+	ux_proc_kill(bg_id, UX_SIGTERM);
+	bg_id = 0;
+}
+#endif
 
 /* serves until stop is set or ^C on c (when given); each request is
  * logged on c if log
@@ -688,16 +717,19 @@ static void httpd_loop(struct httpd *d, struct esh_ctx *c, int log)
 	esh_port_sock_close(d->lsock);
 }
 
-static void httpd_task(void *arg)
+static int httpd_task(void *arg)
 {
 	struct httpd *d = arg;
 
 	httpd_loop(d, NULL, 0);
+#ifdef UX_BOARD
 	if (bg == d)
 		bg = NULL;
+#endif
 	if (d->cmd)
 		esh_destroy(d->c);
 	esh_free(d);
+	return 0;
 }
 
 /* httpd [-b] [-q] [-p port] [-e cmd] [dir]: serves the files of dir (the
@@ -713,7 +745,7 @@ static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 	int i, port = 80, back = 0, quiet = 0, o;
 	const char *dir = ".", *cmd = NULL;
 	struct httpd *d;
-	long size;
+	long size, id;
 	esh_int v;
 
 	while ((o = esh_getopt(c, &g, argc, argv, "bqke:p:")) != -1) {
@@ -725,11 +757,11 @@ static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 			quiet = 1;
 			break;
 		case 'k':
-			if (!bg) {
+			if (!bg_runs()) {
 				esh_eprintf(c, "httpd: none in the background\n");
 				return 1;
 			}
-			bg->stop = 1;
+			bg_stop();
 			return 0;
 		case 'e':
 			cmd = g.arg;
@@ -748,7 +780,7 @@ static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 		dir = argv[i++];
 	if (i < argc)
 		return esh_usage(c, argv[0]);
-	if (back && bg) {
+	if (back && bg_runs()) {
 		esh_eprintf(c, "httpd: one already runs in the background (httpd -k stops it)\n");
 		return 1;
 	}
@@ -781,17 +813,27 @@ static int c_httpd(struct esh_ctx *c, int argc, char **argv)
 			esh_eprintf(c, "httpd: no background shell here\n");
 			return 1;
 		}
+#ifdef UX_BOARD
 		bg = d;
-		if (esh_port_spawn("httpd", httpd_task, d, cmd ? 0 : HTTPD_STACK) < 0) {
-			bg = NULL;
-			if (cmd)
-				esh_destroy(d->c);
-			esh_port_sock_close(d->lsock);
-			esh_free(d);
-			esh_eprintf(c, "httpd: no background here\n");
-			return 1;
-		}
-		return 0;
+#endif
+		id = esh_port_spawn("httpd", httpd_task, d, cmd ? 0 : HTTPD_STACK);
+#ifdef UX_BOARD
+		if (id >= 0)
+			return 0;
+		bg = NULL;
+#else
+		/* the process serves with a copy of all this */
+		if (id >= 0)
+			bg_id = id;
+#endif
+		if (cmd)
+			esh_destroy(d->c);
+		esh_port_sock_close(d->lsock);
+		esh_free(d);
+		if (id >= 0)
+			return 0;
+		esh_eprintf(c, "httpd: no background here\n");
+		return 1;
 	}
 	if (!quiet)
 		esh_printf(c, "serving %s on port %d, ^C stops\n", cmd ? cmd : d->root, port);

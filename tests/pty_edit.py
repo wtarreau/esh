@@ -219,13 +219,6 @@ def main():
     t.expect("^C")
     t.send("echo alive again\r")
     t.expect("alive again\r\n")
-    # "kill" of the shell's own number (0, the only one): as a ^C, and
-    # one sent while nothing runs does not cut the next line short
-    t.send("while true; do kill 0; done\r", 0.3)
-    t.expect("^C")
-    t.send("kill 0\r")
-    t.send("echo after\r")
-    t.expect("after\r\n")
     # ^C in a program (a "#!" file run by name) stops it and the rest
     # of the caller's line, once
     t.send("printf '#!esh\\nwhile true; do :; done\\n' > /loop\r")

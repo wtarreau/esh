@@ -296,9 +296,9 @@ static int le_dumb(struct esh_ctx *c, char *buf, int size)
 		/* a "kill -HUP" seen within 250 ms, ending the shell */
 		ch = esh_con_getc(c, 250);
 		if (ch == ESH_TIMEOUT) {
-			if (!c->hup)
-				continue;
-			return -1;
+			if (esh_signalled(c) && c->hup)
+				return -1;
+			continue;
 		}
 		if (ch == ESH_EOF) {
 			if (!len)
@@ -359,14 +359,21 @@ int esh_readline(struct esh_ctx *c, const char *prompt, char *buf, int size, con
 		esh_con_write(c, l.prompt, strlen(l.prompt));
 	}
 	for (;;) {
-		/* a "kill -HUP" seen within 250 ms, ending the shell */
+		/* a "kill" seen within 250 ms: a hang up ends the shell,
+		 * another signal is a ^C
+		 */
 		ch = esh_con_getc(c, 250);
 		if (ch == ESH_TIMEOUT) {
-			if (!c->hup)
+			if (!esh_signalled(c))
 				continue;
 			le_end(&l);
-			esh_con_write(c, "\n", 1);
-			ret = -1;
+			if (c->hup) {
+				esh_con_write(c, "\n", 1);
+				ret = -1;
+			} else {
+				esh_con_write(c, "^C\n", 3);
+				ret = -2;
+			}
 			goto end;
 		}
 		if (c->last_cr && (ch == '\n' || ch == 0)) {

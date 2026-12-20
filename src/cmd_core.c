@@ -1,6 +1,7 @@
 /*
  * esh - core builtins.
  */
+#include "espux_proc.h"
 #include "sh_priv.h"
 
 static int c_true(struct esh_ctx *c, int argc, char **argv)
@@ -457,27 +458,35 @@ static int c_ps(struct esh_ctx *c, int argc, char **argv)
 	(void)argv;
 	if (argc != 1)
 		return esh_usage(c, "ps");
-	esh_shells_print(c);
+	esh_bg_reap();
+	esh_procs_print(c);
 	return 0;
 }
 
-/* a ^C to other shells: what they run stops at its next check, as if
- * typed on their console
+static const struct { const char *name; int sig; } sigs[] = {
+	{ "HUP", UX_SIGHUP }, { "INT", UX_SIGINT }, { "KILL", UX_SIGKILL }, { "TERM", UX_SIGTERM },
+};
+
+/* kill [-sig] id...: a signal to processes, TERM by default, -0 only
+ * telling whether they exist. On the boards each one is a ^C to what
+ * the shell runs, HUP also ending the shell (the console's then runs
+ * "autorun" again); on Linux they act as they always do.
  */
 static int c_kill(struct esh_ctx *c, int argc, char **argv)
 {
-	esh_int id;
-	int i = 1, r, st = 0, hup = 0;
-	const char *s;
+	esh_int id, n;
+	int i = 1, k, st = 0, sig = UX_SIGTERM;
+	ux_err_t r;
 
-	/* HUP ends the shell (the console's runs "autorun" again), INT and
-	 * TERM are a ^C to what it runs
-	 */
-	if (argc > 1 && argv[1][0] == '-') {
-		s = argv[1] + 1;
-		if (!strcmp(s, "HUP") || !strcmp(s, "1"))
-			hup = 1;
-		else if (strcmp(s, "INT") && strcmp(s, "2") && strcmp(s, "TERM") && strcmp(s, "15")) {
+	if (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
+		/* -0: nothing sent, only whether it exists */
+		sig = -1;
+		for (k = 0; k < (int)(sizeof(sigs) / sizeof(sigs[0])); k++)
+			if (!strcmp(argv[1] + 1, sigs[k].name))
+				sig = sigs[k].sig;
+		if (sig < 0 && !esh_parse_int(argv[1] + 1, &n) && n >= 0 && n < 65)
+			sig = (int)n;
+		if (sig < 0) {
 			esh_eprintf(c, "kill: unknown signal: %s\n", argv[1]);
 			return 2;
 		}
@@ -485,19 +494,20 @@ static int c_kill(struct esh_ctx *c, int argc, char **argv)
 	}
 	if (i >= argc)
 		return esh_usage(c, "kill");
+	esh_bg_reap();
 	for (; i < argc; i++) {
 		/* a number only: "kill x" read as $((x)) was 0, often itself */
 		if (esh_parse_int(argv[i], &id)) {
-			esh_eprintf(c, "kill: not a shell number: %s\n", argv[i]);
+			esh_eprintf(c, "kill: not a process id: %s\n", argv[i]);
 			st = 2;
 			continue;
 		}
-		r = esh_shell_kill((int)id, hup);
-		if (r < 0)
-			esh_eprintf(c, "kill: no shell %ld\n", (long)id);
-		else if (r > 0)
-			esh_eprintf(c, "kill: shell %ld runs nothing\n", (long)id);
-		if (r && !st)
+		r = ux_proc_kill((long)id, sig);
+		if (r == UX_ENOENT)
+			esh_eprintf(c, "kill: no process %ld\n", (long)id);
+		else if (r != UX_OK)
+			esh_eprintf(c, "kill: %ld: not permitted\n", (long)id);
+		if (r != UX_OK && !st)
 			st = 1;
 	}
 	return st;
@@ -807,8 +817,8 @@ ESH_CMD_TABLE(esh_core_cmds,
 	{ "read",     c_read,    "read [-F sep] [-p prompt] [-t ms] [var...] - read a line and split it" },
 	{ "inkey",    c_inkey,   "inkey var [timeout_ms] - read one key from the input" },
 	{ "sleep",    c_sleep,   "sleep seconds[.fraction] - wait" },
-	{ "ps",       c_ps,      "ps - the shells (console, telnet, jobs...) and what each runs" },
-	{ "kill",     c_kill,    "kill [-HUP|-INT|-TERM] id... - a ^C to these shells (ids from ps), HUP ends them" },
+	{ "ps",       c_ps,      "ps - the processes (shells, jobs, servers...) and what each runs" },
+	{ "kill",     c_kill,    "kill [-HUP|-INT|-TERM|-KILL|-n] id... - a signal to these processes (ids from ps), TERM by default, -0 tells if they exist" },
 	{ "stty",     c_stty,    "stty [[speed] baud] [erase ^X] [echo|-echo] - console settings" },
 	{ "help",     c_help,    "help [cmd] - list commands or show usage" },
 	{ "type",     c_type,    "type name... - tell what a name is (shows function bodies)" },

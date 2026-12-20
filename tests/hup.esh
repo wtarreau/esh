@@ -1,10 +1,13 @@
-# "kill -HUP id": what the shell runs stops, and the shell ends
-ps > ps.txt
-while read a b c; do [ "$a" = "*" ] && id=$b; done < ps.txt
-kill -HUP 9999; echo "no such shell: status $?"
-kill -FOO $id; echo "unknown signal: status $?"
+# "kill -HUP id": what the shell runs stops, and the shell ends (on
+# Linux, as SIGHUP does)
+kill -HUP 99999999; echo "no such process: status $?"
+kill -FOO $$; echo "unknown signal: status $?"
 kill -HUP; echo "no id: status $?"
-echo "hanging up"
-kill -HUP $id
-sleep 1
-echo "not reached: hung up"
+# a job hung up ends
+while true; do sleep 1; done &
+ps >@p
+while read a b r; do [ "$a" != "*" -a "$b" = "$$" ] && id=$a; done <@p
+kill -HUP $id; echo "hung up: status $?"
+n=0
+while ((n < 50)) && kill -0 $id 2>/dev/null; do sleep 0.1; n++; done
+kill -0 $id 2>/dev/null || echo "the job ended"

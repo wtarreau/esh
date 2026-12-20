@@ -18,5 +18,9 @@ void ustream_init_telnet(struct ustream *u, struct esh_stream *s, int sock);
 void unix_cmds_register(void);
 int  unix_exec(struct esh_ctx *c, int argc, char **argv);
 extern struct esh_stream *unix_stdio_stream;
+/* closed by the processes put in the background: the telnet server's
+ * listening socket and its session's (-1: none)
+ */
+extern int unix_session_fds[2];
 
 #endif

@@ -18,6 +18,9 @@
 #ifndef ESH_MAX_FD
 #define ESH_MAX_FD         10     /* handles #0..#(ESH_MAX_FD-1) */
 #endif
+#ifndef ESH_STACK_RESERVE
+#define ESH_STACK_RESERVE  4096   /* a task's stack left to the system's calls */
+#endif
 #ifndef ESH_MAX_BG
 #define ESH_MAX_BG         4      /* commands at once in the background ("&") */
 #endif

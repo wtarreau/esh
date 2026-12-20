@@ -5,6 +5,7 @@
  */
 #include "compat.h"
 #include "sh.h"
+#include "espux_proc.h"
 #include "port_unix.h"
 #include "espux_icmp.h"
 
@@ -32,42 +33,38 @@ void esh_port_yield(void)
 {
 }
 
-#ifndef NOLIBC
-/* threads, for the commands in the background ("&") and "httpd -b" */
-#include <pthread.h>
-
-static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+/* the processes in the background ("&", "httpd -b"): forked copies,
+ * which leave the terminal and the telnet session to esh, the session
+ * then closing when esh ends it
+ */
+int unix_session_fds[2] = { -1, -1 };
 
 struct spawn {
-	void (*fn)(void *arg);
+	int (*fn)(void *arg);
 	void *arg;
 };
 
-static void *spawn_thread(void *arg)
+static int spawned(void *arg)
 {
-	struct spawn sp = *(struct spawn *)arg;
+	struct spawn *sp = arg;
+	int i, null = open("/dev/null", O_RDWR);
 
-	free(arg);
-	sp.fn(sp.arg);
-	return NULL;
+	for (i = 0; i < 3 && null >= 0; i++)
+		if (null != i)
+			dup2(null, i);
+	if (null > 2)
+		close(null);
+	for (i = 0; i < 2; i++)
+		if (unix_session_fds[i] >= 0)
+			close(unix_session_fds[i]);
+	return sp->fn(sp->arg);
 }
 
-int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
+long esh_port_spawn(const char *name, int (*fn)(void *arg), void *arg, int stack)
 {
-	struct spawn *sp = malloc(sizeof(*sp));
-	pthread_t t;
+	struct spawn sp = { fn, arg };
 
-	(void)name, (void)stack;
-	if (!sp)
-		return -1;
-	sp->fn = fn;
-	sp->arg = arg;
-	if (pthread_create(&t, NULL, spawn_thread, sp)) {
-		free(sp);
-		return -1;
-	}
-	pthread_detach(t);
-	return 0;
+	return ux_proc_spawn(name, spawned, &sp, stack, 0);
 }
 
 /* only for "&": "httpd -b -e" has no console output to give its shell */
@@ -76,27 +73,11 @@ struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
 	return s ? esh_new(s) : NULL;
 }
 
+/* one task: the processes in the background are copies */
 void esh_port_lock(int take)
 {
-	if (take)
-		pthread_mutex_lock(&lock);
-	else
-		pthread_mutex_unlock(&lock);
+	(void)take;
 }
-#else
-/* no threads with nolibc */
-int esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stack)
-{
-	(void)name, (void)fn, (void)arg, (void)stack;
-	return -1;
-}
-
-struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
-{
-	(void)s;
-	return NULL;
-}
-#endif
 
 long long esh_port_time(void)
 {
@@ -542,14 +523,6 @@ void esh_port_sock_close(int s)
 
 #ifndef SOCK_RAW
 #define SOCK_RAW 3      /* Linux's, which nolibc lacks */
-#endif
-
-/* one task: telnet sessions are served one after the other */
-#ifdef NOLIBC
-void esh_port_lock(int take)
-{
-	(void)take;
-}
 #endif
 
 #if ESH_OTA

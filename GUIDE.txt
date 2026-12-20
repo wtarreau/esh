@@ -65,19 +65,21 @@ Before the first prompt, the board tells what it could not set up, for
 instance "esh: no SD card" when the slot is empty, or "esh: no network"
 followed by the reason.
 
-On telnet, "exit" ends the session. On the console, "exit" just starts a
-new prompt, since the console cannot be closed. A session whose
+On telnet, "exit" ends the session. On the console, "exit" starts a new
+shell, since the console cannot be closed. A session whose
 connection is lost (the client closed, or silent for about 90 seconds)
 ends too, and what it ran stops as at ^C.
 
-"ps" lists the shells (the console, each telnet session, the one of the
-jobs of "at" and "every") with what each runs, and "kill" sends a ^C to
-one: from telnet, a script started on the console can be stopped.
+"ps" lists the processes, on a board the shells (the console, each
+telnet session, the one of the jobs of "at" and "every", those of "&")
+with what each runs and how much of its stack it ever used, and "kill"
+sends one a signal: from telnet, a script started on the console can be
+stopped, or restarted with "kill -HUP".
 
     $ ps
-      ID  SHELL                    RUNNING
-       0  console                  main
-    *  2  telnet 192.168.1.20:5123 ps
+         ID PARENT  NAME                    STACK       RUNNING
+          0      -  console                 5.3k/10.0k  exec autorun
+    *     2      -  telnet 192.168.1.20:5123 2.1k/10.0k ps
     $ kill 0
 
 The password travels in clear text, like everything on telnet: anybody
@@ -596,8 +598,8 @@ directory or by its path. It runs in a shell of its own, which starts
 with no variables nor functions but $TZ, gets the arguments in $1,
 $2..., the current directory and the redirections, and ends with the
 file; "exit n" gives its status. Its variables and functions are gone
-afterwards, ^C stops it and the line which ran it, and "ps" lists it
-under its name while it runs. Other files are not run, so that a data
+afterwards, ^C stops it and the line which ran it, and "ps" shows it
+running in the caller's process, as the same task. Other files are not run, so that a data
 file typed by mistake does nothing; naming programs "*.esh" shows them
 in "ls", but is not required.
 
@@ -606,17 +608,19 @@ in "ls", but is not required.
     sd/tools/backup.esh /log # by its path
 
 A command followed by a lone "&" runs in the background: in a shell of
-its own, in a task of its own, while the next command starts at once.
-That shell gets a copy of the variables, functions and current
+its own, in a process of its own (a task on the boards, with its own
+stack; a forked copy of esh on Unix), while the next command starts at
+once. That shell gets a copy of the variables, functions and current
 directory; its input and output are closed, so it should write to files
-or to the screen it drives. "ps" lists it as "bg", "kill" stops it, and
-it goes on after the session which started it ends: an application
-started this way from telnet can be stopped and started
-again over telnet, to update it. A few run at once (see "Limits"), past
-which "&" fails with "too many jobs".
+or to the screen it drives. "ps" lists it as "bg" on the boards, the
+shell which started it as its parent; "kill" stops it, and it goes on
+after the session which started it ends. A few run at once (see
+"Limits"), past which "&" fails with "too many jobs". On a board short
+of RAM, mind the stack each one takes: "kill -HUP" of the console's
+shell restarts "autorun" in the console's own task instead.
 
     alarm &                  # the program "alarm", in the background
-    ps                       # 3  bg  alarm ...
+    ps                       # 3  1  bg  2.0k/10.0k  alarm ...
     kill 3                   # stops it, and what it runs
 
 "return" ends a script early. The whole script is checked for syntax
@@ -702,15 +706,15 @@ values (they are chosen when the firmware is built):
   characters in a path                     95      95       95
   integers, in bits                        32      32       64
   telnet sessions at once                  2       1
-  commands in the background ("&")         4       2        4 (**)
+  commands in the background ("&")         4       2        4
 
   (*) also limited by the stack, see below.
-  (**) none in the build without a libc (nolibc).
 
 The stack of each session also bounds the nesting: on an ESP32, about 14
 levels of function calls, or 8 when each also uses "$(..)". Going deeper
 stops with "nesting too deep" instead of crashing the board. "free"
-(board) shows the memory left.
+(board) shows the memory left, "ps" the most of its stack each shell
+ever used.
 
 There are no floating point numbers or arrays.
 
@@ -733,9 +737,10 @@ esh follows the Bourne shell where it can. The main differences:
     matching file names in name order; matching nothing, or quoted, the
     word stays as it is.
   - "&" runs a command in a shell of its own, without "$!", "wait",
-    "jobs", "fg" nor "bg": "ps" and "kill" instead.
+    "jobs", "fg" nor "bg": "ps" and "kill" instead. "$$" is the shell's
+    process id, as "ps" shows it.
   - Missing: "eval", "export", traps, "set -e", backquotes
-    (use "$(...)"), arrays, "<<<", "$$".
+    (use "$(...)"), arrays, "<<<".
   - Extra builtins: "readline", "eof", "seek", "tell", "inkey", "tcp",
     "udp", "edit", "size", "hexdump"... and the commands of each board.
   - The prompts $PS1 and $PS2 are shown as they are, without expansion.
@@ -1201,17 +1206,21 @@ json path [file] | json -e words...
         json wifi.ssid config.json || echo "no ssid"
         echo "{\"msg\": $(json -e "$msg")}"
 
-kill [-HUP|-INT|-TERM] id...
-    Sends a ^C to these shells, by their number in "ps": what each runs
-    stops at its next check, as if ^C was typed on its console, with
-    the program it runs if any. Status 1 if a shell does not exist or
-    runs nothing. -INT and -TERM (or -2, -15) are the same. -HUP (or -1)
-    also ends the shell, within 250 ms when it waits at its prompt: a
-    telnet session closes, and the console's shell is replaced by a new
-    one which runs "autorun" again, as at power on: the way to restart
-    the board's program after updating it, from telnet.
+kill [-HUP|-INT|-TERM|-KILL|-n] id...
+    Sends a signal, TERM by default, to these processes, by their id in
+    "ps". On a board each one is a ^C to the shell: what it runs stops
+    at its next check, as if ^C was typed on its console, with the
+    program it runs if any; one sent while it waits at its prompt is a
+    ^C there. -HUP (or -1) also ends the shell, within 250 ms when it
+    waits at its prompt: a telnet session closes, and the console's
+    shell is replaced by a new one which runs "autorun" again, as at
+    power on: the way to restart the board's program after updating it,
+    from telnet. On Unix the signals act as they always do. -0 sends
+    nothing and only tells whether the process exists. Status 1 if one
+    does not exist (or may not be reached), 2 for a wrong argument.
         kill 0                       # the console's script, from telnet
         kill -HUP 0                  # the console runs autorun again
+        kill -0 $id || echo "it ended"
 
 kv get ns key [var] | set ns key value... | del ns [key] | list ns
     Strings kept across restarts (NVS on ESP, a hidden file on the Wio,
@@ -1339,10 +1348,14 @@ printf format [args...]
         printf "0x%04x\n" 255
 
 ps
-    Lists the shells: number, name (console, telnet and the client's
-    address, jobs for "at" and "every", bg for "&", a program's name)
-    and the first line of what each runs, "-" at its prompt; '*' marks
-    this one. Numbers follow their creation and are never reused.
+    Lists the processes: id, the parent's id ("-" if none), name, how
+    much of its stack it ever used of its size, and the first line of
+    what each runs, "-" at its prompt; '*' marks this one. On a board,
+    the shells (console, telnet and the client's address, jobs for "at"
+    and "every", bg for "&") and "httpd -b", ids following their start,
+    never reused: the system's own tasks are no one's to stop. On Linux,
+    all the processes which have a command line (not the kernel's
+    threads), their stack not watched ("-").
         ps
 
 pulse pin 0|1 [ms]   (board)

@@ -8,14 +8,16 @@ sleep 0.3; cat /out; cd /
 # a lone '&' only: not "&&", redirections nor quoted
 echo "a & b" && echo "and" >&2
 echo one & echo two
-# the shells running, by name ("ps" numbers them in their order of start)
+# the jobs running: this shell's children in "ps" (on Linux among all
+# the system's processes), each a shell running its line
 count() {
-	nb=0 np=0; ps >@p
-	while read a b r; do case "$b" in bg) nb++;; forever) np++;; esac; done <@p
-	echo "bg $nb, programs $np"
+	n=0; ps >@p
+	# its own row ("*") has its id second
+	while read a b r; do [ "$a" != "*" -a "$b" = "$$" ] && n++; done <@p
+	echo "jobs $n"
 }
-killbg() { ps >@p; while read a b r; do [ "$b" = bg ] && kill $a; done <@p; }
-# the shells, once they are as expected (or after 5 s)
+killbg() { ps >@p; while read a b r; do [ "$a" != "*" -a "$b" = "$$" ] && kill $a; done <@p; }
+# the jobs, once they are as expected (or after 5 s)
 waitfor() {
 	n=0
 	while ((n < 50)); do count >@c; [ "$c" = "$1" ] && break; sleep 0.1; n++; done
@@ -27,13 +29,13 @@ forever 1 & forever 2 &
 forever 3 & forever 4 &
 forever 5 &
 echo "fifth: $?"
-waitfor "bg 4, programs 4"
+waitfor "jobs 4"
 cat log1 log2 log3 log4
-# "kill" of a "bg" shell also stops the program it runs
+# "kill" of a job also stops the program it runs
 killbg
-waitfor "bg 0, programs 0"
+waitfor "jobs 0"
 forever &
 echo "room again: $?"
-waitfor "bg 1, programs 1"
+waitfor "jobs 1"
 killbg
-waitfor "bg 0, programs 0"
+waitfor "jobs 0"
