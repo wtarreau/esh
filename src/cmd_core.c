@@ -448,7 +448,7 @@ static int c_exec(struct esh_ctx *c, int argc, char **argv)
 	if (fn)
 		r = esh_set_exec(c, NULL, fn, argc - 1, argv + 1);
 	else {
-		r = esh_load_script(c, argv[1], &b, 0);
+		r = esh_load_script(c, argv[1], &b);
 		if (r)
 			return r;
 		r = esh_set_exec(c, &b, NULL, argc - 2, argv + 2);

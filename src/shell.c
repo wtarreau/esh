@@ -510,13 +510,28 @@ int esh_finish(struct esh_ctx *c)
 	return c->status;
 }
 
+/* a loaded file's syntax error, found as it runs (files are not checked
+ * first, as with other shells: what follows an "exit" may be anything):
+ * it ends the file, status 2, not its callers (^C and fatal errors do)
+ */
+static void syntax_over(struct esh_ctx *c, const char *name)
+{
+	if (c->err != ESH_ESYNTAX && c->err != ESH_EINCOMPLETE)
+		return;
+	if (c->err == ESH_EINCOMPLETE)
+		esh_eprintf(c, "%s: unexpected end of file\n", name ? name : "syntax error");
+	c->err = 0;
+	c->status = 2;
+}
+
 /* text run by c, or b's (a loaded file's), shown by "ps" as argv's
  * words if given (a program, as typed), else as its first line
  */
 static int run_as(struct esh_ctx *c, struct esh_strbuf *b, const char *text, int len,
                   int argc, char **argv)
 {
-	int r = esh_check(c, text, len);
+	/* a file (b) is not checked first: its errors are found as it runs */
+	int r = b ? 0 : esh_check(c, text, len);
 
 	/* an "exit" of an earlier run or session is over */
 	c->flow = FL_NONE;
@@ -529,9 +544,10 @@ static int run_as(struct esh_ctx *c, struct esh_strbuf *b, const char *text, int
 		return esh_finish(c);
 	}
 	/* a file's text (b): released as it runs */
-	if (b)
+	if (b) {
 		esh_exec_buf(c, b);
-	else
+		syntax_over(c, argv ? argv[0] : NULL);
+	} else
 		esh_exec_text(c, text, len, 1);
 	esh_run_exec(c);
 	return esh_finish(c);
@@ -584,7 +600,7 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 
 	if (!is_program(c, argv[0]))
 		return -1;
-	if (esh_load_script(c, argv[0], &b, 1))
+	if (esh_load_script(c, argv[0], &b))
 		return 1;
 	p = esh_new(c->con);
 	if (!p) {
@@ -618,12 +634,12 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 	return st;
 }
 
-int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check)
+int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b)
 {
 	struct esh_io *io = esh_file_open(c, name, "r");
 	char path[ESH_PATH_MAX];
 	long size;
-	int ch, r;
+	int ch;
 
 	b->s = NULL;
 	b->len = b->cap = 0;
@@ -660,19 +676,12 @@ int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, i
 	esh_io_unref(io);
 	esh_sb_str(b);
 #if ESH_COMPACT
-	/* kept as the parser needs it, checked or not */
-	r = esh_compact(c, b, check);
-#else
-	r = check ? esh_check(c, b->s, b->len) : 0;
+	/* kept as the parser needs it */
+	esh_compact(c, b);
 #endif
-	if (r) {
-		if (r == ESH_EINCOMPLETE)
-			esh_eprintf(c, "%s: unexpected end of file\n", name);
-		esh_sb_free(b);
-		return 2;
-	}
 	return 0;
 }
+
 
 
 /* b's text (taken over) or the function fn, and a copy of the
@@ -762,15 +771,7 @@ void esh_run_exec(struct esh_ctx *c)
 		text = tb.s;
 		if (c->flow == FL_RETURN)
 			c->flow = FL_NONE;
-		/* unchecked when loaded, its syntax error ends it like the
-		 * level it replaced, not the callers (^C and fatal errors do)
-		 */
-		if (c->err == ESH_ESYNTAX || c->err == ESH_EINCOMPLETE) {
-			if (c->err == ESH_EINCOMPLETE)
-				esh_eprintf(c, "syntax error: unexpected end of file\n");
-			c->err = 0;
-			c->status = 2;
-		}
+		syntax_over(c, NULL);
 		esh_free(text);
 	}
 	c->argc = sargc;
@@ -794,7 +795,7 @@ int esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
 	int sargc = c->argc;
 	char **sargv = c->argv;
 
-	c->status = esh_load_script(c, name, &b, 1);
+	c->status = esh_load_script(c, name, &b);
 	if (c->status)
 		return c->status;
 	if (argc > 0) {
@@ -803,6 +804,7 @@ int esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv)
 	}
 	esh_exec_buf(c, &b);
 	esh_sb_free(&b);
+	syntax_over(c, name);
 	if (c->flow == FL_RETURN)
 		c->flow = FL_NONE;
 	/* "exec" in the file: its script goes on in its place */

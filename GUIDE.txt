@@ -624,8 +624,12 @@ shell restarts "autorun" in the console's own task instead.
     ps                       # 3  2  bg  2.0k/10.0k  alarm ...
     kill 3                   # stops it, and what it runs
 
-"return" ends a script early. The whole script is checked for syntax
-errors before it starts, so a typo does not leave it half done.
+"return" ends a script early. As in other shells, each command (a line,
+or a compound command such as a loop over its lines) is checked for
+syntax errors before any of it runs: a typo ends the script there, with
+status 2, but what came before has run. What follows an "exit",
+"return" or "exec" of the script's own level is never read, so that a
+script may carry anything after it.
 Arithmetic errors and runaway recursion stop the script. "set -x" shows
 each command before it runs, to follow what a script does.
 
@@ -1073,8 +1077,8 @@ exec function|file [args...]
     with the arguments given (a tail call); a file gets them, or keeps
     the script's own without any, and an empty one just ends the shell.
     Only if there is no such function and the file cannot be read does
-    the script go on, with status 1; a file's syntax error shows when it
-    runs. To keep a program's variables and functions at hand after it
+    the script go on, with status 1; a file's syntax error shows when
+    its line is reached. To keep a program's variables and functions at hand after it
     stops, for debugging, source it instead: ". alarm".
         exec 3> log                  # open log on descriptor 3
         exec {in}< data              # open on a free descriptor, in $in

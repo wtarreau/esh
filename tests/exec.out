@@ -10,7 +10,6 @@ sub2 starts
 empty file ended sub, status 0
 captured [inner
 cap2 runs]
-before
 syntax error: unexpected end of file
 bad.esh: status 2
 f 2 [9] [8 7]

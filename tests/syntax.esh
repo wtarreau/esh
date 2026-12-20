@@ -1,5 +1,6 @@
-# each snippet is sourced from a file: syntax errors are found before
-# anything runs, fatal errors (last one) abort the whole script
+# each snippet is sourced from a file: a line's syntax errors are found
+# before anything of it runs, as other shells read a whole command first;
+# fatal errors (last one) abort the whole script
 try() {
 	echo "--- $1"
 	echo "$1" > snippet
@@ -18,5 +19,18 @@ try 'cat <<EOF
 no terminator'
 try 'for 1 in a; do echo; done'
 try 'echo fine'
+# what follows "exit" is never read; earlier lines run, a wrong line ends
+# the file; a compound command is read whole, over its lines
+try 'echo payload follows; return 0
+fi ) "garbage'
+try 'echo first line runs
+echo second; fi
+echo unreached'
+try 'echo before
+while true; do
+	echo x
+done done
+echo unreached'
+printf '#!esh\necho prog runs\nexit 3\n)))\n' > prog; prog; echo "status $?"
 try 'echo ${x:?custom message}; echo unreached'
 echo unreached

@@ -141,7 +141,7 @@ struct esh_ctx {
 	char **exec_argv;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
 #if ESH_COMPACT
-	int compact;             /* esh_compact()'s parse: 1, 2 silent */
+	int compact;             /* in esh_compact()'s parse (silent) */
 	const char *rpar_end;    /* past the last ')' lexed as an operator */
 #endif
 	char *cin;               /* line being read by a command on the console */
@@ -186,7 +186,7 @@ void esh_call_func(struct esh_ctx *c, struct esh_func *fn, int argc, char **argv
  * function (fn, argv[0] its name) made pending, then run in place of the
  * text which ended
  */
-int  esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, int check);
+int  esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b);
 int  esh_source_file(struct esh_ctx *c, const char *name, int argc, char **argv);
 /* "ps": the processes, ids, names and what they run, printed on c */
 void esh_procs_print(struct esh_ctx *c);
@@ -265,8 +265,8 @@ struct esh_io *esh_tcp_open(struct esh_ctx *c, const char *spec);
 /* exec.c */
 int  esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex);
 #if ESH_COMPACT
-/* b's script checked if check, compacted (b->s may change) */
-int  esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check);
+/* b's script compacted (b->s may change) */
+void esh_compact(struct esh_ctx *c, struct esh_strbuf *b);
 /* an expression's blanks marked to go, as esh_compact() does */
 void esh_eval_mark(struct esh_ctx *c, char *s, char *e, char open, char close);
 #endif

@@ -32,6 +32,26 @@ status 2
 --- echo fine
 fine
 status 0
+--- echo payload follows; return 0
+fi ) "garbage
+payload follows
+status 0
+--- echo first line runs
+echo second; fi
+echo unreached
+first line runs
+line 2: syntax error near 'fi'
+status 2
+--- echo before
+while true; do
+	echo x
+done done
+echo unreached
+before
+line 4: syntax error near 'done'
+status 2
+prog runs
+status 3
 --- echo ${x:?custom message}; echo unreached
 x: custom message
 [exit 1]

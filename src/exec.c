@@ -84,8 +84,8 @@ void esh_syntax_error(struct esh_ctx *c, const struct tok *t)
 	}
 	c->err = ESH_ESYNTAX;
 #if ESH_COMPACT
-	/* "exec"'s file: told when it runs */
-	if (c->compact == 2)
+	/* compacting: told when it runs */
+	if (c->compact)
 		return;
 #endif
 	if (t->type == T_NL)
@@ -1217,6 +1217,36 @@ ESH_NOINLINE static int release_run(struct esh_ctx *c)
 	return 1;
 }
 
+/* before a command of a loaded file's outermost list: the rest of its
+ * line (a compound command to its end) parsed without running it, as
+ * other shells read a whole command first. 1 if it is wrong (told):
+ * nothing of it runs. What a file holds past its "exit" is never read.
+ */
+static ESH_NOINLINE int line_wrong(struct esh_ctx *c)
+{
+	struct esh_src save = *c->src;
+	struct tok t;
+
+	for (;;) {
+		parse_and_or(c, 0);
+		if (c->err)
+			break;
+		esh_lex_peek(c, &t);
+		if (t.type == T_SEMI || t.type == T_AMP) {
+			esh_lex_next(c, &t);
+			esh_lex_peek(c, &t);
+		}
+		if (t.type == T_NL || t.type == T_EOF)
+			break;
+		if (t.type != T_SEMI && t.type != T_AMP && is_terminator(&t)) {
+			esh_syntax_error(c, &t);
+			break;
+		}
+	}
+	*c->src = save;
+	return c->err != 0;
+}
+
 static void parse_list(struct esh_ctx *c, int ex)
 {
 	struct tok t;
@@ -1237,6 +1267,10 @@ static void parse_list(struct esh_ctx *c, int ex)
 			esh_lex_peek(c, &t);
 		if (is_terminator(&t))
 			goto out;
+		/* a file's line checked whole before it runs */
+		if (RUN(c, ex) && c->src == c->rel.src && c->lists == c->rel.lists &&
+		    line_wrong(c))
+			goto out;
 		if (RUN(c, ex) && c->src->amp && c->src->amp >= c->src->p && run_bg(c)) {
 			if (c->err)
 				goto out;
@@ -1244,6 +1278,12 @@ static void parse_list(struct esh_ctx *c, int ex)
 		}
 		parse_and_or(c, ex);
 		if (c->err)
+			goto out;
+		/* a file's "exit", "return" or "exec": what follows is not
+		 * read at all (a payload, anything)
+		 */
+		if ((c->flow == FL_EXIT || c->flow == FL_RETURN || c->flow == FL_EXEC) &&
+		    c->src == c->rel.src && c->lists == c->rel.lists)
 			goto out;
 		esh_lex_peek(c, &t);
 		if (t.type != T_SEMI && t.type != T_NL && t.type != T_AMP)
@@ -1292,7 +1332,7 @@ int esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex)
 	c->src = &src;
 	c->depth++;
 	parse_list(c, ex);
-	if (!c->err) {
+	if (!c->err && !(c->flow && &src == c->rel.src)) {
 		esh_lex_next(c, &t);
 		if (t.type != T_EOF)
 			esh_syntax_error(c, &t);
@@ -1321,17 +1361,16 @@ int esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b)
  * that is not needed (comments, indentation, blanks next to operators),
  * then all that is marked removed and b shrunk: lines stay where they
  * were, quotes and here-documents as they are. A syntax error stops the
- * marking there, told if check (the dry run's result, else 0).
+ * marking there silently: it is told if it is reached when running.
  */
-int esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check)
+void esh_compact(struct esh_ctx *c, struct esh_strbuf *b)
 {
 	char *d, *s, *n;
-	int r;
 
 	if (!b->s)
-		return 0;
-	c->compact = check ? 1 : 2;
-	r = esh_check(c, b->s, b->len);
+		return;
+	c->compact = 1;
+	esh_check(c, b->s, b->len);
 	c->compact = 0;
 	for (d = s = b->s; s < b->s + b->len; s++)
 		if (*s != ESH_DEL)
@@ -1343,7 +1382,6 @@ int esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check)
 		b->s = n;
 		b->cap = b->len + 1;
 	}
-	return check ? r : 0;
 }
 #endif
 
