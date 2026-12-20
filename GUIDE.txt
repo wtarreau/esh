@@ -1653,8 +1653,9 @@ while list; do list; done
 
 wifi scan | connect ssid [password] | status | off   (board)
     Lists the networks around, joins one (remembered and joined again at
-    each startup), shows the connection and sets $WIFI_IP, or leaves the
-    network and forgets it.
+    each startup), shows the connection and the board's MAC address (also
+    when it cannot join, to tell it on the network) and sets $WIFI_IP and
+    $WIFI_MAC, or leaves the network and forgets it.
         wifi scan
         wifi connect MyNetwork secret123
         wifi status

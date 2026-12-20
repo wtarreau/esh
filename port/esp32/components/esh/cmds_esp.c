@@ -86,17 +86,24 @@ static int w_status(struct esh_ctx *c, int argc, char **argv)
 {
 	uint32_t a = ux_net_ip(1);
 	struct ux_wifi_info i;
-	char ip[16];
+	unsigned char m[6];
+	char ip[16], mac[18] = "";
 
 	ux_ip_str(ip, a);
+	/* the board's MAC address, also when it cannot join: to tell it */
+	if (ux_wifi_mac(m) == UX_OK)
+		esh_snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x",
+		         m[0], m[1], m[2], m[3], m[4], m[5]);
 	if (ux_wifi_info(&i) != UX_OK || !i.ssid[0])
-		esh_printf(c, "no network\n");
+		esh_printf(c, "no network");
 	else if (i.connected)
-		esh_printf(c, "connected to %s, channel %d, rssi %d dBm, ip %s\n",
+		esh_printf(c, "connected to %s, channel %d, rssi %d dBm, ip %s",
 		          i.ssid, i.channel, i.rssi, ip);
 	else
-		esh_printf(c, "joining %s\n", i.ssid);
+		esh_printf(c, "joining %s", i.ssid);
+	esh_printf(c, "%s%s\n", *mac ? ", mac " : "", mac);
 	esh_setvar(c, "WIFI_IP", a ? ip : "");
+	esh_setvar(c, "WIFI_MAC", mac);
 	return a ? 0 : 1;
 }
 
@@ -126,7 +133,7 @@ static int w_off(struct esh_ctx *c, int argc, char **argv)
 
 static const struct esh_subcmd wifi_sub[] = {
 	{ "connect", w_connect, "connect ssid [password] - join a network, kept for the next boots" },
-	{ "status",  w_status,  "status - shows the connection, sets $WIFI_IP" },
+	{ "status",  w_status,  "status - shows the connection and the MAC address, sets $WIFI_IP and $WIFI_MAC" },
 	{ "scan",    w_scan,    "scan - lists the networks around" },
 	{ "off",     w_off,     "off - leaves the network and forgets it" },
 };
