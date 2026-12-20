@@ -225,7 +225,8 @@ holds the user's group, otherwise root; the Wio has none.
 connection, kept open between messages so that a sensor publishing
 every minute does not connect each time; shared by all the shells:
 
-    mqtt connect [-i id] [-u user] [-P pass] [-k keepalive] host[:port]
+    mqtt connect [-i id] [-u user] [-P pass] [-k keepalive]
+                 [-w will_topic [-W will_msg] [-r]] host[:port]
     every 60 'dht 4 >/dev/null && mqtt pub home/out/temp $TEMP'
     mqtt pub -r -q 1 home/out/state up    # retained, acknowledged
     mqtt state                            # status 1 when disconnected
@@ -239,6 +240,11 @@ given up after 5 s without an answer, when connecting or sending, and
 ^C stops any of these waits. Nothing runs in the
 background: the keepalive is 0 by default (the broker keeps a silent
 connection); with -k N, publish or "mqtt ping" at least every N s.
+With -w, the broker publishes will_msg (empty by default) on will_topic,
+retained with -r, if the connection is lost without "mqtt close": a
+retained "online" status set to 1 after connecting, for example,
+becomes "" when the board is gone. It is set again at each connection,
+including those "pub" and "ping" open again by themselves.
 
 "http get|post|put|recv|send" makes HTTP requests (status in $HTTPSTS), and
 "urlencode"/"urldecode" prepare and read values for URLs and forms. "json

@@ -6,7 +6,8 @@ until [ -f port ] || [ $n -gt 50 ]; do sleep 0.1; n=$((n + 1)); done
 read p < port
 mqtt state || echo "not connected yet"
 mqtt pub t x || echo "pub refused before connect"
-mqtt connect -i sensor -u me -P secret -k 120 127.0.0.1:$p && echo connected
+# the last will, sent again at each connection
+mqtt connect -i sensor -u me -P secret -k 120 -w sensor/online -r 127.0.0.1:$p && echo connected
 st=$(mqtt state); echo "${st%%:*}, ${st#*, }"
 for i in 1 2 3 4 5; do
 	mqtt pub home/temp "21.$i" || echo "pub $i failed"

@@ -303,8 +303,8 @@ static int c_ping(struct esh_ctx *c, int argc, char **argv)
 
 static struct ux_mqtt mq;
 static struct {
-	int set, port, keep, has_user, has_pass;
-	char host[64], id[32], user[32], pass[64];
+	int set, port, keep, has_user, has_pass, will_retain;
+	char host[64], id[32], user[32], pass[64], will[64], will_msg[32];
 } mqc;
 
 #define MQ_MS 5000              /* for the broker's answers */
@@ -366,6 +366,10 @@ static int mq_open(struct esh_ctx *c)
 	                                   "user name or password", "not authorized" };
 	ux_err_t e;
 
+	/* the last will, also when connecting again */
+	mq.will_topic = *mqc.will ? mqc.will : NULL;
+	mq.will_msg = mqc.will_msg;
+	mq.will_retain = mqc.will_retain;
 	e = ux_mqtt_connect(&mq, mqc.host, mqc.port, mqc.id, mqc.has_user ? mqc.user : NULL,
 	                    mqc.has_pass ? mqc.pass : NULL, mqc.keep, MQ_MS);
 	if (e == UX_OK)
@@ -412,7 +416,7 @@ static int mq_conn(struct esh_ctx *c, int argc, char **argv)
 	ux_mqtt_close(&mq);
 	memset(&mqc, 0, sizeof(mqc));
 	mqc.port = 1883;
-	while ((o = esh_getopt(c, &g, argc, argv, "i:u:P:k:")) != -1) {
+	while ((o = esh_getopt(c, &g, argc, argv, "i:u:P:k:w:W:r")) != -1) {
 		if (o == 'i')
 			r = mq_str(c, mqc.id, sizeof(mqc.id), g.arg);
 		else if (o == 'u')
@@ -422,7 +426,13 @@ static int mq_conn(struct esh_ctx *c, int argc, char **argv)
 		else if (o == 'k') {
 			r = esh_arg_int(c, g.arg, &v) || v < 0 || v > 65535;
 			mqc.keep = v;
-		} else
+		} else if (o == 'w')
+			r = mq_str(c, mqc.will, sizeof(mqc.will), g.arg) || !*g.arg;
+		else if (o == 'W')
+			r = mq_str(c, mqc.will_msg, sizeof(mqc.will_msg), g.arg);
+		else if (o == 'r')
+			r = 0, mqc.will_retain = 1;
+		else
 			r = 2;
 		if (r)
 			goto bad;
@@ -543,7 +553,7 @@ static int mq_disc(struct esh_ctx *c, int argc, char **argv)
 }
 
 static const struct esh_subcmd mqtt_sub[] = {
-	{ "connect", mq_conn,  "connect [-i id] [-u user] [-P pass] [-k keepalive_s] host[:port]" },
+	{ "connect", mq_conn,  "connect [-i id] [-u user] [-P pass] [-k keepalive_s] [-w will_topic [-W will_msg] [-r]] host[:port]" },
 	{ "pub",     mq_pub,   "pub [-r] [-q 0|1] topic message...  (-r retained, -q 1 acknowledged)" },
 	{ "ping",    mq_ping,  "ping  (checks the connection, reopens it; keeps a keepalive)" },
 	{ "state",   mq_state, "state  (status 1 when disconnected)" },

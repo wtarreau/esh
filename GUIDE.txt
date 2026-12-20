@@ -1330,6 +1330,35 @@ mount
     available".
         mount
 
+mqtt connect [-i id] [-u user] [-P pass] [-k keepalive]
+             [-w will_topic [-W will_msg] [-r]] host[:port]
+mqtt pub [-r] [-q 0|1] topic message...
+mqtt ping | state | close
+    Publishes to an MQTT broker (3.1.1; publishing only, no
+    subscriptions) over one connection, shared by all the shells and
+    kept open between messages, so that a sensor does not connect again
+    for each value. "connect" sets the broker (port 1883 by default),
+    the client id, user, password and keepalive in seconds, and is kept
+    even if the broker is not there yet. "pub" sends the words joined
+    by spaces, retained with -r; with -q 1 it waits up to 5 s for the
+    broker's acknowledgement, while a QoS 0 message sent just as the
+    network failed may be lost unnoticed. A connection which the broker
+    closed is opened again by the next "pub" or "ping", and a "pub"
+    lost while being sent is sent again once. Nothing runs in the
+    background: the keepalive is 0 by default (the broker keeps a silent
+    connection); with -k N, publish or "ping" at least every N s.
+    "state" shows the connection (status 1 when there is none), "close"
+    ends it. With -w, the broker publishes will_msg (empty by default)
+    on will_topic, retained with -r, if the connection is lost without
+    "close": a retained "online" status published as 1 after connecting
+    becomes "" once the board is gone. The will is set again at each
+    connection, including those "pub" and "ping" open again. A broker
+    which does not answer is given up after 5 s; ^C stops any wait.
+        mqtt connect -w home/out/online -r 192.168.1.2
+        mqtt pub -r home/out/online 1
+        every 60 'dht 4 >/dev/null && mqtt pub -r home/out/temp $TEMP'
+        mqtt pub -r -q 1 home/out/state up and running
+
 mv from to|dir
     Renames or moves a file or directory; into the directory if "to" is
     one. Files are also moved between the flash and the SD card.

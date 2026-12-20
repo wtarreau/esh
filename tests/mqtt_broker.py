@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """A minimal MQTT 3.1.1 broker for esh's "mqtt" tests: it accepts
 connections one at a time, answers CONNECT (refusing user "bad" with
-code 4), PUBLISH QoS 1 (PUBACK) and PINGREQ, and prints one line per
+code 4, showing its last will if any), PUBLISH QoS 1 (PUBACK) and PINGREQ, and prints one line per
 packet received:
 
     python3 tests/mqtt_broker.py PORTFILE [drop_after]
@@ -48,12 +48,17 @@ def serve(c, drop):
         if t >> 4 == 1:
             flags, keep = b[7], b[8] << 8 | b[9]
             cid, o = string(b, 10)
-            user = pw = None
+            user = pw = will = None
+            if flags & 0x04:
+                wt, o = string(b, o)
+                wm, o = string(b, o)
+                will = "will q%d r%d %s %r " % ((flags >> 3) & 3, (flags >> 5) & 1, wt, wm)
             if flags & 0x80:
                 user, o = string(b, o)
             if flags & 0x40:
                 pw, o = string(b, o)
-            print("CONNECT id=%r user=%r pass=%r keepalive=%d" % (cid, user, pw, keep), flush=True)
+            print("CONNECT id=%r %suser=%r pass=%r keepalive=%d" % (cid, will or "", user, pw, keep),
+                  flush=True)
             c.sendall(b"\x20\x02\x00" + (b"\x04" if user == "bad" else b"\x00"))
         elif t >> 4 == 3:
             qos, o = (t >> 1) & 3, 0
