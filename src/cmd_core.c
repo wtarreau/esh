@@ -310,6 +310,7 @@ static void put_quoted(struct esh_ctx *c, const char *s)
 static int c_set(struct esh_ctx *c, int argc, char **argv)
 {
 	struct esh_var *v;
+	struct esh_func *f;
 	int i = 1;
 
 	if (argc == 1) {
@@ -318,6 +319,12 @@ static int c_set(struct esh_ctx *c, int argc, char **argv)
 			put_quoted(c, v->val);
 			esh_write(c, 1, "\n", 1);
 		}
+		/* the functions too, which "unset -f" removes: names only,
+		 * "type" shows their bodies
+		 */
+		for (f = c->funcs; f; f = f->next)
+			if (!f->dead)
+				esh_printf(c, "%s()\n", f->name);
 		return 0;
 	}
 	for (; i < argc && (argv[i][0] == '-' || argv[i][0] == '+') && argv[i][1]; i++) {
@@ -805,7 +812,7 @@ ESH_CMD_TABLE(esh_core_cmds,
 	{ "printf",   c_printf,  "printf format [args...] - formatted output (%d %x %s %c %b ...)" },
 	{ "test",     c_test,    "test expr - evaluate condition (-z -n -e -f -s -v = != < > -eq -lt ... ! -a -o)" },
 	{ "[",        c_test,    "[ expr ] - same as test" },
-	{ "set",      c_set,     "set [-x|+x] [--] [args...] - list variables, set options or $1..$n" },
+	{ "set",      c_set,     "set [-x|+x] [--] [args...] - list variables and functions, set options or $1..$n" },
 	{ "unset",    c_unset,   "unset [-f] name... - remove variables or functions" },
 	{ "local",    c_local,   "local name[=value]... - make variables local to a function" },
 	{ "shift",    c_shift,   "shift [n] - drop positional parameters" },

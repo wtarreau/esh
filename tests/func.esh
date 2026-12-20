@@ -57,6 +57,13 @@ upper_lines <<'EOT'
 literal $not_expanded
 EOT
 
+# "set" lists the functions after the variables, by name; "unset -f"
+# removes them from it
+lf1() { :; }
+lf2() { :; }
+unset -f lf2
+set | grep '^lf[12]'
+
 # type shows the body
 small() { echo small; }
 type small echo nosuch

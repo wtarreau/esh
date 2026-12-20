@@ -1447,8 +1447,10 @@ seek pos [set|cur|end]
         exec 3< data; seek 0 end <&3; seek 10 <&3
 
 set [-x|+x] [--] [args...]
-    Without argument, lists the variables. -x shows each command before
-    running it, +x stops. "set -- args" replaces $1, $2...
+    Without argument, lists the variables, then the functions as
+    "name()" ("type name" shows one's body; "unset -f name" removes it).
+    -x shows each command before running it, +x stops. "set -- args"
+    replaces $1, $2...
         set -x; . myscript; set +x
         set -- a b c; echo $2
 
