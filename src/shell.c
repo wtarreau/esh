@@ -9,8 +9,14 @@ struct esh_cmd_table *esh_tables;
 #ifdef ESH_VERSION_H
 #include ESH_VERSION_H
 const char *esh_version = ESH_VERSION;
+#ifdef ESH_BUILD
+const char *esh_build = ESH_BUILD;
+#else
+const char *esh_build;
+#endif
 #else
 const char *esh_version;
+const char *esh_build;
 #endif
 
 void esh_register(struct esh_cmd_table *t)

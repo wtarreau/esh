@@ -291,24 +291,24 @@ recreate them.
 Other builtins
 ~~~~~~~~~~~~~~
 
-"echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep 0.5",
-"set", "unset [-f]", "type" (shows function bodies), "history", "help
-[cmd]", "version" (also in $VERSION), "date [-u] [-v] [-d time | -s
-time] [+format]" (with $TZ).
+"echo [-n] [-e]", "printf", "test"/"[", "true", "false", ":", "sleep
+0.5", "set", "unset [-f]", "type" (shows function bodies), "history",
+"help [cmd]", "version" (also in $VERSION, then the build's date and
+time in UTC), "date [-u] [-v] [-d time | -s time] [+format]" (with $TZ).
 "date -v" sets "$YEAR", "$MONTH", "$DAY", "$HOUR", "$MIN", "$SEC",
 "$WDAY", "$YDAY", "$EPOCH" and "$TZOFF" to numbers without leading zeroes.
-"kv get|set|del|list" keeps strings across restarts (NVS on ESP, a file on
-Unix), seen by every shell, telnet sessions included; "kv list" alone names
-the namespaces.
+"kv get|set|del|list" keeps strings across restarts (NVS on ESP, a file
+on Unix), seen by every shell, telnet sessions included; "kv list" alone
+names the namespaces.
 "ps" lists processes and what they run; "kill [-HUP|-INT|-TERM|-KILL|-n]
 id..." sends a signal (TERM by default; -0 only checks existence). On
 boards, signals stop the shell's command, and -HUP also ends the shell.
-"stty [[speed] baud] [erase ^X] [echo|-echo]" shows or changes the
-console settings: the line speed (when the port supports it), an extra
-erase key (^H and ^? always work), and echo, e.g. "stty -echo; read
-pw; stty echo". The Unix port adds "mem read|write|dump|alloc|free",
-"peek", "poke" and "msr read|write" as examples of system-specific
-commands.
+"stty [[speed] baud] [erase ^X] [echo|-echo]"
+shows or changes the console settings: the line speed (when the port
+supports it), an extra erase key (^H and ^? always work), and echo, e.g.
+"stty -echo; read pw; stty echo". The Unix port adds "mem
+read|write|dump|alloc|free", "peek", "poke" and "msr read|write" as
+examples of system-specific commands.
 
 Differences from the Bourne shell
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

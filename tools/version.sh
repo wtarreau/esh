@@ -8,7 +8,13 @@
 #
 # usage: tools/version.sh            prints the version
 #        tools/version.sh -o file    writes '#define ESH_VERSION "..."' to
-#                                    <file>, only if it changed (no rebuild)
+#                                    <file>, and ESH_BUILD, the date and
+#                                    time (UTC, to the minute), only if one
+#                                    changed: a build in a new minute
+#                                    compiles that file again, so that two
+#                                    images can be told apart even when the
+#                                    version is the same (a change in
+#                                    espux, or not committed yet)
 # Before the first tag, "0.0-<commits>-<commit>". Without git (e.g. an
 # archive), the version is "unknown".
 
@@ -33,5 +39,6 @@ if [ "$1" != "-o" ]; then
 	echo "$v"
 	exit 0
 fi
-line="#define ESH_VERSION \"$v\""
+line="#define ESH_VERSION \"$v\"
+#define ESH_BUILD \"$(date -u '+%Y-%m-%d %H:%M') UTC\""
 [ "$(cat "$2" 2>/dev/null)" = "$line" ] || echo "$line" > "$2"

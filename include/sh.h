@@ -106,6 +106,10 @@ int  esh_copy_env(struct esh_ctx *dst, struct esh_ctx *src);
  * ESH_VERSION, as tools/version.sh -o writes), or by the program
  */
 extern const char *esh_version;
+/* when it was built ("2026-12-20 23:20 UTC"), shown by "version", NULL if
+ * unknown: two images of the same version are told apart by it
+ */
+extern const char *esh_build;
 void *esh_user(struct esh_ctx *c);
 struct esh_stream *esh_console(struct esh_ctx *c);
 int  esh_exited(struct esh_ctx *c);

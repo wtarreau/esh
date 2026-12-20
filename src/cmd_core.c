@@ -814,7 +814,10 @@ static int c_version(struct esh_ctx *c, int argc, char **argv)
 	(void)argc;
 	(void)argv;
 	esh_setvar(c, "VERSION", v);
-	esh_printf(c, "esh %s\n", v);
+	if (esh_build && *esh_build)
+		esh_printf(c, "esh %s, built %s\n", v, esh_build);
+	else
+		esh_printf(c, "esh %s\n", v);
 	return 0;
 }
 
@@ -823,7 +826,7 @@ ESH_CMD_TABLE(esh_core_cmds,
 	{ "true",     c_true,    "true - succeed" },
 	{ "false",    c_false,   "false - fail" },
 	{ "echo",     c_echo,    "echo [-n] [-e] args... - print arguments" },
-	{ "version",  c_version, "version - esh's version, also in $VERSION" },
+	{ "version",  c_version, "version - esh's version (also in $VERSION) and build date" },
 	{ "printf",   c_printf,  "printf format [args...] - formatted output (%d %x %s %c %b ...)" },
 	{ "test",     c_test,    "test expr - evaluate condition (-z -n -e -f -s -v = != < > -eq -lt ... ! -a -o)" },
 	{ "[",        c_test,    "[ expr ] - same as test" },

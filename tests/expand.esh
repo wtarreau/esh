@@ -44,6 +44,6 @@ for f in $data; do echo "f=$f"; done
 IFS="
 "
 echo done
-# version: printed and in $VERSION, the same string
+# version: printed and in $VERSION, the same string, then the build's date
 v=$(version)
-test "$v" = "esh $VERSION" && test -n "$VERSION" && echo version ok
+test "${v%%, built *}" = "esh $VERSION" && test -n "$VERSION" && echo version ok

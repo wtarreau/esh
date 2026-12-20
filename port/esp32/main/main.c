@@ -224,6 +224,8 @@ void app_main(void)
 	struct esh_config cfg = ESH_CONFIG_DEFAULT();
 
 	cfg.version = ESH_VERSION;
+	/* for "version": two images of the same version told apart */
+	esh_build = ESH_BUILD;
 	esh_init(&cfg);
 	esh_register_board_cmds();
 	if (cfg.console != ESH_CONSOLE_NONE && esh_console_open(cfg.console, cfg.uart_baud))
