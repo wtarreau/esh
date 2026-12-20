@@ -602,9 +602,9 @@ with no variables nor functions but $TZ, gets the arguments in $1,
 $2..., the current directory and the redirections, and ends with the
 file; "exit n" gives its status. Its variables and functions are gone
 afterwards, ^C stops it and the line which ran it, and "ps" shows it
-running in the caller's process, as the same task. Other files are not run, so that a data
-file typed by mistake does nothing; naming programs "*.esh" shows them
-in "ls", but is not required.
+running in the caller's process, as the same task. Other files are not
+run, so that a data file typed by mistake does nothing; naming programs
+"*.esh" shows them in "ls", but is not required.
 
     printf '#!esh\necho "hello $1"\n' > hi
     hi world                 # hello world
@@ -938,15 +938,15 @@ cp from to|dir
         cp notes lib
 
 cpu freq [get | list | set mhz|min|max]   (board)
-    The processor's clock in MHz: "get" (or nothing) the current one,
-    "list" those it may be set to, "set" changes it at once, until the
-    board restarts; "min" and "max" are the lowest and the highest of
-    the list, whatever the board. A lower clock draws less current, a higher one runs
-    scripts faster. The ESP8266 has 80 and 160; the ESP32s those of 80,
-    120, 160 and 240 their chip has, when built with CONFIG_PM_ENABLE
-    (as here). Where the clock cannot change, "list" shows nothing and
-    "set" is ignored; "get" says 0 when the board does not tell. A range
-    is listed as "min-max".
+    The processor's clock in MHz: "get" (or nothing) the current one, "list"
+    those it may be set to, "set" changes it at once, until the board
+    restarts; "min" and "max" are the lowest and the highest of the list,
+    whatever the board. A lower clock draws less current, a higher one runs
+    scripts faster. The ESP8266 has 80 and 160; the ESP32s those of 80, 120,
+    160 and 240 their chip has, when built with CONFIG_PM_ENABLE (as here).
+    Where the clock cannot change, "list" shows nothing and "set" is
+    ignored; "get" says 0 when the board does not tell. A range is listed as
+    "min-max".
         cpu freq list                # 80 160
         cpu freq set 80
         cpu freq                     # 80
@@ -1107,8 +1107,8 @@ exec function|file [args...]
     the script's own without any, and an empty one just ends the shell.
     Only if there is no such function and the file cannot be read does
     the script go on, with status 1; a file's syntax error shows when
-    its line is reached. To keep a program's variables and functions at hand after it
-    stops, for debugging, source it instead: ". alarm".
+    its line is reached. To keep a program's variables and functions at
+    hand after it stops, for debugging, source it instead: ". alarm".
         exec 3> log                  # open log on descriptor 3
         exec {in}< data              # open on a free descriptor, in $in
         exec 3>&- {in}<&-            # close both
@@ -1360,10 +1360,11 @@ ota [-v] [url|file]   (board)
     and settings stay. On the ESP32 the new firmware is kept once it
     got an address: if the board restarts before (a crash, a firmware
     which never joins the network), the previous one starts again, and
-    until then "ota" refuses to write over it. Without url, it tells
-    which slot runs, where an update goes, and whether the firmware
-    running is not confirmed yet or the other one was rolled back. With 1 MB of flash there is room for one firmware
-    only, which "ota" says (the ports' READMEs give the partitions).
+    until then "ota" refuses to write over it. Without url, it tells which
+    slot runs, where an update goes, and whether the firmware running is not
+    confirmed yet or the other one was rolled back. With 1 MB of flash there
+    is room for one firmware only, which "ota" says (the ports' READMEs give
+    the partitions).
         ota
         ota -v http://192.168.1.10:8000/esh.bin && reboot
         ota /sd/esh.bin && reboot
