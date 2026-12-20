@@ -1,0 +1,31 @@
+	  # indented comment kept
+	a  ;  b   |  c   'unclosed quote
+# tabs stripped by <<- only
+  spaces kept
+	q  body # one
+	r  body ' two
+[  do not break  ;  me]
+y=8
+z=4
+  $not  expanded # kept
+	  # goes to a file
+	    indented   ;  text
+tab	inside	kept
+a  ;  b c  |  d e & f x
+g  ;  h i  ;  j
+k
+l
+m
+n
+o p
+3 q
+`echo r
+s`
+t
+a b 3 c d e
+; x & y | z
+before
+after
+x
+line 6: syntax error near 'fi'
+[exit 2]

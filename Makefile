@@ -52,6 +52,10 @@ esh-nolibc: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .ver
 	$(CC) $(NOLIBC_CFLAGS) -nostdinc -isystem $(NOLIBC_INC) -isystem $(UAPI_INC) \
 		-include nolibc.h -Iinclude -I$(ESPUX)/include -DESH_OTA=1 -DESH_VERSION_H='"../.version.h"' -nostdlib -static -o $@ $(CORE_SRC) $(UNIX_SRC) -lgcc
 
+# ESH_COMPACT, as on the ESP8266: scripts loaded compacted
+esh-compact: $(CORE_SRC) $(UNIX_SRC) include/*.h src/sh_priv.h port/unix/*.h .version.h
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DESH_COMPACT=1 -DESH_VERSION_H='"../.version.h"' -o $@ $(CORE_SRC) $(UNIX_SRC) $(LDFLAGS)
+
 .uapi/linux:
 	mkdir -p .uapi
 	ln -sfn /usr/include/linux .uapi/linux
@@ -64,6 +68,9 @@ test: esh
 test-nolibc: esh-nolibc
 	@ESH=./esh-nolibc sh tests/run.sh
 
+test-compact: esh-compact
+	@ESH=./esh-compact sh tests/run.sh
+
 # footprint estimate of the portable core for a 32-bit target
 size:
 	@mkdir -p .size
@@ -74,7 +81,7 @@ size:
 	@rm -rf .size
 
 clean:
-	rm -f esh esh-nolibc $(OBJ) .version.h
+	rm -f esh esh-nolibc esh-compact $(OBJ) .version.h
 	rm -rf .uapi
 
-.PHONY: all test test-nolibc nolibc size clean
+.PHONY: all test test-nolibc test-compact nolibc size clean

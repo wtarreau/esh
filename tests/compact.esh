@@ -1,0 +1,73 @@
+# files loaded by "." and "exec": with ESH_COMPACT (make test-compact),
+# kept without the comments and blanks the parser finds unneeded; what
+# they do must not change, here-documents above all (the output is the
+# same with or without it)
+cat > hd <<'OUTER'
+	cat <<END
+	  # indented comment kept
+	a  ;  b   |  c   'unclosed quote
+END
+	cat <<-'E 2' # a quoted delimiter with a blank
+		# tabs stripped by <<- only
+	  spaces kept
+	E 2
+cat << "Q" ; cat <<R   # two on a line, the operator spaced
+	q  body # one
+Q
+	r  body ' two
+R
+x=$(cat <<EOF
+  do not break  ;  me
+EOF
+)
+echo "[$x]"
+((y = 1 << 3)); echo "y=$y"
+	z=$(( 2 << 1 ))
+	echo "z=$z"
+cat <<\ESC
+  $not  expanded # kept
+ESC
+f() {
+	# in a function
+	cat <<END > out
+	  # goes to a file
+	    indented   ;  text
+END
+	cat out
+	cat <<-X
+		tab	inside	kept
+	X
+}
+f
+g() {
+	echo 2 >/dev/null ; echo "a  ;  b" 'c  |  d' $(echo "e  &  f")   x
+	echo ${UNSET:-g  ;  h} "${UNSET:-"i  ;  j"}"
+	case x in ( x ) echo k ;; esac
+	if ( true ) ; then echo l ; fi
+	true && { echo m ; } || echo no
+	( echo n ) | cat
+	echo o \
+	  p
+	echo $(( 1 + 2 )) q
+	echo `echo r  ;  echo s`
+	x=1 ; [ $x = 1 ] && echo t
+	echo u 2>&1 >/dev/null | cat
+}
+g
+# ")" closing a substitution ends a word: the blank after it stays
+echo $(echo a) b $((1+2)) c ${UNSET:-d} e
+# escaped operators are words
+echo \; x \& y \| z
+OUTER
+. hd
+# a syntax error found when it runs still tells its line in the file
+cat > bad <<'OUTER'
+	# a comment, then indented code
+	echo   "before"   ;   echo  after
+	if true; then
+		echo x
+	fi
+	fi
+OUTER
+printf '#!esh\nexec bad\n' > badprog
+badprog 2>&1

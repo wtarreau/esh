@@ -39,6 +39,12 @@
 #ifndef ESH_SCRIPT_MAX
 #define ESH_SCRIPT_MAX     16384  /* max script file / multi-line input size */
 #endif
+/* 1: a loaded script kept without its comments and the blanks it does
+ * not need, as the parser finds them (for small boards: an extra parse)
+ */
+#ifndef ESH_COMPACT
+#define ESH_COMPACT        0
+#endif
 #ifndef ESH_PATH_MAX
 #define ESH_PATH_MAX       96     /* longest path, current directory included */
 #endif

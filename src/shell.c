@@ -659,7 +659,12 @@ int esh_load_script(struct esh_ctx *c, const char *name, struct esh_strbuf *b, i
 	}
 	esh_io_unref(io);
 	esh_sb_str(b);
+#if ESH_COMPACT
+	/* kept as the parser needs it, checked or not */
+	r = esh_compact(c, b, check);
+#else
 	r = check ? esh_check(c, b->s, b->len) : 0;
+#endif
 	if (r) {
 		if (r == ESH_EINCOMPLETE)
 			esh_eprintf(c, "%s: unexpected end of file\n", name);

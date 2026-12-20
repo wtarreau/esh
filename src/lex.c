@@ -128,9 +128,48 @@ const char *esh_scan_dollar(const char *p, const char *e) { return dollar_d(p, e
 
 static int is_meta(int ch)
 {
-	return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ';' || ch == '&' ||
+	return esh_blank(ch) || ch == '\n' || ch == '\r' || ch == ';' || ch == '&' ||
 	       ch == '|' || ch == '<' || ch == '>' || ch == '(' || ch == ')';
 }
+
+#if ESH_COMPACT
+/* an operator's character: tokens join without blanks next to one */
+static int is_op(int ch)
+{
+	return ch == ';' || ch == '&' || ch == '|' || ch == '<' || ch == '>' || ch == '(' || ch == ')';
+}
+
+/* the blanks and comment skipped from a to p before a token, marked to
+ * go (ESH_DEL) but for one blank where the tokens around would join:
+ * two words, a word before "<" or ">" ("2 >f" is not "2>f"), two same
+ * operators ("& &" is not "&&") or one after "<" or ">" ("> &", "< >").
+ * Indentation, blanks ending a line and comments all go.
+ */
+static ESH_NOINLINE void mark_skipped(struct esh_ctx *c, const char *a, const char *p)
+{
+	struct esh_src *s = c->src;
+	char *q = (char *)a, pc, nc;
+	int keep = 0, n = 0;
+
+	if (p < s->end && *p != '\n' && a > s->base && a[-1] != '\n') {
+		pc = a[-1];
+		nc = *p;
+		while (a - 2 - n >= s->base && a[-2 - n] == '\\')
+			n++;
+		/* escaped, or closing "$(" (not an operator), it ends a word */
+		if ((n & 1) || (pc == ')' && a != c->rpar_end))
+			pc = 'x';
+		if (is_op(pc) && is_op(nc))
+			keep = pc == nc || pc == '<' || pc == '>';
+		else
+			keep = !is_op(pc) && (!is_op(nc) || nc == '<' || nc == '>');
+	}
+	if (keep)
+		*q++ = ' ';
+	while (q < p)
+		*q++ = ESH_DEL;
+}
+#endif
 
 static const char *lex_redir(const char *p, const char *e, struct tok *t)
 {
@@ -175,16 +214,28 @@ void esh_lex_next(struct esh_ctx *c, struct tok *t)
 {
 	struct esh_src *s = c->src;
 	const char *p = s->p, *e = s->end, *q;
+#if ESH_COMPACT
+	const char *a;
+	int cont;
+#endif
 
 	t->type = T_EOF;
 	t->op = 0;
 	t->fd = -1;
 	t->vs = t->ve = NULL;
+#if ESH_COMPACT
+	a = p;
+	cont = 0;
+#endif
 	for (;;) {
-		while (p < e && (*p == ' ' || *p == '\t' || *p == '\r'))
+		while (p < e && (esh_blank(*p) || *p == '\r'))
 			p++;
 		if (p + 1 < e && *p == '\\' && p[1] == '\n') {
 			p += 2;
+#if ESH_COMPACT
+			/* "a\<newline>  b": two words, left as it is */
+			cont = 1;
+#endif
 			if (p >= e)
 				c->err = ESH_EINCOMPLETE;
 			continue;
@@ -196,6 +247,10 @@ void esh_lex_next(struct esh_ctx *c, struct tok *t)
 		}
 		break;
 	}
+#if ESH_COMPACT
+	if (c->compact && p > a && !cont)
+		mark_skipped(c, a, p);
+#endif
 	t->s = t->e = p;
 	if (c->err || p >= e) {
 		s->p = p;
@@ -242,6 +297,9 @@ void esh_lex_next(struct esh_ctx *c, struct tok *t)
 	case ')':
 		t->type = T_RPAR;
 		p++;
+#if ESH_COMPACT
+		c->rpar_end = p;
+#endif
 		break;
 	case '<': case '>':
 		p = lex_redir(p, e, t);

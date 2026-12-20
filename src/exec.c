@@ -82,11 +82,16 @@ void esh_syntax_error(struct esh_ctx *c, const struct tok *t)
 		c->err = ESH_EINCOMPLETE;
 		return;
 	}
+	c->err = ESH_ESYNTAX;
+#if ESH_COMPACT
+	/* "exec"'s file: told when it runs */
+	if (c->compact == 2)
+		return;
+#endif
 	if (t->type == T_NL)
 		esh_eprintf(c, "line %d: syntax error: unexpected newline\n", line_of(c, t->s));
 	else
 		esh_eprintf(c, "line %d: syntax error near '%.*s'\n", line_of(c, t->s), (int)(t->e - t->s), t->s);
-	c->err = ESH_ESYNTAX;
 }
 
 static void skip_nl(struct esh_ctx *c)
@@ -590,11 +595,11 @@ static int arith_assign_at(const struct tok *t, const char *e)
 		p++;
 	/* x++ and x-- only when alone (so that "c++ file.c" stays a command) */
 	if (p + 1 < e && (*p == '+' || *p == '-') && p[1] == *p) {
-		for (p += 2; p < e && (*p == ' ' || *p == '\t'); p++)
+		for (p += 2; p < e && esh_blank(*p); p++)
 			;
 		return p >= e || *p == ';' || *p == '\n' || *p == ')' || *p == '&' || *p == '|' || *p == '#';
 	}
-	while (p < e && (*p == ' ' || *p == '\t'))
+	while (p < e && esh_blank(*p))
 		p++;
 	if (p + 1 >= e)
 		return 0;
@@ -640,7 +645,7 @@ static const char *arith_end(const char *s, const char *e, int cmd)
 				return p;
 			break;
 		case '#':
-			if (!cmd && p > s && (p[-1] == ' ' || p[-1] == '\t') &&
+			if (!cmd && p > s && esh_blank(p[-1]) &&
 			    !(p + 1 < e && p[1] >= '0' && p[1] <= '9'))
 				return p;
 			break;
@@ -686,11 +691,11 @@ static int funcdef_at(struct esh_ctx *c, const struct tok *t)
 	for (p++; p < t->e; p++)
 		if (!esh_is_namec(*p))
 			return 0;
-	while (p < e && (*p == ' ' || *p == '\t'))
+	while (p < e && esh_blank(*p))
 		p++;
 	if (p >= e || *p++ != '(')
 		return 0;
-	while (p < e && (*p == ' ' || *p == '\t'))
+	while (p < e && esh_blank(*p))
 		p++;
 	return p < e && *p == ')';
 }
@@ -1164,7 +1169,7 @@ static ESH_NOINLINE int run_bg(struct esh_ctx *c)
 		return 0;
 	}
 	esh_lex_next(c, &t);
-	while (save.p < end && (*save.p == ' ' || *save.p == '\t'))
+	while (save.p < end && esh_blank(*save.p))
 		save.p++;
 	c->status = esh_run_bg(c, save.p, end - save.p);
 	return 1;
@@ -1306,6 +1311,37 @@ int esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b)
 	c->rel = up;
 	return r;
 }
+
+#if ESH_COMPACT
+/* b's script parsed without running it, the lexer marking what it skips
+ * that is not needed (comments, indentation, blanks next to operators),
+ * then all that is marked removed and b shrunk: lines stay where they
+ * were, quotes and here-documents as they are. A syntax error stops the
+ * marking there, told if check (the dry run's result, else 0).
+ */
+int esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check)
+{
+	char *d, *s, *n;
+	int r;
+
+	if (!b->s)
+		return 0;
+	c->compact = check ? 1 : 2;
+	r = esh_check(c, b->s, b->len);
+	c->compact = 0;
+	for (d = s = b->s; s < b->s + b->len; s++)
+		if (*s != ESH_DEL)
+			*d++ = *s;
+	*d = 0;
+	b->len = d - b->s;
+	/* in place on most heaps, else it stays as it is */
+	if ((n = esh_realloc(b->s, b->len + 1))) {
+		b->s = n;
+		b->cap = b->len + 1;
+	}
+	return check ? r : 0;
+}
+#endif
 
 /* dry run: returns 0, ESH_EINCOMPLETE or ESH_ESYNTAX (message printed) */
 int esh_check(struct esh_ctx *c, const char *text, int len)

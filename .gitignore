@@ -3,6 +3,7 @@
 /esh
 /.size/
 /esh-nolibc
+/esh-compact
 /.uapi/
 /port/*/build/
 /port/esp32/managed_components/

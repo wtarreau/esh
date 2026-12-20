@@ -719,16 +719,16 @@ ever used.
 
 What a running script holds in memory, where memory is short:
 
-  - its text, without comments and indentation (dropped as it is
-    loaded, lines kept for error messages, here-documents untouched),
-    and only what is left to run: a file run as a program, by
+  - its text, but only what is left to run: a file run as a program, by
     "exec" or by "." gives back what it ran, 512 bytes at a time, so
     that a program defining its functions then looping holds little
-    more than its loop;
-  - its functions, for good, without their comments nor the blanks
-    not needed ("type" shows what is kept). A function only used once
-    at startup is better written inline, or removed after use with
-    "unset -f";
+    more than its loop. On small boards (the ESP8266) it is also loaded
+    without its comments and the blanks not needed (indentation, around
+    operators), as the parser finds them: lines stay where they were for
+    error messages, quotes and here-documents as they are;
+  - its functions, for good, as they were loaded ("type" shows what is
+    kept). A function only used once at startup is better written
+    inline, or removed after use with "unset -f";
   - its variables.
 
 There are no floating point numbers or arrays.

@@ -8,6 +8,16 @@
 #include <stdio.h>
 #include "sh.h"
 
+/* blanks between tokens: with ESH_COMPACT, also the byte marking what
+ * the compaction drops (DEL), which the parser sees as a blank
+ */
+#define ESH_DEL 0x7f
+#if ESH_COMPACT
+#define esh_blank(ch) ((ch) == ' ' || (ch) == '\t' || (ch) == ESH_DEL)
+#else
+#define esh_blank(ch) ((ch) == ' ' || (ch) == '\t')
+#endif
+
 /* keeps large frames of recursive parse functions apart */
 #ifdef __GNUC__
 #define ESH_NOINLINE __attribute__((noinline))
@@ -130,6 +140,10 @@ struct esh_ctx {
 	int exec_len, exec_argc; /* and the arguments (one block), or NULL */
 	char **exec_argv;
 	int brk, xtrace, last_cr, subst_status;   /* brk: BRK_* */
+#if ESH_COMPACT
+	int compact;             /* esh_compact()'s parse: 1, 2 silent */
+	const char *rpar_end;    /* past the last ')' lexed as an operator */
+#endif
 	char *cin;               /* line being read by a command on the console */
 	unsigned char erase;     /* extra erase key, in addition to ^H and ^? */
 	unsigned char noecho;    /* "stty -echo": the line editor echoes nothing */
@@ -250,6 +264,10 @@ struct esh_io *esh_tcp_open(struct esh_ctx *c, const char *spec);
 
 /* exec.c */
 int  esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex);
+#if ESH_COMPACT
+/* b's script checked if check, compacted (b->s may change) */
+int  esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check);
+#endif
 /* a loaded file's text run, released as it runs (b->s may change) */
 int  esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b);
 int  esh_check(struct esh_ctx *c, const char *text, int len);

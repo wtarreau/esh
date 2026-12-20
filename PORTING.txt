@@ -147,6 +147,10 @@ Set these with "-D..." or in a header named by
                                             expansions
   "ESH_CAPTURE_MAX"      8192    2048       "$(..)", pipes, ">@var"
   "ESH_SCRIPT_MAX"       16384   4096       script size loaded by "source"
+  "ESH_COMPACT"          0       1          scripts kept without comments
+                                            and unneeded blanks, as the
+                                            parser finds them (an extra
+                                            parse when loaded)
   "ESH_MAX_FD"           10      6          file descriptors 0..n (at most
                                             10)
   "ESH_MAX_BG"           4       2          commands at once in the
