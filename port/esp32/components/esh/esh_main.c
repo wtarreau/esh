@@ -86,10 +86,14 @@ static int con_getch(struct esh_stream *s, int to)
 	if (!to)
 		return con_key(0);
 	for (;;) {
+		unsigned long t0 = ux_ms();
+
 		esh_disp_con_cursor(on = !on);
 		slice = to < 0 || to > 400 ? 400 : to;
 		c = con_key(slice);
-		if (c != ESH_TIMEOUT || (to >= 0 && (to -= slice) <= 0))
+		/* a slice ended early: woken (a signal) */
+		if (c != ESH_TIMEOUT || (long)(ux_ms() - t0) < slice - 10 ||
+		    (to >= 0 && (to -= slice) <= 0))
 			break;
 	}
 	if (on)
@@ -147,8 +151,33 @@ static int con_ctl(struct esh_stream *s, int op, long *val)
 	return ux_console_set_speed(*val) == UX_OK ? 0 : -1;
 }
 
+#if !CONFIG_ESH_BT_KEYBOARD
+/* a key, or a wake (a signal for its shell): where the UART can be
+ * woken, set by esh_console_open(); on the display, 50 ms at most (its
+ * cursor blinks). Not with the Bluetooth keyboard, which is polled.
+ */
+static int con_wait(struct esh_stream *s, int to)
+{
+	(void)s;
+#if ESH_DISP
+	if (con_lcd) {
+		ux_sleep_ms(to < 0 || to > 50 ? 50 : to);
+		return 0;
+	}
+#endif
+	return ux_console_wait(to);
+}
+#endif
+
+/* ux_proc_set_wake()'s for the console's process */
+static void con_wake(void *arg)
+{
+	(void)arg;
+	ux_console_wake();
+}
+
 static struct esh_stream con = {
-	con_getch, con_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, con_ctl
+	con_getch, con_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, con_ctl, NULL
 };
 
 /* messages from esh, lines ending with LF: on the console it reads,
@@ -268,6 +297,9 @@ static void console_task(void *arg)
 	 */
 	ux_proc_attach_init("console");
 	ux_proc_set_stack(cfg.stack);
+	/* its shells wait in the UART: a signal posts there */
+	if (con.wait)
+		ux_proc_set_wake(con_wake, NULL);
 	/* as iot-core did: a button held at startup to get a shell without
 	 * the scripts which would take the board over
 	 */
@@ -596,6 +628,11 @@ int esh_console_open(int kind, int baud)
 	 */
 	if (kind == ESH_CONSOLE_UART) {
 		ux_console_open(UX_CON_UART, baud, 2048);
+#if !CONFIG_ESH_BT_KEYBOARD
+		/* waits ended by a key or a signal (the keyboard is polled) */
+		if (ux_console_wakeable())
+			con.wait = con_wait;
+#endif
 		/* its pins, out of the commands' reach */
 #if UX_ESP8266
 		ux_pin_reserve(1ULL << 1 | 1ULL << 3);

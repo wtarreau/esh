@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include "espux_rtos.h"
 #include "espux_sys.h"
+#include "espux_proc.h"
 #include "esh.h"
 #include "esh_priv.h"
 #include "sh_port.h"
@@ -59,6 +60,16 @@ static int job_getch(struct esh_stream *s, int timeout_ms)
 	return timeout_ms ? ESH_EOF : ESH_TIMEOUT;
 }
 
+/* their shells wait for a signal ("kill", "cancel": the task's
+ * notification), nothing else coming
+ */
+static int proc_wait(struct esh_stream *s, int timeout_ms)
+{
+	(void)s;
+	ux_proc_wait(timeout_ms);
+	return 0;
+}
+
 static int job_write(struct esh_stream *s, const void *buf, int len)
 {
 	struct esh_stream *con = esh_boot_console();
@@ -67,7 +78,7 @@ static int job_write(struct esh_stream *s, const void *buf, int len)
 }
 
 static struct esh_stream job_stream = {
-	job_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL
+	job_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL, proc_wait
 };
 
 /* the same for the other shells in the background (esh_port_bg_shell()),
@@ -80,7 +91,7 @@ static int bg_getch(struct esh_stream *s, int timeout_ms)
 }
 
 static struct esh_stream bg_stream = {
-	bg_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL
+	bg_getch, job_write, NULL, ESH_STREAM_TTY | ESH_STREAM_CRLF, NULL, NULL, proc_wait
 };
 
 struct esh_ctx *esh_port_bg_shell(struct esh_stream *s)
@@ -346,8 +357,11 @@ static int c_cancel(struct esh_ctx *c, int argc, char **argv)
 		xSemaphoreTake(jlock, portMAX_DELAY);
 		/* the job running ("at" ones are already out of the list) */
 		found = running > 0 && (all || running == id);
-		if (found)
+		if (found) {
 			stop = 1;
+			/* its shell may be waiting */
+			xTaskNotifyGive(jtask);
+		}
 		for (k = 0; k < MAX_JOBS; k++) {
 			if (!jobs[k].id || (!all && jobs[k].id != id))
 				continue;
