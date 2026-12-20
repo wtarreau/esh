@@ -719,13 +719,16 @@ ever used.
 
 What a running script holds in memory, where memory is short:
 
-  - its text, but only what is left to run: a file run as a program, by
+  - its text, without comments and indentation (dropped as it is
+    loaded, lines kept for error messages, here-documents untouched),
+    and only what is left to run: a file run as a program, by
     "exec" or by "." gives back what it ran, 512 bytes at a time, so
     that a program defining its functions then looping holds little
     more than its loop;
-  - its functions, for good, as they were written but without their
-    comments. A function only used once at startup is better written
-    inline, or removed after use with "unset -f";
+  - its functions, for good, without their comments nor the blanks
+    not needed ("type" shows what is kept). A function only used once
+    at startup is better written inline, or removed after use with
+    "unset -f";
   - its variables.
 
 There are no floating point numbers or arrays.
