@@ -717,6 +717,17 @@ stops with "nesting too deep" instead of crashing the board. "free"
 (board) shows the memory left, "ps" the most of its stack each shell
 ever used.
 
+What a running script holds in memory, where memory is short:
+
+  - its text, but only what is left to run: a file run as a program, by
+    "exec" or by "." gives back what it ran, 512 bytes at a time, so
+    that a program defining its functions then looping holds little
+    more than its loop;
+  - its functions, for good, as they were written but without their
+    comments. A function only used once at startup is better written
+    inline, or removed after use with "unset -f";
+  - its variables.
+
 There are no floating point numbers or arrays.
 
 
@@ -1537,9 +1548,10 @@ udp recv port var [timeout_ms]
         udp recv 4000 m 5000 && echo "$UDP_FROM says $m"
 
 unset [-f] name...
-    Removes variables, or functions with -f.
+    Removes variables, or functions with -f, giving their memory back
+    (a function's once no one runs it).
         unset tmp count
-        unset -f greet
+        unset -f greet setup         # functions only needed at startup
 
 urldecode string...
 urlencode string...
