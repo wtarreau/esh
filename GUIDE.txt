@@ -1651,14 +1651,18 @@ while list; do list; done
         while readline l; do echo "> $l"; done < notes
         n:=5; while (( n > 0 )); do echo $n; n--; done
 
-wifi scan | connect ssid [password] | status | off   (board)
+wifi scan | connect [ssid [password]] | status | off | forget   (board)
     Lists the networks around, joins one (remembered and joined again at
-    each startup), shows the connection and the board's MAC address (also
-    when it cannot join, to tell it on the network) and sets $WIFI_IP and
-    $WIFI_MAC, or leaves the network and forgets it.
+    each startup) or without one the saved network, shows the connection
+    and the board's MAC address (also when it cannot join, to tell it on
+    the network) and sets $WIFI_IP and $WIFI_MAC. "off" stops the radio,
+    which started keeps the chip awake even unconnected: the network stays
+    saved, for "connect" and the next startups. "forget" also leaves the
+    network and forgets it.
         wifi scan
         wifi connect MyNetwork secret123
         wifi status
+        wifi off; power set light
 
 ws2812 pin color...   (board)
     Lights a chain of WS2812 LEDs (NeoPixel, SK6812...) on a pin: one

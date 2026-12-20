@@ -2,7 +2,7 @@
  * esh - ESP-IDF and ESP8266_RTOS_SDK commands, acting on what the
  * application set up:
  *
- *   wifi connect ssid [password] | status | scan | off
+ *   wifi connect [ssid [password]] | status | scan | off | forget
  *   ip, ntp [server | sync | off]
  *   telnetpw [-r | password]
  *   gpio read n | write n v | mode n in|out|od|up|down|float
@@ -61,11 +61,16 @@ static int w_connect(struct esh_ctx *c, int argc, char **argv)
 	char ip[16];
 	ux_err_t e;
 
-	if (argc < 2 || argc > 3)
+	if (argc > 3)
 		return esh_usage(c, "wifi");
-	e = ux_wifi_join(argv[1], argc == 3 ? argv[2] : NULL);
+	/* no network given: the saved one, after "wifi off" for instance */
+	e = ux_wifi_join(argc > 1 ? argv[1] : NULL, argc == 3 ? argv[2] : NULL);
 	if (e == UX_EBUSY) {
 		esh_eprintf(c, "wifi: not started by the application\n");
+		return 1;
+	}
+	if (e == UX_ENOENT) {
+		esh_eprintf(c, "wifi: no saved network\n");
 		return 1;
 	}
 	if (e != UX_OK) {
@@ -99,8 +104,10 @@ static int w_status(struct esh_ctx *c, int argc, char **argv)
 	else if (i.connected)
 		esh_printf(c, "connected to %s, channel %d, rssi %d dBm, ip %s",
 		          i.ssid, i.channel, i.rssi, ip);
-	else
+	else if (i.on)
 		esh_printf(c, "joining %s", i.ssid);
+	else
+		esh_printf(c, "off, saved network %s", i.ssid);
 	esh_printf(c, "%s%s\n", *mac ? ", mac " : "", mac);
 	esh_setvar(c, "WIFI_IP", a ? ip : "");
 	esh_setvar(c, "WIFI_MAC", mac);
@@ -124,18 +131,29 @@ static int w_scan(struct esh_ctx *c, int argc, char **argv)
 	return n < 0;
 }
 
-/* leaves the network and forgets it */
+/* stops the radio, which started keeps the chip awake even unconnected;
+ * the network stays saved for "wifi connect" and the next boots
+ */
 static int w_off(struct esh_ctx *c, int argc, char **argv)
 {
+	ux_wifi_stop();
+	return 0;
+}
+
+/* leaves the network, forgets it, and stops the radio */
+static int w_forget(struct esh_ctx *c, int argc, char **argv)
+{
 	ux_wifi_leave(1);
+	ux_wifi_stop();
 	return 0;
 }
 
 static const struct esh_subcmd wifi_sub[] = {
-	{ "connect", w_connect, "connect ssid [password] - join a network, kept for the next boots" },
+	{ "connect", w_connect, "connect [ssid [password]] - join a network, kept for the next boots, or the saved one" },
 	{ "status",  w_status,  "status - shows the connection and the MAC address, sets $WIFI_IP and $WIFI_MAC" },
 	{ "scan",    w_scan,    "scan - lists the networks around" },
-	{ "off",     w_off,     "off - leaves the network and forgets it" },
+	{ "off",     w_off,     "off - stops the radio, the network kept for \"connect\" and the next boots" },
+	{ "forget",  w_forget,  "forget - leaves the network, forgets it and stops the radio" },
 };
 
 static int c_wifi(struct esh_ctx *c, int argc, char **argv)
@@ -866,7 +884,7 @@ static int c_bootreason(struct esh_ctx *c, int argc, char **argv)
 ESH_CMD_TABLE(esh_esp_cmds,
 #if UX_HAVE_NET
 #if CONFIG_ESH_CMD_WIFI
-	{ "wifi",   c_wifi,   "wifi connect|status|scan|off ... - Wi-Fi network", ESH_SUB(wifi_sub) },
+	{ "wifi",   c_wifi,   "wifi connect|status|scan|off|forget ... - Wi-Fi network", ESH_SUB(wifi_sub) },
 #endif
 	{ "ip",     c_ip,     "ip - prints the address, also in $IP" },
 	{ "ntp",    c_ntp,    "ntp [server | sync | off] - sets the clock from a time server (sync: "
