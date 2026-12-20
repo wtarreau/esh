@@ -63,10 +63,11 @@ lf3() { :; }
 lf1() { :; }
 lf2() { :; }
 unset -f lf2
-set | grep '^lf[123]'
+# (the boards have no grep)
+set | while read l; do case $l in lf[123]*) echo "$l" ;; esac; done
 # in alphabetical order, variables first
 zv=1 av=2 mv=3
-set | grep '^[amz]v='
+set | while read l; do case $l in [amz]v=*) echo "$l" ;; esac; done
 
 # type shows the body
 small() { echo small; }
