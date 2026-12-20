@@ -748,7 +748,7 @@ static int c_cpu(struct esh_ctx *c, int argc, char **argv)
  * of UX_POWER_*. Where there is none, "get" says nothing, "list" shows
  * nothing and "set" changes nothing.
  */
-static const char *const power_names[UX_POWER_MODES] = { "on", "modem", "modem-max" };
+static const char *const power_names[UX_POWER_MODES] = { "on", "modem", "modem-max", "light" };
 
 static int power_c_get(struct esh_ctx *c, int argc, char **argv)
 {
@@ -802,7 +802,7 @@ static int power_c_set(struct esh_ctx *c, int argc, char **argv)
 static const struct esh_subcmd power_sub[] = {
 	{ "get",  power_c_get,  "get - the current mode" },
 	{ "list", power_c_list, "list - the modes, the most responsive first" },
-	{ "set",  power_c_set,  "set mode - on, modem or modem-max: until a restart" },
+	{ "set",  power_c_set,  "set mode - on, modem, modem-max or light: until a restart" },
 };
 
 static int c_power(struct esh_ctx *c, int argc, char **argv)
@@ -845,7 +845,7 @@ ESH_CMD_TABLE(esh_esp_cmds,
 	{ "ws2812", c_ws2812, "ws2812 pin color... - WS2812 LEDs, each color RRGGBB in hex, N*RRGGBB for N" },
 	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
 	{ "cpu", c_cpu, "cpu freq [get | list | set mhz|min|max] - the processor's clock", ESH_SUB(cpu_sub) },
-	{ "power", c_power, "power [get | list | set mode] - the power mode: on, modem, modem-max",
+	{ "power", c_power, "power [get | list | set mode] - the power mode: on, modem, modem-max, light",
 	  ESH_SUB(power_sub) },
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );

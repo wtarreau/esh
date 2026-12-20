@@ -20,3 +20,6 @@ CONFIG_LOG_SET_LEVEL=y
 # "disp": about 1.2 kB of RAM, a 512-byte picture when drawing; without
 # a panel, its pins stay free
 CONFIG_UX_OLED_SSD1306=y
+# power management: "power set light" lets the chip sleep while every
+# task waits; until then the idle task waits as without it
+CONFIG_PM_ENABLE=y
