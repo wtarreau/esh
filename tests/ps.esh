@@ -11,3 +11,8 @@ kill 99999999; echo "st $?"
 kill x; echo "st $?"
 kill -0 $$; echo "-0, it exists: st $?"
 kill -99 $$; echo "unknown signal: st $?"
+# a program shows as typed, not as its first line, run by name or exec
+printf '#!esh\n# a comment\nps >@p; while read a b c d e r; do [ "$a" = "*" ] && echo "shown as [$r]"; done <@p\n' > me
+me x "y z"
+printf '#!esh\nexec me via exec\n' > viaexec
+viaexec

@@ -176,6 +176,23 @@ static void set_running(struct esh_ctx *c, const char *text, int len)
 		ux_proc_set_running(n ? c->running : NULL, n);
 }
 
+void esh_show_running(struct esh_ctx *c, int argc, char **argv)
+{
+	char buf[sizeof(c->running)];
+	int i, n = 0, l;
+
+	for (i = 0; i < argc && n < (int)sizeof(buf) - 1; i++) {
+		if (i)
+			buf[n++] = ' ';
+		l = strlen(argv[i]);
+		if (l > (int)sizeof(buf) - 1 - n)
+			l = sizeof(buf) - 1 - n;
+		memcpy(buf + n, argv[i], l);
+		n += l;
+	}
+	set_running(c, buf, n);
+}
+
 /* ---- "&" ---- */
 
 /* the background's input and output: closed */
@@ -493,13 +510,18 @@ int esh_finish(struct esh_ctx *c)
 	return c->status;
 }
 
-int esh_run(struct esh_ctx *c, const char *text, int len)
+/* text run by c, shown by "ps" as argv's words if given (a program,
+ * as typed), else as its first line
+ */
+static int run_as(struct esh_ctx *c, const char *text, int len, int argc, char **argv)
 {
 	int r = esh_check(c, text, len);
 
 	/* an "exit" of an earlier run or session is over */
 	c->flow = FL_NONE;
 	begin(c, text, len);
+	if (argv)
+		esh_show_running(c, argc, argv);
 	if (r) {
 		c->err = r;
 		c->status = 2;
@@ -508,6 +530,11 @@ int esh_run(struct esh_ctx *c, const char *text, int len)
 	esh_exec_text(c, text, len, 1);
 	esh_run_exec(c);
 	return esh_finish(c);
+}
+
+int esh_run(struct esh_ctx *c, const char *text, int len)
+{
+	return run_as(c, text, len, 0, NULL);
 }
 
 /* 1 if the file name is an esh program: its first line starts with
@@ -574,7 +601,7 @@ int esh_run_program(struct esh_ctx *c, int argc, char **argv)
 	p->stack_top = c->stack_top;
 	p->stack_max = c->stack_max;
 	esh_set_args(p, argv[0], argc - 1, argv + 1);
-	st = esh_run(p, b.s, b.len);
+	st = run_as(p, b.s, b.len, argc, argv);
 	esh_sb_free(&b);
 	/* a ^C stops the caller too: it was told already */
 	if (st == 130 && !c->brk)

@@ -7,4 +7,6 @@ st 2
 -0, it exists: st 0
 kill: unknown signal: -99
 unknown signal: st 2
+shown as [me x y z]
+shown as [me via exec]
 [exit 0]

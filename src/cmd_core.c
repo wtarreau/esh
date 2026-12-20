@@ -445,6 +445,9 @@ static int c_exec(struct esh_ctx *c, int argc, char **argv)
 		if (r)
 			return r;
 		r = esh_set_exec(c, &b, NULL, argc - 2, argv + 2);
+		/* "ps" shows the file run, as typed, not its first line */
+		if (!r)
+			esh_show_running(c, argc - 1, argv + 1);
 	}
 	if (r) {
 		esh_eprintf(c, "exec: out of memory\n");

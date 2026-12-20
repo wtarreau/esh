@@ -172,6 +172,8 @@ int  esh_signalled(struct esh_ctx *c);
  * zombie would still answer "kill -0")
  */
 void esh_bg_reap(void);
+/* argv's words, joined, shown by "ps" as what c runs */
+void esh_show_running(struct esh_ctx *c, int argc, char **argv);
 int  esh_set_exec(struct esh_ctx *c, struct esh_strbuf *b, struct esh_func *fn, int argc, char **argv);
 void esh_run_exec(struct esh_ctx *c);
 
