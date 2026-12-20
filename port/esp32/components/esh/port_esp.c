@@ -109,19 +109,23 @@ static struct mount {
 } mounts[MOUNTS];
 static int nmounts;
 static SemaphoreHandle_t mlock;
-#if ESH_NET
 static SemaphoreHandle_t plock;
-#endif
 
 /* at start, before the shells: the locks */
 void esh_fs_init(void)
 {
 	if (!mlock)
 		mlock = xSemaphoreCreateMutex();
-#if ESH_NET
 	if (!plock)
 		plock = xSemaphoreCreateRecursiveMutex();
-#endif
+}
+
+void esh_port_lock(int take)
+{
+	if (take)
+		xSemaphoreTakeRecursive(plock, portMAX_DELAY);
+	else
+		xSemaphoreGiveRecursive(plock);
 }
 
 int esh_mount(const char *name, const char *path, int flags,
@@ -542,14 +546,6 @@ int esh_port_udp_recvfrom(int s, void *buf, int len, int timeout_ms, char *from,
 void esh_port_sock_close(int s)
 {
 	ux_sock_close(s);
-}
-
-void esh_port_lock(int take)
-{
-	if (take)
-		xSemaphoreTakeRecursive(plock, portMAX_DELAY);
-	else
-		xSemaphoreGiveRecursive(plock);
 }
 
 int esh_port_ping(const char *host, int timeout_ms, long *us)

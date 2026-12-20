@@ -64,6 +64,11 @@ int  esh_port_spawn(const char *name, void (*fn)(void *arg), void *arg, int stac
  * esh_destroy() frees it.
  */
 struct esh_ctx *esh_port_bg_shell(struct esh_stream *s);
+/* the lock of what shells share (the shells' list, the MQTT
+ * connection): taken (1), given (0), recursive; nothing where shells are
+ * not tasks
+ */
+void esh_port_lock(int take);
 unsigned long esh_port_ms(void);              /* monotonic milliseconds */
 void esh_port_sleep_ms(unsigned long ms);
 void esh_port_yield(void);                    /* feed watchdogs, let other tasks run */
@@ -121,10 +126,6 @@ void esh_port_sock_close(int s);
  * resolve, -4 if the port cannot send it (no privilege, no support)
  */
 int  esh_port_ping(const char *host, int timeout_ms, long *us);
-/* the lock of what commands share between shells (the MQTT connection):
- * taken (1), given (0), recursive; nothing where shells are not tasks
- */
-void esh_port_lock(int take);
 
 #if ESH_OTA
 /* firmware updates ("ota"): esh_port_ota_begin() prepares the place of
