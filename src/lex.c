@@ -337,9 +337,15 @@ void esh_lex_next(struct esh_ctx *c, struct tok *t)
 				q = esh_scan_squote(p, e);
 			else if (*p == '"')
 				q = esh_scan_dquote(p, e);
-			else if (*p == '$')
+			else if (*p == '$') {
 				q = esh_scan_dollar(p, e);
-			else {
+#if ESH_COMPACT
+				/* "$((...))": its expression's blanks */
+				if (c->compact && q && q - p > 5 && p[1] == '(' && p[2] == '(' &&
+				    q[-1] == ')' && q[-2] == ')')
+					esh_eval_mark(c, (char *)p + 3, (char *)q - 2, '(', ')');
+#endif
+			} else {
 				p++;
 				continue;
 			}

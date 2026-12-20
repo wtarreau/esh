@@ -267,6 +267,8 @@ int  esh_exec_text(struct esh_ctx *c, const char *text, int len, int ex);
 #if ESH_COMPACT
 /* b's script checked if check, compacted (b->s may change) */
 int  esh_compact(struct esh_ctx *c, struct esh_strbuf *b, int check);
+/* an expression's blanks marked to go, as esh_compact() does */
+void esh_eval_mark(struct esh_ctx *c, char *s, char *e, char open, char close);
 #endif
 /* a loaded file's text run, released as it runs (b->s may change) */
 int  esh_exec_buf(struct esh_ctx *c, struct esh_strbuf *b);

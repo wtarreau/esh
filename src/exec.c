@@ -666,6 +666,10 @@ static void parse_arith(struct esh_ctx *c, int ex, const char *p, int cmd)
 		return;
 	}
 	c->src->p = cmd ? q + 2 : q;
+#if ESH_COMPACT
+	if (c->compact)
+		esh_eval_mark(c, (char *)p, (char *)q, cmd ? '(' : '=', cmd ? ')' : 0);
+#endif
 	if (!RUN(c, ex))
 		return;
 	s = esh_expand_str(c, p, q, X_HD, NULL);

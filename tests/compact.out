@@ -24,6 +24,17 @@ s`
 t
 a b 3 c d e
 ; x & y | z
+15 44 11 11
+yes
+c=14 4
+6 6 -6
+d=10
+x=7 y=4
+e=127
+z=33
+i=3
+a=5
+1 2 7
 before
 after
 x

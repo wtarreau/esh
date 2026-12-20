@@ -1,5 +1,6 @@
 # files loaded by "." and "exec": with ESH_COMPACT (make test-compact),
-# kept without the comments and blanks the parser finds unneeded; what
+# kept without the comments and blanks the parser and the evaluator of
+# arithmetic find unneeded; what
 # they do must not change, here-documents above all (the output is the
 # same with or without it)
 cat > hd <<'OUTER'
@@ -58,6 +59,25 @@ g
 echo $(echo a) b $((1+2)) c ${UNSET:-d} e
 # escaped operators are words
 echo \; x \& y \| z
+# arithmetic, compacted by the evaluator: "- -" and "+ +" are not "--"
+# and "++", nor ") )" "))", and "- $n" is not "-$n" when n is -1
+ar() {
+	(( a = 1 + 2 )) && (( b = a << 2 ))
+	echo $(( a - -b )) $((  ( a + 1 ) * ( b - 1 )  )) $(( b--  - 1 )) $(( b ))
+	(( a == 3 && b == 11 )) && echo yes
+	(( c = a + + b , c ))
+	echo "c=$c $(( 1 + ${a} ))"
+	n=-1; echo $(( 5 - $n )) $(( 5 - ${n} )) $(( 2 * - 3 ))
+	(( d = ( a > 2 ) ? 10 : 20 )); echo d=$d
+	x:= a * 2 + 1 # a comment after
+	y:= ( x + 1 ) / 2 ; echo x=$x y=$y
+	(( e = ~ 0 & 255 , e <<= 1 , e >>= 2 )); echo e=$e
+	(( z = ' ' + 1 )); echo z=$z
+	i=0; while (( i < 3 )); do (( i++ )); done; echo i=$i
+	(( a += 1 )); (( a -= - 1 )); echo a=$a
+	echo $(( (1) )) $(( ( (2) ) )) "$(( 3 + 4 ))"
+}
+ar
 OUTER
 . hd
 # a syntax error found when it runs still tells its line in the file

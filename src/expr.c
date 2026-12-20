@@ -10,15 +10,58 @@ struct ev {
 	struct esh_ctx *c;
 	const char *p;
 	int skip, err, depth;
+#if ESH_COMPACT
+	/* esh_eval_mark(): the expression's start, the characters before
+	 * and after it ("((", ":="...), 0 when evaluating
+	 */
+	const char *start;
+	char open, close;
+#endif
 };
 
 static esh_int ev_assign(struct ev *x);
 static esh_int ev_comma(struct ev *x);
 
+#if ESH_COMPACT
+/* a name's, a number's or a character constant's */
+static int ev_wordc(char ch)
+{
+	return esh_is_namec(ch) || ch == '\'';
+}
+
+/* the blanks from a to x->p marked to go (ESH_DEL), but one between two
+ * names or numbers, two same operators ("- -" is not "--", nor ") )"
+ * "))"), or before an expansion, whose value may start with a sign
+ * ("- $n" is not "-$n" if n is -1). A newline stays, with its line.
+ */
+static ESH_NOINLINE void ev_mark(struct ev *x, const char *a)
+{
+	char *q = (char *)a, pc, nc;
+
+	if (memchr(a, '\n', x->p - a))
+		return;
+	pc = a > x->start ? a[-1] : x->open;
+	nc = *x->p ? *x->p : x->close;
+	if ((ev_wordc(pc) && ev_wordc(nc)) || (pc == nc && !ev_wordc(pc)) || nc == '$')
+		*q++ = ' ';
+	while (q < x->p)
+		*q++ = ESH_DEL;
+}
+#endif
+
 static void ev_ws(struct ev *x)
 {
+#if ESH_COMPACT
+	const char *a = x->p;
+
+	while (*x->p == ' ' || *x->p == '\t' || *x->p == '\n' || *x->p == '\r' || *x->p == ESH_DEL)
+		x->p++;
+	if (x->open && x->p > a)
+		ev_mark(x, a);
+#else
 	while (*x->p == ' ' || *x->p == '\t' || *x->p == '\n' || *x->p == '\r')
 		x->p++;
+#endif
 }
 
 static void ev_err(struct ev *x, const char *msg, const char *name, int n)
@@ -26,6 +69,11 @@ static void ev_err(struct ev *x, const char *msg, const char *name, int n)
 	if (x->err)
 		return;
 	x->err = 1;
+#if ESH_COMPACT
+	/* marking: the parse stops there, silently */
+	if (x->open)
+		return;
+#endif
 	if (name)
 		esh_eprintf(x->c, "%.*s: %s\n", n, name, msg);
 	else
@@ -183,6 +231,26 @@ static esh_int ev_primary(struct ev *x)
 
 	ev_ws(x);
 	p = x->p;
+#if ESH_COMPACT
+	/* marking, before expansions: their text, a value */
+	if (x->open && *p == '$') {
+		q = esh_scan_dollar(p, p + strlen(p));
+		if (!q || q == p) {
+			ev_err(x, "syntax error", NULL, 0);
+			return 0;
+		}
+		/* "$name", "$1", "$#"...: the scan stops past '$' */
+		if (q == p + 1) {
+			if (esh_is_name1(*q))
+				while (esh_is_namec(*q))
+					q++;
+			else if (*q)
+				q++;
+		}
+		x->p = q;
+		return 0;
+	}
+#endif
 	if (*p == '(') {
 		x->p++;
 		v = ev_comma(x);
@@ -381,6 +449,9 @@ int esh_eval(struct esh_ctx *c, const char *s, esh_int *res)
 	x.c = c;
 	x.p = s;
 	x.skip = x.err = x.depth = 0;
+#if ESH_COMPACT
+	x.open = 0;
+#endif
 	ev_ws(&x);
 	if (!*x.p) {
 		*res = 0;
@@ -397,3 +468,29 @@ int esh_eval(struct esh_ctx *c, const char *s, esh_int *res)
 	*res = v;
 	return 0;
 }
+
+#if ESH_COMPACT
+/* the expression from s to e (not run: no variable read or set, no
+ * message) parsed for its blanks, marked to go as ESH_COMPACT does; open
+ * and close are the characters around it ('(' and ')' for "((...))" and
+ * "$((...))", '=' and 0 for ":="). *e is set to 0 meanwhile.
+ */
+void esh_eval_mark(struct esh_ctx *c, char *s, char *e, char open, char close)
+{
+	struct ev x;
+	char save = *e;
+
+	*e = 0;
+	x.c = c;
+	x.p = x.start = s;
+	x.skip = 1;
+	x.err = x.depth = 0;
+	x.open = open;
+	x.close = close;
+	ev_ws(&x);
+	if (*x.p)
+		ev_comma(&x);
+	ev_ws(&x);
+	*e = save;
+}
+#endif
