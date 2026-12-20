@@ -328,16 +328,90 @@ static int adc_get(struct esh_ctx *c, const char *arg, int mv)
 	return v;
 }
 
+/* "adc range": a pin's raw readings mapped to min..max, 0 giving min and
+ * the full scale max, rising or falling (an NTC: the higher the
+ * temperature, the lower the reading). For every shell, until a restart.
+ */
+#if UX_ESP8266
+#define ADC_FULL 1023
+#else
+#define ADC_FULL 4095
+#endif
+#define ADC_RANGES 8
+
+static struct { int pin, min, max; } adc_ranges[ADC_RANGES];
+static int adc_nranges;
+
+/* raw mapped to pin's range, rounded to the nearest either way */
+static int adc_map(int pin, int raw)
+{
+	long long n;
+	int i;
+
+	for (i = 0; i < adc_nranges && adc_ranges[i].pin != pin; i++)
+		;
+	if (i == adc_nranges)
+		return raw;
+	n = (long long)(adc_ranges[i].max - adc_ranges[i].min) * raw;
+	n = n >= 0 ? (n + ADC_FULL / 2) / ADC_FULL : -((-n + ADC_FULL / 2) / ADC_FULL);
+	return adc_ranges[i].min + (int)n;
+}
+
 static int adc_c_read(struct esh_ctx *c, int argc, char **argv)
 {
-	int v;
+	int v, pin;
 
 	if (argc != 2)
 		return esh_usage(c, "adc");
 	v = adc_get(c, argv[1], 0);
-	if (v < 0)
+	if (v < 0 || pin_arg(c, argv[1], &pin))
 		return 1;
-	esh_printf(c, "%d\n", v);
+	esh_printf(c, "%d\n", adc_map(pin, v));
+	return 0;
+}
+
+/* adc range [pin min max | reset [pin]]: alone, the ranges set */
+static int adc_c_range(struct esh_ctx *c, int argc, char **argv)
+{
+	esh_int lo, hi;
+	int pin = -1, i;
+
+	if (argc == 1) {
+		for (i = 0; i < adc_nranges; i++)
+			esh_printf(c, "%d %d %d\n", adc_ranges[i].pin, adc_ranges[i].min, adc_ranges[i].max);
+		if (!adc_nranges)
+			esh_printf(c, "none: raw readings, 0 to %d\n", ADC_FULL);
+		return 0;
+	}
+	if (!strcmp(argv[1], "reset")) {
+		if (argc > 3 || (argc == 3 && pin_arg(c, argv[2], &pin)))
+			return argc > 3 ? esh_usage(c, "adc") : 1;
+		for (i = 0; i < adc_nranges; )
+			if (pin < 0 || adc_ranges[i].pin == pin)
+				adc_ranges[i] = adc_ranges[--adc_nranges];
+			else
+				i++;
+		return 0;
+	}
+	if (argc != 4)
+		return esh_usage(c, "adc");
+	if (pin_arg(c, argv[1], &pin) || esh_arg_int(c, argv[2], &lo) || esh_arg_int(c, argv[3], &hi))
+		return 1;
+	if (lo < -1000000 || lo > 1000000 || hi < -1000000 || hi > 1000000) {
+		esh_eprintf(c, "adc: min and max from -1000000 to 1000000\n");
+		return 1;
+	}
+	for (i = 0; i < adc_nranges && adc_ranges[i].pin != pin; i++)
+		;
+	if (i == ADC_RANGES) {
+		esh_eprintf(c, "adc: %d pins have a range already\n", ADC_RANGES);
+		return 1;
+	}
+	if (i == adc_nranges)
+		adc_nranges++;
+	adc_ranges[i].pin = pin;
+	adc_ranges[i].min = lo;
+	adc_ranges[i].max = hi;
 	return 0;
 }
 
@@ -355,7 +429,8 @@ static int adc_c_mv(struct esh_ctx *c, int argc, char **argv)
 }
 
 static const struct esh_subcmd adc_sub[] = {
-	{ "read", adc_c_read, "read pin - raw value (0 to 4095 on the ESP32)" },
+	{ "read", adc_c_read, "read pin - raw value (0 to 4095 on the ESP32), or in its range" },
+	{ "range", adc_c_range, "range [pin min max | reset [pin]] - read's values for 0 and full scale" },
 	{ "mv",   adc_c_mv,   "mv pin - millivolts, calibrated when the chip allows (0 to about 3100)" },
 };
 
@@ -913,7 +988,8 @@ static int c_clcd(struct esh_ctx *c, int argc, char **argv)
 ESH_CMD_TABLE(esh_hw_cmds,
 	I2C_CMD
 	SPI_CMD
-	{ "adc", c_adc, "adc read|mv pin - analog input", ESH_SUB(adc_sub) },
+	{ "adc", c_adc, "adc read|mv pin | range [pin min max | reset [pin]] - analog input",
+	  ESH_SUB(adc_sub) },
 	PWM_CMD
 	RTC_CMD
 	{ "clcd", c_clcd, "clcd [i2c|gpio|595|print|clear|cursor|light|glyph|close ...] - "
