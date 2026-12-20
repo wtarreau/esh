@@ -695,6 +695,48 @@ static int c_deepsleep(struct esh_ctx *c, int argc, char **argv)
 	return 1;
 }
 
+/* cpu freq [get | list | set mhz]: the CPU's clock in MHz. Where it
+ * cannot change, "list" shows nothing and "set" changes nothing; "get"
+ * says 0 when the board does not tell.
+ */
+static int cpu_c_freq(struct esh_ctx *c, int argc, char **argv)
+{
+	int f[8], n, range, i;
+	esh_int v;
+
+	if (argc == 1 || (argc == 2 && !strcmp(argv[1], "get"))) {
+		esh_printf(c, "%d\n", ux_cpu_freq());
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "list")) {
+		n = ux_cpu_freqs(f, 8, &range);
+		if (range && n >= 2)
+			esh_printf(c, "%d-%d\n", f[0], f[1]);
+		else
+			for (i = 0; i < n; i++)
+				esh_printf(c, "%d%c", f[i], i + 1 < n ? ' ' : '\n');
+		return 0;
+	}
+	if (argc != 3 || strcmp(argv[1], "set"))
+		return esh_usage(c, "cpu");
+	if (esh_arg_int(c, argv[2], &v))
+		return 1;
+	if (v < 1 || v > 10000 || ux_cpu_freq_set(v) == UX_EINVAL) {
+		esh_eprintf(c, "cpu: no %s MHz here (\"cpu freq list\")\n", argv[2]);
+		return 1;
+	}
+	return 0;
+}
+
+static const struct esh_subcmd cpu_sub[] = {
+	{ "freq", cpu_c_freq, "freq [get | list | set mhz] - the clock in MHz: now, those possible, a new one" },
+};
+
+static int c_cpu(struct esh_ctx *c, int argc, char **argv)
+{
+	return esh_subcmd(c, argc, argv);
+}
+
 /* bootreason: why the board started, also in $BOOTREASON */
 static int c_bootreason(struct esh_ctx *c, int argc, char **argv)
 {
@@ -727,6 +769,7 @@ ESH_CMD_TABLE(esh_esp_cmds,
 	{ "dht", c_dht, "dht pin [11|22] - temperature and humidity in tenths, also in $TEMP and $HUMIDITY" },
 	{ "ws2812", c_ws2812, "ws2812 pin color... - WS2812 LEDs, each color RRGGBB in hex, N*RRGGBB for N" },
 	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
+	{ "cpu", c_cpu, "cpu freq [get | list | set mhz] - the processor's clock", ESH_SUB(cpu_sub) },
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );
 

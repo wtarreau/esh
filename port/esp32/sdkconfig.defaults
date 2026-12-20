@@ -18,3 +18,6 @@ CONFIG_LWIP_TCP_WND_DEFAULT=11520
 # a new firmware installed by "ota" is kept once it got an address: if
 # the board restarts before, the bootloader starts the previous one
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# power management: "cpu freq set" changes the clock through it (a fixed
+# one, without automatic changes nor light sleep)
+CONFIG_PM_ENABLE=y
