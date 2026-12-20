@@ -136,6 +136,7 @@ static void jobs_task(void *arg)
 {
 	struct esh_ctx *c = NULL;
 	char *cmd, *tz;
+	TickType_t wait;
 	unsigned long ms;
 	long long now;
 	int i, id;
@@ -192,9 +193,27 @@ static void jobs_task(void *arg)
 			}
 			continue;
 		}
+		/* until the next job is due, or for good when none is: new
+		 * ones wake it up. Times of the day are looked at every
+		 * minute at least, the clock may be set meanwhile.
+		 */
+		wait = portMAX_DELAY;
+		for (i = 0; i < MAX_JOBS; i++) {
+			const struct job *j = &jobs[i];
+			long long d;
+
+			if (!j->id)
+				continue;
+			d = j->daily ? (j->due - now) * 1000 : (long)(j->due_ms - ms);
+			if (j->daily && d > 60000)
+				d = 60000;
+			if (d < 0)
+				d = 0;
+			if (wait == portMAX_DELAY || pdMS_TO_TICKS(d) < wait)
+				wait = pdMS_TO_TICKS(d) ? pdMS_TO_TICKS(d) : 1;
+		}
 		xSemaphoreGive(jlock);
-		/* new jobs wake it up */
-		ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+		ulTaskNotifyTake(pdTRUE, wait);
 	}
 }
 
