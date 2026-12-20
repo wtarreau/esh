@@ -1396,9 +1396,10 @@ power [get | list | set mode]   (board)
     of mA less), "modem-max" over several beacons (some hundreds of ms
     more). "get" (or nothing) shows the current one, "list" those of the
     board, "set" changes it at once, also for Wi-Fi started later, until
-    the board restarts. The ESP8266 starts with "on", the ESP32s with
-    "modem". With "cpu freq set", around a "sleep" in a script, it saves
-    the most while waiting. Where there is no mode, nothing is shown and
+    the board restarts. The boards start with "modem", which makes a
+    telnet session lag: "power set on" (in "profile" for instance) when
+    the board is on mains. With "cpu freq set", around a "sleep" in a
+    script, it saves the most while waiting. Where there is no mode, nothing is shown and
     "set" is ignored.
         power set modem-max; sleep 60; power set on
 
