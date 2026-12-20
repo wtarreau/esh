@@ -58,12 +58,12 @@ static int hc_recv(void *a, int s, void *buf, int len, int ms)
 	struct http *h = a;
 	int n = esh_port_sock_recv(s, buf, len, ms);
 
-	if (n != ESH_TIMEOUT)
-		return n;
-	/* nothing came: the time goes on, not the bytes */
+	/* at each wakeup, data or not (every 100 ms at most): the body's
+	 * count shown once a second, the time going on when the bytes stop
+	 */
 	if (h->verbose && h->got >= 0)
 		h_progress(h, h->got, "received", 0);
-	return UX_ETIMEOUT;
+	return n == ESH_TIMEOUT ? UX_ETIMEOUT : n;
 }
 
 static int hc_send(void *a, int s, const void *buf, int len)
@@ -228,10 +228,8 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 			r = ux_http_read(&h->u, buf + len, size - len);
 			if (r > 0) {
 				len += r;
-				/* as it comes, a slow transfer moving too */
+				/* shown by hc_recv() as time goes */
 				h->got = n + len;
-				if (h->verbose)
-					h_progress(h, h->got, "received", 0);
 				continue;
 			}
 		}
