@@ -1459,7 +1459,8 @@ seek pos [set|cur|end]
 
 set [-x|+x] [--] [args...]
     Without argument, lists the variables, then the functions as
-    "name()" ("type name" shows one's body; "unset -f name" removes it).
+    "name()", each in alphabetical order ("type name" shows a function's
+    body; "unset -f name" removes it).
     -x shows each command before running it, +x stops. "set -- args"
     replaces $1, $2...
         set -x; . myscript; set +x

@@ -309,22 +309,37 @@ static void put_quoted(struct esh_ctx *c, const char *s)
 
 static int c_set(struct esh_ctx *c, int argc, char **argv)
 {
-	struct esh_var *v;
-	struct esh_func *f;
+	struct esh_var *v, *vn;
+	struct esh_func *f, *fn;
+	const char *last;
 	int i = 1;
 
+	/* in alphabetical order: each time the first name after the last
+	 * one shown (no sort, no memory: there are a few dozens)
+	 */
 	if (argc == 1) {
-		for (v = c->vars; v; v = v->next) {
-			esh_printf(c, "%s=", v->name);
-			put_quoted(c, v->val);
+		for (last = ""; ; last = vn->name) {
+			for (vn = NULL, v = c->vars; v; v = v->next)
+				if (strcmp(v->name, last) > 0 && (!vn || strcmp(v->name, vn->name) < 0))
+					vn = v;
+			if (!vn)
+				break;
+			esh_printf(c, "%s=", vn->name);
+			put_quoted(c, vn->val);
 			esh_write(c, 1, "\n", 1);
 		}
 		/* the functions too, which "unset -f" removes: names only,
 		 * "type" shows their bodies
 		 */
-		for (f = c->funcs; f; f = f->next)
-			if (!f->dead)
-				esh_printf(c, "%s()\n", f->name);
+		for (last = ""; ; last = fn->name) {
+			for (fn = NULL, f = c->funcs; f; f = f->next)
+				if (!f->dead && strcmp(f->name, last) > 0 &&
+				    (!fn || strcmp(f->name, fn->name) < 0))
+					fn = f;
+			if (!fn)
+				break;
+			esh_printf(c, "%s()\n", fn->name);
+		}
 		return 0;
 	}
 	for (; i < argc && (argv[i][0] == '-' || argv[i][0] == '+') && argv[i][1]; i++) {

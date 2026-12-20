@@ -17,6 +17,10 @@ new body
 > b
 > literal $not_expanded
 lf1()
+lf3()
+av=2
+mv=3
+zv=1
 small() { echo small; }
 echo is a builtin
 nosuch: not found

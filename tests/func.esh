@@ -57,12 +57,16 @@ upper_lines <<'EOT'
 literal $not_expanded
 EOT
 
-# "set" lists the functions after the variables, by name; "unset -f"
-# removes them from it
+# "set" lists the functions after the variables, by name in alphabetical
+# order; "unset -f" removes them from it
+lf3() { :; }
 lf1() { :; }
 lf2() { :; }
 unset -f lf2
-set | grep '^lf[12]'
+set | grep '^lf[123]'
+# in alphabetical order, variables first
+zv=1 av=2 mv=3
+set | grep '^[amz]v='
 
 # type shows the body
 small() { echo small; }
