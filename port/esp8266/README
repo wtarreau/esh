@@ -107,6 +107,13 @@ On the D1 mini, the pins named on the board are D0 = GPIO16, D1 = 5,
 D2 = 4, D3 = 0, D4 = 2 (the blue LED, lit at 0), D5 = 14, D6 = 12,
 D7 = 13, D8 = 15; GPIO1 and 3 are the console.
 
+"deepsleep" needs GPIO16 (D0) connected to RST: the chip's timer wakes
+it up by pulling GPIO16 low, which resets it. Use a resistor of about
+1 kOhm rather than a plain wire: with a wire, on an ESP8285 board, the
+chip woke up ("rst cause:5" at 74880 baud) but its ROM hung right after
+printing "ets_main.c", until the reset button; with 1 kOhm it starts
+again normally.
+
 An SSD1306 OLED on I2C (menu "espux board": its size, address and pins,
 128x32 at 0x3c on GPIO4 and 5 by default, D2 and D1) gives "disp" a
 black and white display and the "oled" command. Both defaults files

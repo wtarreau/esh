@@ -989,7 +989,8 @@ deepsleep seconds [pin level]   (board)
     or the pin reaches the level (0 seconds: no timer), then the board
     starts again, running "autorun". On the ESP32 only some pins can wake
     it (0, 2, 4, 12 to 15, 25 to 27, 32 to 39); on the ESP8266 only the
-    time, with GPIO16 wired to RST.
+    time, which requires a connection between GPIO16 and RST, through a
+    resistor of about 1 kOhm (see the wiring in port/esp8266/README).
         deepsleep 600
         deepsleep 0 33 0
 
