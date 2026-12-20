@@ -833,6 +833,8 @@ int esh_repl(struct esh_ctx *c)
 		return 1;
 	/* a new session after "exit" */
 	c->flow = FL_NONE;
+	/* listed, and reached by "kill", at its prompt already */
+	attach(c);
 	while (c->flow != FL_EXIT) {
 #if ESH_DISP
 		/* a hold never outlives its command line, nor autorun */
