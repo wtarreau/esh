@@ -29,6 +29,8 @@ struct http {
 	struct esh_ctx *c;
 	int verbose;                    /* recv -v: the bytes so far */
 	int line;                       /* their line not ended yet */
+	unsigned long shown;            /* the second they were last shown */
+	long got;                       /* the body's bytes so far, -1 before */
 	int wsaid;                      /* the body's writer told why it failed */
 	unsigned long t0;
 };
@@ -49,12 +51,19 @@ static int hc_connect(void *a, const char *host, int port)
 	return hc_ux(esh_port_tcp_connect(host, port, HTTP_IDLE_MS, hc_break, a));
 }
 
+static void h_progress(struct http *h, long n, const char *what, int end);
+
 static int hc_recv(void *a, int s, void *buf, int len, int ms)
 {
+	struct http *h = a;
 	int n = esh_port_sock_recv(s, buf, len, ms);
 
-	(void)a;
-	return n == ESH_TIMEOUT ? UX_ETIMEOUT : n;
+	if (n != ESH_TIMEOUT)
+		return n;
+	/* nothing came: the time goes on, not the bytes */
+	if (h->verbose && h->got >= 0)
+		h_progress(h, h->got, "received", 0);
+	return UX_ETIMEOUT;
 }
 
 static int hc_send(void *a, int s, const void *buf, int len)
@@ -86,6 +95,7 @@ static void h_init(struct http *h, struct esh_ctx *c)
 	h->u.close = hc_close;
 	h->u.brk = hc_break;
 	h->u.arg = h;
+	h->got = -1;
 	h->u.idle_ms = HTTP_IDLE_MS;
 	esh_snprintf(agent, sizeof(agent), "esh%s%s", esh_version ? "/" : "",
 	            esh_version ? esh_version : "");
@@ -174,13 +184,17 @@ static int h_reply(struct http *h)
  */
 
 /* recv -v, after n bytes ("received" or "read"): the count and the time,
- * the cursor back at the start of the line so that the next count or an
- * error overwrites it, or the line ended once over (end)
+ * once per second, the cursor back at the start of the line so that the
+ * next count or an error overwrites it, or the line ended once over (end)
  */
 static void h_progress(struct http *h, long n, const char *what, int end)
 {
-	esh_printf(h->c, "%ld bytes %s in %lu s%c", n, what,
-	           (esh_port_ms() - h->t0 + 500) / 1000, end ? '\n' : '\r');
+	unsigned long s = (esh_port_ms() - h->t0 + 500) / 1000;
+
+	if (!end && s == h->shown)
+		return;
+	h->shown = s;
+	esh_printf(h->c, "%ld bytes %s in %lu s%c", n, what, s, end ? '\n' : '\r');
 	h->line = !end;
 }
 
@@ -208,11 +222,16 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 	/* what is to come, when the server said */
 	if (h->verbose && h->u.clen >= 0)
 		esh_printf(h->c, "%ld bytes to receive\n", h->u.clen);
+	h->got = 0;
 	for (;;) {
 		if (len < size) {
 			r = ux_http_read(&h->u, buf + len, size - len);
 			if (r > 0) {
 				len += r;
+				/* as it comes, a slow transfer moving too */
+				h->got = n + len;
+				if (h->verbose)
+					h_progress(h, h->got, "received", 0);
 				continue;
 			}
 		}
@@ -228,8 +247,6 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 			}
 			n += len;
 			len = 0;
-			if (h->verbose)
-				h_progress(h, n, "received", 0);
 		}
 		if (r <= 0)
 			break;

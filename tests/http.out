@@ -12,7 +12,7 @@ status 0
 text/plain 10 piped body
 5000
 100000 bytes to receive
-4096 bytes received in 0 s8192 bytes received in 0 s12288 bytes received in 0 s16384 bytes received in 0 s20480 bytes received in 0 s24576 bytes received in 0 s28672 bytes received in 0 s32768 bytes received in 0 s36864 bytes received in 0 s40960 bytes received in 0 s45056 bytes received in 0 s49152 bytes received in 0 s53248 bytes received in 0 s57344 bytes received in 0 s61440 bytes received in 0 s65536 bytes received in 0 s69632 bytes received in 0 s73728 bytes received in 0 s77824 bytes received in 0 s81920 bytes received in 0 s86016 bytes received in 0 s90112 bytes received in 0 s94208 bytes received in 0 s98304 bytes received in 0 s100000 bytes received in 0 s100000 bytes received in 0 s
+100000 bytes received in 0 s
 100000
 hello world
 http: 404 Not Found
@@ -51,7 +51,7 @@ usage: ota [-v] [url|file] - the firmware for the next start, from a GET or a fi
 ota: unknown option -x
 usage: ota [-v] [url|file] - the firmware for the next start, from a GET or a file (-v: progress); alone, where it runs and updates go
 5121 bytes to read
-4096 bytes read in 0 s5121 bytes read in 0 s5121 bytes read in 0 s
+5121 bytes read in 0 s
 ota: the new firmware starts at the next reboot
 status 0
 5121
