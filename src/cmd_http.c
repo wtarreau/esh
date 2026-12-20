@@ -27,8 +27,8 @@
 struct http {
 	struct ux_http u;               /* espux's client (lib/http.c) */
 	struct esh_ctx *c;
-	int verbose;                    /* recv -v: progress dots */
-	int dots;
+	int verbose;                    /* recv -v: the bytes so far */
+	int line;                       /* their line not ended yet */
 	int wsaid;                      /* the body's writer told why it failed */
 	unsigned long t0;
 };
@@ -173,19 +173,23 @@ static int h_reply(struct http *h)
  * FAT, are much faster on SD cards than many small ones.
  */
 
-/* recv -v, after n bytes: 32 dots for the whole body from 64 kB, or one
- * per 32 kB when its length is unknown (as ebasic)
+/* recv -v, after n bytes ("received" or "read"): the count and the time,
+ * the cursor back at the start of the line so that the next count or an
+ * error overwrites it, or the line ended once over (end)
  */
-static void h_dots(struct http *h, long n)
+static void h_progress(struct http *h, long n, const char *what, int end)
 {
-	long clen = h->u.clen;
+	esh_printf(h->c, "%ld bytes %s in %lu s%c", n, what,
+	           (esh_port_ms() - h->t0 + 500) / 1000, end ? '\n' : '\r');
+	h->line = !end;
+}
 
-	while (clen < 0 ? n >= (h->dots + 1) * 32768L :
-	       clen >= 65536 && h->dots < 32 &&
-	       n >= (long)((long long)clen * (h->dots + 1) / 32)) {
-		esh_write(h->c, 1, ".", 1);
-		h->dots++;
-	}
+/* before an error: the count reached stays, on a line of its own */
+static void h_endline(struct http *h)
+{
+	if (h->line)
+		esh_write(h->c, 1, "\n", 1);
+	h->line = 0;
 }
 
 static int h_body(struct http *h, int fd, struct esh_io *f)
@@ -216,6 +220,7 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 		if (len) {
 			w = f ? f->ops->write(f, buf, len) : esh_write(h->c, fd, buf, len);
 			if (w != len) {
+				h_endline(h);
 				if (!h->wsaid)
 					esh_eprintf(h->c, "http: cannot write the body\n");
 				r = -1000;
@@ -224,13 +229,15 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 			n += len;
 			len = 0;
 			if (h->verbose)
-				h_dots(h, n);
+				h_progress(h, n, "received", 0);
 		}
 		if (r <= 0)
 			break;
 	}
 	if (buf != small)
 		esh_free(buf);
+	if (r < 0)
+		h_endline(h);
 	if (r == UX_EIO) {
 		esh_eprintf(h->c, "http: the answer is truncated\n");
 		return 1;
@@ -239,11 +246,8 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 		return 1;
 	if (r < 0)
 		return h_err(h, r, NULL);
-	if (h->verbose && h->dots)
-		esh_write(h->c, 1, "\n", 1);
 	if (h->verbose)
-		esh_printf(h->c, "%ld bytes received in %lu s\n", n,
-		          (esh_port_ms() - h->t0 + 500) / 1000);
+		h_progress(h, n, "received", 1);
 	return 0;
 }
 
@@ -484,6 +488,7 @@ static int ota_write(struct esh_io *io, const char *buf, int len)
 
 	if (!esh_port_ota_write(o->ota, buf, len, &why))
 		return len;
+	h_endline(o->h);
 	esh_eprintf(o->h->c, "ota: %s\n", why);
 	o->h->wsaid = 1;
 	return -1;
@@ -532,8 +537,10 @@ static int ota_file(struct http *h, struct ota_io *o, const char *name)
 		}
 		done += n;
 		if (h->verbose)
-			h_dots(h, done);
+			h_progress(h, done, "read", 0);
 	}
+	if (n < 0 || r)
+		h_endline(h);
 	if (n < 0) {
 		esh_eprintf(c, "ota: %s: cannot read\n", name);
 		r = 1;
@@ -541,10 +548,8 @@ static int ota_file(struct http *h, struct ota_io *o, const char *name)
 	if (buf != small)
 		esh_free(buf);
 	esh_port_fs_close(f);
-	if (h->verbose && h->dots)
-		esh_write(c, 1, "\n", 1);
 	if (h->verbose && !r)
-		esh_printf(c, "%ld bytes read in %lu s\n", done, (esh_port_ms() - h->t0 + 500) / 1000);
+		h_progress(h, done, "read", 1);
 	return r;
 }
 
