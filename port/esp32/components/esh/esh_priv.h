@@ -5,6 +5,7 @@
 void esh_fs_init(void);
 void esh_buttons_setup(void);
 int  esh_buttons_held(void);    /* the first configured button is held */
+int  esh_buttons_polling(void); /* the polls run (ESH_DEBUG_SLEEP) */
 int esh_bt_key(void);
 
 /* the console stream, NULL without console */

@@ -133,4 +133,14 @@ config ESH_CMD_WIFI
 	  For applications using Wi-Fi: "wifi connect" replaces the network
 	  joined by the application.
 
+config ESH_DEBUG_SLEEP
+	bool "power get -v: idle light sleeps counted (debug)"
+	depends on IDF_TARGET_ESP8266 && PM_ENABLE
+	select UX_DEBUG_SLEEP
+	default n
+	help
+	  "power get -v" also shows how the idle task spent its time in the
+	  "light" mode since the last -v: asleep, or why not. For measuring
+	  a board's consumption, not for production.
+
 endmenu

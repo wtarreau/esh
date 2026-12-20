@@ -750,10 +750,39 @@ static int c_cpu(struct esh_ctx *c, int argc, char **argv)
  */
 static const char *const power_names[UX_POWER_MODES] = { "on", "modem", "modem-max", "light" };
 
+#if CONFIG_ESH_DEBUG_SLEEP
+/* -v: the idle task's passes in light mode since the last -v, by what
+ * the SDK decided (ux_power_sleeps()), and whether the buttons' polls
+ * run (they keep the chip awake)
+ */
+static void power_sleeps(struct esh_ctx *c)
+{
+	static const char *const kinds[UX_SLEEP_KINDS] = {
+		"wifi-lock", "task-ready", "rtos-soon", "timer-soon",
+		"to-rtos", "to-timer", "real-sleep", "hw-reject" };
+	unsigned long n[UX_SLEEP_KINDS];
+	unsigned long long us[UX_SLEEP_KINDS];
+	int i, k = ux_power_sleeps(n, us);
+
+	esh_printf(c, "%-12s %10s %10s\n", "idle", "passes", "ms");
+	for (i = 0; i < k; i++)
+		esh_printf(c, "%-12s %10lu %10lu\n", kinds[i], n[i], (unsigned long)(us[i] / 1000));
+	esh_printf(c, "button timer %s\n", esh_buttons_polling() ? "running" : "stopped");
+}
+#endif
+
 static int power_c_get(struct esh_ctx *c, int argc, char **argv)
 {
 	int m = ux_power();
 
+#if CONFIG_ESH_DEBUG_SLEEP
+	if (argc == 2 && !strcmp(argv[1], "-v")) {
+		if (m >= 0)
+			esh_printf(c, "%s\n", power_names[m]);
+		power_sleeps(c);
+		return 0;
+	}
+#endif
 	(void)argv;
 	if (argc != 1)
 		return esh_usage(c, "power");
@@ -800,7 +829,11 @@ static int power_c_set(struct esh_ctx *c, int argc, char **argv)
 }
 
 static const struct esh_subcmd power_sub[] = {
+#if CONFIG_ESH_DEBUG_SLEEP
+	{ "get",  power_c_get,  "get [-v] - the current mode (-v: the idle sleeps since the last -v)" },
+#else
 	{ "get",  power_c_get,  "get - the current mode" },
+#endif
 	{ "list", power_c_list, "list - the modes, the most responsive first" },
 	{ "set",  power_c_set,  "set mode - on, modem, modem-max or light: until a restart" },
 };

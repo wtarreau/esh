@@ -395,3 +395,11 @@ void esh_buttons_follow(const char *pins)
 			p++;
 	}
 }
+
+#if CONFIG_ESH_DEBUG_SLEEP
+/* the polls running, keeping the chip awake ("power get -v") */
+int esh_buttons_polling(void)
+{
+	return timer && xTimerIsTimerActive(timer);
+}
+#endif

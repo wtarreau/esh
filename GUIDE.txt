@@ -1411,7 +1411,15 @@ power [get | list | set mode]   (board)
     telnet session asks every 250 ms, keeping it awake. The boards start
     with "modem", which makes a telnet session lag: "power set on" (in
     "profile" for instance) when the board is on mains. Where there is no
-    mode, nothing is shown and "set" is ignored.
+    mode, nothing is shown and "set" is ignored. An ESP8266 built with
+    "ESH_DEBUG_SLEEP" (menu "esh", for measuring a board) also has
+    "get -v": how the idle task spent its time in "light" since the last
+    -v, as passes and ms: "real-sleep" the chip asleep, "wifi-lock" kept
+    awake by the radio, "task-ready", "rtos-soon" and "timer-soon"
+    something due within 6.5 ms, "to-rtos" and "to-timer" the sleeps a
+    FreeRTOS timeout or an SDK timer ends (or which the SDK declined, near
+    6.5 ms), "hw-reject" refused by the chip; and whether the buttons'
+    polls run.
         power set modem; sleep 60; power set on
 
 printf format [args...]
