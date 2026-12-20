@@ -937,10 +937,11 @@ cp from to|dir
         cp notes notes.bak
         cp notes lib
 
-cpu freq [get | list | set mhz]   (board)
+cpu freq [get | list | set mhz|min|max]   (board)
     The processor's clock in MHz: "get" (or nothing) the current one,
     "list" those it may be set to, "set" changes it at once, until the
-    board restarts. A lower clock draws less current, a higher one runs
+    board restarts; "min" and "max" are the lowest and the highest of
+    the list, whatever the board. A lower clock draws less current, a higher one runs
     scripts faster. The ESP8266 has 80 and 160; the ESP32s those of 80,
     120, 160 and 240 their chip has, when built with CONFIG_PM_ENABLE
     (as here). Where the clock cannot change, "list" shows nothing and
@@ -949,6 +950,7 @@ cpu freq [get | list | set mhz]   (board)
         cpu freq list                # 80 160
         cpu freq set 80
         cpu freq                     # 80
+        cpu freq set min; sleep 60; cpu freq set max
 
 ctty [lcd [8|16] | serial]   (board)
     Where the text of the console goes: on the display (lcd), in the
