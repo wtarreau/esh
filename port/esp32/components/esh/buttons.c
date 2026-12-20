@@ -7,7 +7,9 @@
  * they do something else. A press counts once the button stayed down
  * 20 ms (a rattle after a release does not), a release once it stayed
  * up 50 ms; an interrupt makes a bounce between two polls count as down
- * (ux_pin_latch()):
+ * (ux_pin_latch()). The timer runs only from such an edge until every
+ * button is released and settled, so that a board waiting sleeps, and
+ * an event wakes the shells waiting for one:
  *
  *   button                         the buttons followed, held or not
  *   button add n[,n...] | del n    follows / forgets pins
@@ -23,7 +25,9 @@
  */
 #include <string.h>
 #include <stdlib.h>
+#include "esp_attr.h"
 #include "espux_rtos.h"
+#include "espux_proc.h"
 #include "espux_sys.h"
 #include "espux_hw.h"
 #include "espux_debounce.h"
@@ -51,18 +55,38 @@ static struct btn {
 static struct { int8_t pin; uint8_t ev; } queue[BTN_QUEUE];
 static int qhead, qlen;
 
-static SemaphoreHandle_t lock;  /* btns and queue */
+static SemaphoreHandle_t lock;  /* btns, queue and waiters */
 static TimerHandle_t timer;
+static volatile int edge;       /* an edge since the poll started */
+static long waiters[BTN_MAX];   /* processes in "button wait", 0: none */
+
+/* a latched edge: the polls start again (from the interrupt) */
+static void IRAM_ATTR btn_edge(void *arg)
+{
+	BaseType_t woken = pdFALSE;
+
+	(void)arg;
+	edge = 1;
+	if (timer)
+		xTimerStartFromISR(timer, &woken);
+#if UX_ESP8266
+	if (woken)
+		portYIELD_FROM_ISR();
+#else
+	portYIELD_FROM_ISR(woken);
+#endif
+}
 
 /* the timer: never blocks, a poll is skipped while a shell holds the lock */
 static void poll(TimerHandle_t t)
 {
 	unsigned long now = ux_ms();
-	int i, e, ev;
+	int i, e, ev, idle = 1, events = 0;
 
 	(void)t;
 	if (xSemaphoreTake(lock, 0) != pdTRUE)
 		return;
+	edge = 0;
 	for (i = 0; i < BTN_MAX; i++) {
 		if (btns[i].pin < 0)
 			continue;
@@ -71,8 +95,11 @@ static void poll(TimerHandle_t t)
 				ux_pin_latched(btns[i].pin) ? 0 : ux_pin_read(btns[i].pin), now);
 		ev = e == UX_DEB_RELEASE ? EV_SHORT : e == UX_DEB_LONG ? EV_LONG :
 		     e == UX_DEB_REPEAT ? EV_REPEAT : EV_NONE;
+		if (!ux_deb_idle(&btns[i].deb) || e != UX_DEB_NONE)
+			idle = 0;
 		if (ev == EV_NONE)
 			continue;
+		events = 1;
 		if (ev != EV_REPEAT)
 			btns[i].last = ev;
 		/* the oldest is dropped when full */
@@ -84,6 +111,15 @@ static void poll(TimerHandle_t t)
 		queue[(qhead + qlen) % BTN_QUEUE].ev = ev;
 		qlen++;
 	}
+	/* all settled: no poll until an edge, which may have come meanwhile */
+	if (idle) {
+		xTimerStop(timer, 0);
+		if (edge)
+			xTimerStart(timer, 0);
+	}
+	for (i = 0; events && i < BTN_MAX; i++)
+		if (waiters[i])
+			ux_proc_wake(waiters[i]);
 	xSemaphoreGive(lock);
 }
 
@@ -209,8 +245,9 @@ static int b_del(struct esh_ctx *c, int argc, char **argv)
 
 static int b_wait(struct esh_ctx *c, int argc, char **argv)
 {
-	int pins[BTN_MAX], n, i, k, pin = -1, ev = EV_NONE;
+	int pins[BTN_MAX], n, i, k, w, r, pin = -1, ev = EV_NONE;
 	unsigned long t0 = ux_ms();
+	long left;
 	esh_int ms = -1;
 
 	if (argc < 2 || argc > 3)
@@ -224,6 +261,13 @@ static int b_wait(struct esh_ctx *c, int argc, char **argv)
 			esh_eprintf(c, "button: %d is not followed (\"button add %d\")\n", pins[i], pins[i]);
 			return 1;
 		}
+	/* woken by the events: up to BTN_MAX waiters at once, more wait
+	 * for their time or a signal
+	 */
+	for (w = 0; w < BTN_MAX && waiters[w]; w++)
+		;
+	if (w < BTN_MAX)
+		waiters[w] = ux_proc_self();
 	xSemaphoreGive(lock);
 	for (;;) {
 		xSemaphoreTake(lock, portMAX_DELAY);
@@ -243,16 +287,31 @@ static int b_wait(struct esh_ctx *c, int argc, char **argv)
 		}
 		xSemaphoreGive(lock);
 		if (ev != EV_NONE) {
-			esh_setvar_int(c, "PIN", pin);
-			esh_setvar(c, "EVENT", ev_names[ev]);
-			return 0;
+			r = 0;
+			break;
 		}
-		if (esh_break(c))
-			return 130;
-		if (ms >= 0 && (long)(ux_ms() - t0) >= ms)
-			return 1;
-		ux_sleep_ms(BTN_POLL);
+		if (esh_break(c)) {
+			r = 130;
+			break;
+		}
+		left = ms < 0 ? 60000 : ms - (long)(ux_ms() - t0);
+		if (left <= 0) {
+			r = 1;
+			break;
+		}
+		/* an event, a key or a signal ends the wait */
+		esh_wait(c, left);
 	}
+	if (w < BTN_MAX) {
+		xSemaphoreTake(lock, portMAX_DELAY);
+		waiters[w] = 0;
+		xSemaphoreGive(lock);
+	}
+	if (!r) {
+		esh_setvar_int(c, "PIN", pin);
+		esh_setvar(c, "EVENT", ev_names[ev]);
+	}
+	return r;
 }
 
 /* button n: the last press since asked */
@@ -315,6 +374,7 @@ void esh_buttons_setup(void)
 		btns[i].pin = -1;
 	lock = xSemaphoreCreateMutex();
 	timer = xTimerCreate("esh-btn", period ? period : 1, pdTRUE, NULL, poll);
+	ux_pin_latch_notify(btn_edge, NULL);
 }
 
 /* pins: those followed from now on ("12,13"), NULL or "" for none */
