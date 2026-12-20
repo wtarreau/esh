@@ -11,6 +11,7 @@ application/x-www-form-urlencoded 10 t=21.5%20C
 status 0
 text/plain 10 piped body
 5000
+100000 bytes to receive
 ................................
 100000 bytes received in 0 s
 100000
@@ -47,8 +48,17 @@ http: the answer is truncated
 http: 404 Not Found
 status 1
 5121
-usage: ota [-v] [url] - the firmware for the next start, from a GET (-v: progress); alone, where it runs and updates go
+usage: ota [-v] [url|file] - the firmware for the next start, from a GET or a file (-v: progress); alone, where it runs and updates go
 ota: unknown option -x
-usage: ota [-v] [url] - the firmware for the next start, from a GET (-v: progress); alone, where it runs and updates go
+usage: ota [-v] [url|file] - the firmware for the next start, from a GET or a file (-v: progress); alone, where it runs and updates go
+5121 bytes to read
+5121 bytes read in 0 s
+ota: the new firmware starts at the next reboot
+status 0
+5121
+5121 bytes to receive
+ota: too short for a firmware image
+ota: nosuch: cannot open
+status 1
 bye
 [exit 0]

@@ -201,6 +201,9 @@ static int h_body(struct http *h, int fd, struct esh_io *f)
 		buf = small;
 		size = sizeof(small);
 	}
+	/* what is to come, when the server said */
+	if (h->verbose && h->u.clen >= 0)
+		esh_printf(h->c, "%ld bytes to receive\n", h->u.clen);
 	for (;;) {
 		if (len < size) {
 			r = ux_http_read(&h->u, buf + len, size - len);
@@ -488,10 +491,67 @@ static int ota_write(struct esh_io *io, const char *buf, int len)
 
 static const struct esh_io_ops ota_ops = { NULL, ota_write, NULL, NULL };
 
-/* ota [-v] url: the firmware which the next start runs, from a GET as
- * "http recv" does; without url, where the firmware runs and updates go.
- * Nothing changes for the next start unless the whole image came and
- * passed the port's checks.
+/* the image from the file name (an SD card's...) into o, as from the
+ * network: 0, else 1 (told), 130 on ^C
+ */
+static int ota_file(struct http *h, struct ota_io *o, const char *name)
+{
+	struct esh_ctx *c = h->c;
+	char path[ESH_PATH_MAX], small[256], *buf;
+	const char *why = "cannot write the firmware";
+	int size = 4096, n, r = 0;
+	long done = 0;
+	void *f;
+
+	if (!esh_path(c, name, path, sizeof(path)) || esh_port_fs_stat(path, &h->u.clen) ||
+	    !(f = esh_port_fs_open(path, "r"))) {
+		esh_eprintf(c, "ota: %s: cannot open\n", name);
+		return 1;
+	}
+	o->ota = esh_port_ota_begin(h->u.clen, &why);
+	if (!o->ota) {
+		esh_port_fs_close(f);
+		esh_eprintf(c, "ota: %s\n", why);
+		return 1;
+	}
+	buf = esh_malloc_xfer(size);
+	if (!buf) {
+		buf = small;
+		size = sizeof(small);
+	}
+	if (h->verbose)
+		esh_printf(c, "%ld bytes to read\n", h->u.clen);
+	while ((n = esh_port_fs_read(f, buf, size)) > 0) {
+		if (esh_break(c)) {
+			r = 130;
+			break;
+		}
+		if (ota_write(&o->io, buf, n) != n) {
+			r = 1;
+			break;
+		}
+		done += n;
+		if (h->verbose)
+			h_dots(h, done);
+	}
+	if (n < 0) {
+		esh_eprintf(c, "ota: %s: cannot read\n", name);
+		r = 1;
+	}
+	if (buf != small)
+		esh_free(buf);
+	esh_port_fs_close(f);
+	if (h->verbose && h->dots)
+		esh_write(c, 1, "\n", 1);
+	if (h->verbose && !r)
+		esh_printf(c, "%ld bytes read in %lu s\n", done, (esh_port_ms() - h->t0 + 500) / 1000);
+	return r;
+}
+
+/* ota [-v] url|file: the firmware which the next start runs, from a GET
+ * as "http recv" does, or from a file (no "://" in it); without either,
+ * where the firmware runs and updates go. Nothing changes for the next
+ * start unless the whole image came and passed the port's checks.
  */
 static int c_ota(struct esh_ctx *c, int argc, char **argv)
 {
@@ -520,13 +580,19 @@ static int c_ota(struct esh_ctx *c, int argc, char **argv)
 		return !!r;
 	}
 	h.t0 = esh_port_ms();
+	memset(&o, 0, sizeof(o));
+	o.io.ops = &ota_ops;
+	o.h = &h;
+	if (!strstr(argv[1], "://")) {
+		r = ota_file(&h, &o, argv[1]);
+		if (!o.ota)
+			return r;
+		goto end;
+	}
 	if ((r = h_request(&h, "GET", argv[1], NULL, -1, NULL, 0)) || (r = h_reply(&h))) {
 		h_close(&h);
 		return r;
 	}
-	memset(&o, 0, sizeof(o));
-	o.io.ops = &ota_ops;
-	o.h = &h;
 	o.ota = esh_port_ota_begin(h.u.clen, &why);
 	if (!o.ota) {
 		h_close(&h);
@@ -535,6 +601,7 @@ static int c_ota(struct esh_ctx *c, int argc, char **argv)
 	}
 	r = h_body(&h, -1, &o.io);
 	h_close(&h);
+end:
 	e = esh_port_ota_end(o.ota, !r, &why);
 	if (r)
 		return r;
@@ -547,8 +614,8 @@ static int c_ota(struct esh_ctx *c, int argc, char **argv)
 }
 
 ESH_CMD_TABLE(esh_ota_cmds,
-	{ "ota", c_ota, "ota [-v] [url] - the firmware for the next start, from a GET "
-	                "(-v: progress); alone, where it runs and updates go" },
+	{ "ota", c_ota, "ota [-v] [url|file] - the firmware for the next start, from a GET "
+	                "or a file (-v: progress); alone, where it runs and updates go" },
 );
 #endif
 

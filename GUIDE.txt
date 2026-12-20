@@ -1143,9 +1143,9 @@ http send url file
     form (post) or raw bytes (put) unless -t gives another type, and
     print the answer. -H adds a header (up to 4). "recv" saves the body
     into a file, by default (or in a directory ending with '/') named
-    after the last part of the URL, -v showing the progress with dots
-    (32 for the whole file from 64 kB, else one per 32 kB) then the size
-    and the time; "send" sends a file with PUT. $HTTPSTS
+    after the last part of the URL, -v telling the size first when the
+    server gives it, the progress with dots (32 for the whole file from
+    64 kB, else one per 32 kB) then the size and the time; "send" sends a file with PUT. $HTTPSTS
     receives the status; the command fails (status 1) when it is not
     2xx, when the server cannot be reached, or after 10 seconds without
     an answer, also to connect (a host behind a firewall which drops
@@ -1312,9 +1312,11 @@ ntp [server | sync | off]   (board)
         ntp 192.168.1.1
         every 24h ntp sync
 
-ota [-v] [url]   (board)
+ota [-v] [url|file]   (board)
     Installs a new firmware from a web server, as "http recv" gets a
-    file (-v: the progress): the image goes to the second application
+    file, or from a file (anything without "://", e.g. on the SD card).
+    -v tells its size when known, then the progress. The image goes to
+    the second application
     slot of the flash while the current firmware keeps running, and
     becomes the one the next start ("reboot") runs only once it came
     whole and its checksum and hash match. Before anything is written,
@@ -1331,6 +1333,7 @@ ota [-v] [url]   (board)
     only, which "ota" says (the ports' READMEs give the partitions).
         ota
         ota -v http://192.168.1.10:8000/esh.bin && reboot
+        ota /sd/esh.bin && reboot
 
 peek addr   (board)
     Prints the byte at an address, in decimal.
