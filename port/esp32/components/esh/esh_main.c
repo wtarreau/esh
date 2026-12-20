@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "espux_proc.h"
 #include "espux_rtos.h"
 #include "espux_sys.h"
 #include "espux_net.h"
@@ -262,6 +263,11 @@ static void console_task(void *arg)
 	struct esh_ctx *c;
 	int again = 1, skip = 0;
 
+	/* init, process 1 for good: its shells come and go, "kill -HUP 1"
+	 * always reaches the one running
+	 */
+	ux_proc_attach_init("console");
+	ux_proc_set_stack(cfg.stack);
 	/* as iot-core did: a button held at startup to get a shell without
 	 * the scripts which would take the board over
 	 */

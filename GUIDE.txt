@@ -78,9 +78,9 @@ stopped, or restarted with "kill -HUP".
 
     $ ps
          ID PARENT  NAME                    STACK       RUNNING
-          0      -  console                 5.3k/10.0k  exec autorun
+          1      -  console                 6.3k/10.0k  alarm
     *     2      -  telnet 192.168.1.20:5123 2.1k/10.0k ps
-    $ kill 0
+    $ kill 1
 
 The password travels in clear text, like everything on telnet: anybody
 who can watch the network can read it, then open a shell on the board,
@@ -171,9 +171,10 @@ root of the file system, both optional, set it up:
 Whenever the console's shell ends ("exit", or what "exec" ran stopping,
 by ^C or "kill" from telnet too), a new one starts, sourcing "profile"
 again but not running "autorun": nothing a stopped program loaded
-stays, and the prompt comes back. "kill -HUP" of the console's shell
-from telnet replaces it by a new one which runs "autorun" again, as at
-power on: an updated program restarts in place, with no extra memory.
+stays, and the prompt comes back. "kill -HUP 1" from telnet (the
+console's shell is always process 1, like init) replaces it by a new
+one which runs "autorun" again, as at power on: an updated program
+restarts in place, with no extra memory.
 Telnet sessions run neither file.
 
 Each session (the console, each telnet client) has its own variables,
@@ -620,7 +621,7 @@ of RAM, mind the stack each one takes: "kill -HUP" of the console's
 shell restarts "autorun" in the console's own task instead.
 
     alarm &                  # the program "alarm", in the background
-    ps                       # 3  1  bg  2.0k/10.0k  alarm ...
+    ps                       # 3  2  bg  2.0k/10.0k  alarm ...
     kill 3                   # stops it, and what it runs
 
 "return" ends a script early. The whole script is checked for syntax
@@ -1218,8 +1219,8 @@ kill [-HUP|-INT|-TERM|-KILL|-n] id...
     from telnet. On Unix the signals act as they always do. -0 sends
     nothing and only tells whether the process exists. Status 1 if one
     does not exist (or may not be reached), 2 for a wrong argument.
-        kill 0                       # the console's script, from telnet
-        kill -HUP 0                  # the console runs autorun again
+        kill 1                       # the console's script, from telnet
+        kill -HUP 1                  # the console runs autorun again
         kill -0 $id || echo "it ended"
 
 kv get ns key [var] | set ns key value... | del ns [key] | list ns
@@ -1352,8 +1353,9 @@ ps
     much of its stack it ever used of its size, and the first line of
     what each runs, "-" at its prompt; '*' marks this one. On a board,
     the shells (console, telnet and the client's address, jobs for "at"
-    and "every", bg for "&") and "httpd -b", ids following their start,
-    never reused: the system's own tasks are no one's to stop. On Linux,
+    and "every", bg for "&") and "httpd -b": the console's is always 1,
+    like init on Unix, the others numbered from 2 as they start, never
+    reused; the system's own tasks are no one's to stop. On Linux,
     all the processes which have a command line (not the kernel's
     threads), their stack not watched ("-").
         ps
