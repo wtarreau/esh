@@ -1386,6 +1386,20 @@ poke addr value   (board)
     board.
         poke 0x3ffb0000 0x55
 
+power [get | list | set mode]   (board)
+    The power mode, for the Wi-Fi radio: "on" keeps it always on (the
+    fastest answers, the most current: about 70 mA on the ESP8266),
+    "modem" lets it sleep between the access point's beacons (the
+    connection stays, answers take a few ms to 100 ms more, a few tens
+    of mA less), "modem-max" over several beacons (some hundreds of ms
+    more). "get" (or nothing) shows the current one, "list" those of the
+    board, "set" changes it at once, also for Wi-Fi started later, until
+    the board restarts. The ESP8266 starts with "on", the ESP32s with
+    "modem". With "cpu freq set", around a "sleep" in a script, it saves
+    the most while waiting. Where there is no mode, nothing is shown and
+    "set" is ignored.
+        power set modem-max; sleep 60; power set on
+
 printf format [args...]
     Formatted output. The format is reused while arguments remain.
     Conversions: %d %i (integer), %u (unsigned), %x %X (hexadecimal), %o

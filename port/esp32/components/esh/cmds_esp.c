@@ -737,6 +737,74 @@ static int c_cpu(struct esh_ctx *c, int argc, char **argv)
 	return esh_subcmd(c, argc, argv);
 }
 
+/* power [get | list | set mode]: the power mode, by name, in the order
+ * of UX_POWER_*. Where there is none, "get" says nothing, "list" shows
+ * nothing and "set" changes nothing.
+ */
+static const char *const power_names[UX_POWER_MODES] = { "on", "modem", "modem-max" };
+
+static int power_c_get(struct esh_ctx *c, int argc, char **argv)
+{
+	int m = ux_power();
+
+	(void)argv;
+	if (argc != 1)
+		return esh_usage(c, "power");
+	if (m >= 0)
+		esh_printf(c, "%s\n", power_names[m]);
+	return 0;
+}
+
+static int power_c_list(struct esh_ctx *c, int argc, char **argv)
+{
+	unsigned b = ux_power_modes();
+	int i, n = 0;
+
+	(void)argv;
+	if (argc != 1)
+		return esh_usage(c, "power");
+	for (i = 0; i < UX_POWER_MODES; i++)
+		if (b & (1U << i))
+			esh_printf(c, "%s%s", n++ ? " " : "", power_names[i]);
+	if (n)
+		esh_write(c, 1, "\n", 1);
+	return 0;
+}
+
+static int power_c_set(struct esh_ctx *c, int argc, char **argv)
+{
+	int i;
+
+	if (argc != 2)
+		return esh_usage(c, "power");
+	for (i = 0; i < UX_POWER_MODES && strcmp(argv[1], power_names[i]); i++)
+		;
+	switch (i < UX_POWER_MODES ? ux_power_set(i) : ux_power_modes() ? UX_EINVAL : UX_ENOTSUP) {
+	case UX_OK:
+	case UX_ENOTSUP:
+		return 0;
+	case UX_EINVAL:
+		esh_eprintf(c, "power: no mode \"%s\" here (\"power list\")\n", argv[1]);
+		return 1;
+	default:
+		esh_eprintf(c, "power: Wi-Fi refused \"%s\"\n", argv[1]);
+		return 1;
+	}
+}
+
+static const struct esh_subcmd power_sub[] = {
+	{ "get",  power_c_get,  "get - the current mode" },
+	{ "list", power_c_list, "list - the modes, the most responsive first" },
+	{ "set",  power_c_set,  "set mode - on, modem or modem-max: until a restart" },
+};
+
+static int c_power(struct esh_ctx *c, int argc, char **argv)
+{
+	if (argc == 1)
+		return power_c_get(c, argc, argv);
+	return esh_subcmd(c, argc, argv);
+}
+
 /* bootreason: why the board started, also in $BOOTREASON */
 static int c_bootreason(struct esh_ctx *c, int argc, char **argv)
 {
@@ -770,6 +838,8 @@ ESH_CMD_TABLE(esh_esp_cmds,
 	{ "ws2812", c_ws2812, "ws2812 pin color... - WS2812 LEDs, each color RRGGBB in hex, N*RRGGBB for N" },
 	{ "deepsleep", c_deepsleep, "deepsleep seconds [pin level] - sleeps until the time is over or the pin is at level" },
 	{ "cpu", c_cpu, "cpu freq [get | list | set mhz] - the processor's clock", ESH_SUB(cpu_sub) },
+	{ "power", c_power, "power [get | list | set mode] - the power mode: on, modem, modem-max",
+	  ESH_SUB(power_sub) },
 	{ "bootreason", c_bootreason, "bootreason - poweron, reset, software, panic, watchdog, brownout, timer, pin" },
 );
 
