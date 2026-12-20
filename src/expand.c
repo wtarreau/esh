@@ -234,6 +234,35 @@ static void x_subst(struct esh_ctx *c, const char *p, const char *e, struct fiel
 	esh_free(s);
 }
 
+/* p on '`': the command up to the next one, run as "$(..)" once "\`",
+ * "\\" and "\$" lost their backslash (and "\"" in double quotes):
+ * past it
+ */
+static const char *x_bquote(struct esh_ctx *c, const char *p, const char *e,
+                            struct fields *f, int mode, int quoted)
+{
+	const char *q = esh_scan_bquote(p, e), *s;
+	char *t, *d;
+
+	if (!q)
+		q = e + 1;
+	t = esh_malloc(q - p);
+	if (!t) {
+		esh_eprintf(c, "out of memory\n");
+		c->err = ESH_EFATAL;
+		return q - 1;
+	}
+	for (d = t, s = p + 1; s < q - 1; s++) {
+		if (*s == '\\' && s + 1 < q - 1 &&
+		    (s[1] == '`' || s[1] == '\\' || s[1] == '$' || (quoted && s[1] == '"')))
+			s++;
+		*d++ = *s;
+	}
+	x_subst(c, t, d, f, mode, quoted);
+	esh_free(t);
+	return q < e ? q : e;
+}
+
 static void x_strip(struct esh_ctx *c, struct fields *f, const char *v, const char *pat,
                     int suffix, int longest, int mode, int quoted)
 {
@@ -488,6 +517,10 @@ static const char *x_dq(struct esh_ctx *c, const char *p, const char *e, struct 
 			p = x_dollar(c, p, e, f, mode, 1);
 			continue;
 		}
+		if (*p == '`') {
+			p = x_bquote(c, p, e, f, mode, 1);
+			continue;
+		}
 		addlit(f, *p++, mode);
 	}
 	if (open)
@@ -512,6 +545,8 @@ void esh_expand(struct esh_ctx *c, const char *p, const char *e, int mode, struc
 				p += 2;
 			} else if (*p == '$')
 				p = x_dollar(c, p, e, f, mode, 1);
+			else if (*p == '`')
+				p = x_bquote(c, p, e, f, mode, 1);
 			else
 				esh_sb_addc(&f->b, *p++);
 			continue;
@@ -538,6 +573,9 @@ void esh_expand(struct esh_ctx *c, const char *p, const char *e, int mode, struc
 			continue;
 		case '$':
 			p = x_dollar(c, p, e, f, mode, 0);
+			continue;
+		case '`':
+			p = x_bquote(c, p, e, f, mode, 0);
 			continue;
 		}
 		if (mode == X_FIELDS)

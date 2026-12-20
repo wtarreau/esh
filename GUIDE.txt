@@ -432,6 +432,8 @@ Boards may set others, such as $IP ("ip") or $WIFI_IP ("wifi status").
   ${x:off}         $x from character off (0 is the first)
   ${x:off:len}     len characters from off
   $(command)       the output of the command, final newlines removed
+  `command`        the same, the old way: \`, \\ and \$ inside lose
+                   their backslash, and it nests only escaped (\`)
   $((expr))        the value of an arithmetic expression
 
     file=data.csv
@@ -758,8 +760,7 @@ esh follows the Bourne shell where it can. The main differences:
   - "&" runs a command in a shell of its own, without "$!", "wait",
     "jobs", "fg" nor "bg": "ps" and "kill" instead. "$$" is the shell's
     process id, as "ps" shows it.
-  - Missing: "eval", "export", traps, "set -e", backquotes
-    (use "$(...)"), arrays, "<<<".
+  - Missing: "eval", "export", traps, "set -e", arrays, "<<<".
   - Extra builtins: "readline", "eof", "seek", "tell", "inkey", "tcp",
     "udp", "edit", "size", "hexdump"... and the commands of each board.
   - The prompts $PS1 and $PS2 are shown as they are, without expansion.

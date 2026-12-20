@@ -1,0 +1,20 @@
+# `cmd`: run as "$(cmd)" once \` \\ \$ lost their backslash (and \" in
+# double quotes); the output matches bash's
+x=`echo hello`; echo "[$x]"
+echo `echo a  b` "`echo c  d`"
+echo `echo one; echo two`
+n=`echo 3`; echo $((n + `echo 4`))
+echo "in quotes: `echo \"q\"`"
+echo `echo \`echo nested\``
+y=val; echo `echo \$y` `echo $y`
+echo `printf 'x\\\\y'`
+v=`echo "a)b"`; echo "$v"
+cat <<EOF
+here: `echo doc`
+EOF
+echo `echo trailing
+
+`end
+f() { echo "f: `echo $1`"; }; f arg
+echo $(echo `echo mixed`)
+echo done

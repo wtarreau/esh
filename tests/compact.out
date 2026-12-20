@@ -19,8 +19,7 @@ m
 n
 o p
 3 q
-`echo r
-s`
+r s
 t
 a b 3 c d e
 ; x & y | z

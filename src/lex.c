@@ -13,6 +13,20 @@ const char *esh_scan_squote(const char *p, const char *e)
 	return NULL;
 }
 
+/* p on '`': past the next one not escaped, NULL if there is none (they
+ * do not nest unescaped: "$(..)" does)
+ */
+const char *esh_scan_bquote(const char *p, const char *e)
+{
+	for (p++; p < e; p++) {
+		if (*p == '\\')
+			p++;
+		else if (*p == '`')
+			return p + 1;
+	}
+	return NULL;
+}
+
 /* the scanners below recurse on nested quotes and substitutions: the depth
  * is bounded so that hostile input cannot exhaust a small stack.
  */
@@ -29,6 +43,12 @@ static const char *dquote_d(const char *p, const char *e, int d)
 		}
 		if (*p == '$') {
 			p = dollar_d(p, e, d + 1);
+			if (!p)
+				return NULL;
+			continue;
+		}
+		if (*p == '`') {
+			p = esh_scan_bquote(p, e);
 			if (!p)
 				return NULL;
 			continue;
@@ -55,6 +75,9 @@ static const char *parens_d(const char *p, const char *e, int d)
 			break;
 		case '"':
 			p = dquote_d(p, e, d + 1);
+			break;
+		case '`':
+			p = esh_scan_bquote(p, e);
 			break;
 		case '(':
 			depth++;
@@ -337,6 +360,8 @@ void esh_lex_next(struct esh_ctx *c, struct tok *t)
 				q = esh_scan_squote(p, e);
 			else if (*p == '"')
 				q = esh_scan_dquote(p, e);
+			else if (*p == '`')
+				q = esh_scan_bquote(p, e);
 			else if (*p == '$') {
 				q = esh_scan_dollar(p, e);
 #if ESH_COMPACT

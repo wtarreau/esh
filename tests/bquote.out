@@ -1,0 +1,15 @@
+[hello]
+a b c d
+one two
+7
+in quotes: q
+nested
+val val
+x\y
+a)b
+here: doc
+trailingend
+f: arg
+mixed
+done
+[exit 0]

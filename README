@@ -106,6 +106,7 @@ Bourne shell subset
   - expansions "$x", "${x}", "${x:-w}", "${x-w}", "${x:=w}", "${x:+w}",
     "${x:?msg}", "${#x}", "${x#p}", "${x##p}", "${x%p}", "${x%%p}",
     "${x:off}", "${x:off:len}", "$?", "$(cmd)", "$((expr))"
+  - backquotes: "`cmd`" provides the same command substitution as "$(cmd)"
   - field splitting on "$IFS" (all IFS characters act like white space)
   - pathname globbing: an unquoted "*", "?" or "[...]" in a word gives
     the matching file names in name order ("*.esh", "logs/a?.txt"; the
@@ -314,7 +315,7 @@ Differences from the Bourne shell
     context, so "cat f | while read l; do n+=1; done" keeps "n" afterwards.
     Only "exit"/"return"/"break" are confined to "$(...)".
   - Pipeline stages run one after the other through a memory buffer.
-  - No "eval", backquotes, arrays, "export".
+  - No "eval", arrays, "export".
   - Each command of a script is syntax-checked before it runs: a syntax
     error ends the script there, but what came before has run. Fatal errors
     (bad "${..}", arithmetic errors in "$((..))", runaway recursion) abort the

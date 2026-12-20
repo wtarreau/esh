@@ -247,6 +247,7 @@ void esh_vars_free(struct esh_ctx *c);
 void esh_lex_next(struct esh_ctx *c, struct tok *t);
 void esh_lex_peek(struct esh_ctx *c, struct tok *t);
 const char *esh_scan_squote(const char *p, const char *e);
+const char *esh_scan_bquote(const char *p, const char *e);
 const char *esh_scan_dquote(const char *p, const char *e);
 const char *esh_scan_dollar(const char *p, const char *e);
 const char *esh_scan_parens(const char *p, const char *e);
