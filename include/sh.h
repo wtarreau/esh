@@ -140,6 +140,11 @@ int  esh_getc(struct esh_ctx *c, int fd, int timeout_ms);
 /* console line editor: returns length, -1 on EOF, -2 on ^C */
 int  esh_readline(struct esh_ctx *c, const char *prompt, char *buf, int size, const char *init);
 int  esh_break(struct esh_ctx *c);                       /* non-zero once ^C was hit */
+/* waits up to ms for a key or a signal (where the console can be woken,
+ * else 50 ms at most), then esh_break() looks at once: a command which
+ * waits loops on both, as sleep does
+ */
+void esh_wait(struct esh_ctx *c, unsigned long ms);
 void esh_hexdump(struct esh_ctx *c, unsigned long addr, const void *buf, int len);
 int  esh_fd_is_console(struct esh_ctx *c, int fd);
 

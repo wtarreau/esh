@@ -55,6 +55,8 @@ Consoles are "struct esh_stream" objects:
     	void *priv;
     	/* optional, for stty and file transfers */
     	int  (*ctl)(struct esh_stream *s, int op, long *val);
+    	/* optional: waits for a byte (not read) or a wake */
+    	int  (*wait)(struct esh_stream *s, int timeout_ms);
     };
 
 "ctl()" is optional: it lets "stty" read and change the line speed
@@ -70,6 +72,17 @@ editor then wraps a long command on the next rows instead of one row.
 
 "getch()" must support "timeout_ms == 0" (poll). The shell uses it every 50
 ms while commands run, to detect "^C".
+
+"wait()" is optional: it waits up to timeout_ms (< 0: no limit) for a
+byte, left for getch(), or until the shell's process is woken by a
+signal (espux's ux_proc_wake(): a "kill"), then returns 1 if a byte is
+there, 0 otherwise; getch() then also returns ESH_TIMEOUT at once when
+woken. With it, a shell waiting (at the prompt, in "sleep" or "button
+wait") sleeps until something comes, instead of looking for ^C and
+signals every 50 ms (250 at the prompt): what a board on batteries
+needs. The ESP firmware gives it for the UART console (its driver's
+event queue, where a signal posts a fake event) and the background
+shells (the task's notification); telnet sessions keep asking.
 
 A minimal task for an RTOS (ESP8266_RTOS_SDK or ESP-IDF) looks like:
 
@@ -247,6 +260,9 @@ Useful helpers (all in "sh.h"):
     "esh_eprintf()" (stderr), "esh_hexdump()"
   - input: "esh_getc(c, 0, timeout)" reads standard input (console, file,
     pipe or here-doc)
+  - "esh_wait(c, ms)": a command which waits calls it in a loop with
+    esh_break(), as "sleep" does: it returns on a key or a signal where
+    the console can be woken, after 50 ms at most elsewhere
   - "esh_break(c)": call it in long loops and stop when it returns non-zero
     ("^C")
   - files: "esh_file_open(c, name, mode)" opens a file named relative to

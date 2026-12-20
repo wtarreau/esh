@@ -293,8 +293,10 @@ static int le_dumb(struct esh_ctx *c, char *buf, int size)
 	int len = 0, ch;
 
 	for (;;) {
-		/* a "kill -HUP" seen within 250 ms, ending the shell */
-		ch = esh_con_getc(c, 250);
+		/* a "kill -HUP" ending the shell: it wakes a console which
+		 * can be, others are asked every 250 ms
+		 */
+		ch = esh_con_getc(c, c->con->wait ? -1 : 250);
 		if (ch == ESH_TIMEOUT) {
 			if (esh_signalled(c) && c->hup)
 				return -1;
@@ -359,10 +361,11 @@ int esh_readline(struct esh_ctx *c, const char *prompt, char *buf, int size, con
 		esh_con_write(c, l.prompt, strlen(l.prompt));
 	}
 	for (;;) {
-		/* a "kill" seen within 250 ms: a hang up ends the shell,
-		 * another signal is a ^C
+		/* a "kill": a hang up ends the shell, another signal is a
+		 * ^C. It wakes a console which can be, others are asked
+		 * every 250 ms.
 		 */
-		ch = esh_con_getc(c, 250);
+		ch = esh_con_getc(c, c->con->wait ? -1 : 250);
 		if (ch == ESH_TIMEOUT) {
 			if (!esh_signalled(c))
 				continue;

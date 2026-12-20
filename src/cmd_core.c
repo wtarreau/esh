@@ -639,7 +639,7 @@ static int c_inkey(struct esh_ctx *c, int argc, char **argv)
 
 static int c_sleep(struct esh_ctx *c, int argc, char **argv)
 {
-	unsigned long ms = 0, chunk;
+	unsigned long ms = 0, t0, el;
 	const char *p;
 	int frac = 100;
 
@@ -655,10 +655,10 @@ static int c_sleep(struct esh_ctx *c, int argc, char **argv)
 		esh_eprintf(c, "sleep: bad duration\n");
 		return 2;
 	}
-	while (ms) {
-		chunk = ms > 50 ? 50 : ms;
-		esh_port_sleep_ms(chunk);
-		ms -= chunk;
+	/* woken by a key or a signal only, where the console can be */
+	t0 = esh_port_ms();
+	while ((el = esh_port_ms() - t0) < ms) {
+		esh_wait(c, ms - el);
 		if (esh_break(c))
 			return 130;
 	}

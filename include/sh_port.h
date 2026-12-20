@@ -51,6 +51,13 @@ struct esh_stream {
 	 * success, <0 if unsupported or invalid.
 	 */
 	int  (*ctl)(struct esh_stream *s, int op, long *val);
+	/* optional (may be NULL): waits up to timeout_ms (< 0: no limit) for
+	 * a byte, left to read, or until the shell's process is woken (a
+	 * signal: ux_proc_wake()), as a blocked call ends on Linux. 1 when a
+	 * byte is there, 0 otherwise. Without it, a shell waiting (sleep,
+	 * button wait, the prompt) looks every 50 ms for ^C and signals.
+	 */
+	int  (*wait)(struct esh_stream *s, int timeout_ms);
 };
 
 /* time */

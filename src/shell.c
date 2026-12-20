@@ -208,7 +208,7 @@ static int bg_write(struct esh_stream *s, const void *buf, int len)
 	return len;
 }
 
-static struct esh_stream bg_stream = { bg_getch, bg_write, NULL, 0, NULL, NULL };
+static struct esh_stream bg_stream = { bg_getch, bg_write, NULL, 0, NULL, NULL, NULL };
 
 /* the processes of "&" running, ids + 1 (0: a free slot, -1: one
  * starting), under esh_port_lock(): ESH_MAX_BG at once
@@ -417,6 +417,18 @@ int esh_hungup(struct esh_ctx *c) { return c->hup; }
 int esh_status(struct esh_ctx *c) { return c->status; }
 
 /* polls the console for ^C at most every 50ms; other keys are kept */
+void esh_wait(struct esh_ctx *c, unsigned long ms)
+{
+	struct esh_stream *s = c->con;
+
+	if (s->wait)
+		s->wait(s, ms > 0x40000000UL ? 0x40000000 : (int)ms);
+	else
+		esh_port_sleep_ms(ms > 50 ? 50 : ms);
+	/* what woke it is looked at now */
+	c->last_poll = esh_port_ms() - 50;
+}
+
 int esh_break(struct esh_ctx *c)
 {
 	unsigned long now;
