@@ -1,5 +1,5 @@
 CC       ?= cc
-CFLAGS   ?= -O2 -g -Wall -Wextra
+CFLAGS   ?= -Os -g -Wall -Wextra
 CPPFLAGS += -Iinclude
 # "ota" writes to the file named by $ESH_OTA_SLOT (port/unix/port_unix.c)
 CPPFLAGS += -DESH_OTA=1
