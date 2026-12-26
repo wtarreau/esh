@@ -18,7 +18,7 @@ if(IDF_TARGET STREQUAL "esp8266")
 	idf_component_register(SRCS ${srcs}
 		INCLUDE_DIRS "include" "../../../../include"
 		REQUIRES esp8266 nvs_flash lwip tcpip_adapter pthread espux)
-	# the sizes suggested for the ESP8266 in PORTING.txt
+	# the sizes suggested for the ESP8266 in doc/PORTING.txt
 	target_compile_definitions(${COMPONENT_LIB} PUBLIC
 		ESH_LINE_MAX=128 ESH_HIST_SIZE=512 ESH_MAX_DEPTH=8 ESH_MAX_NEST=16
 		ESH_CAPTURE_MAX=2048 ESH_SCRIPT_MAX=8192 ESH_MAX_FD=6 ESH_MAX_BG=2 ESH_DISP=${disp} ESH_OTA=1

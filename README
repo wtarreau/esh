@@ -350,10 +350,11 @@ Layout
                     expected *.out, pty_edit.py,
                     qemu_esp32.py (the same scripts on
                     the ESP32 port in QEMU)
+    doc/            design notes, user guide, porting and ESP setup
 
-GUIDE.txt is the user guide: how to use the shell and its language on a
-board, with a reference of every command. See PORTING.txt to bring esh to a
-new system or add commands, and HOWTO-ESP.txt to install the SDKs, build and
+doc/GUIDE.txt is the user guide: how to use the shell and its language on a
+board, with a reference of every command. See doc/PORTING.txt to bring esh to a
+new system or add commands, and doc/HOWTO-ESP.txt to install the SDKs, build and
 flash the ESP32 and ESP8266 ports (port/esp32/README, port/esp8266/README
 and port/wio/README describe them).
 

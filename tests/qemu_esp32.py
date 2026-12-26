@@ -5,7 +5,7 @@ Each script is typed into a file on the emulated serial console of a
 freshly booted board with an empty file system, then run with arguments
 "a1" and "b 2" like tests/run.sh does, and what the board prints is
 compared with the script's .out file, the reference from the Unix port.
-The build must use the "QEMU Ethernet" option (see HOWTO-ESP.txt); the
+The build must use the "QEMU Ethernet" option (see doc/HOWTO-ESP.txt); the
 network is then reachable with telnet on localhost:2323.
 
     . $IDF_PATH/export.sh

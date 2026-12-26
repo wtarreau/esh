@@ -88,7 +88,7 @@ port/esp32/wifi.local (ignored by git), added at the end of the list:
     CONFIG_ESH_WIFI_SSID="MyNetwork"
     CONFIG_ESH_WIFI_PASSWORD="secret"
 
-See port/esp32/README ("Board presets") for the details.
+See ../port/esp32/README ("Board presets") for the details.
 
 Board notes:
 
@@ -97,7 +97,7 @@ Board notes:
       If flashing does not start, hold BOOT (or IO0) while it connects.
       With its preset, the ODROID-GO's SD card is "/sd" in the shell.
       To keep its launcher, do not flash: pack esh as a .fw file for the
-      card instead, see port/esp32/README ("ODROID-GO launcher").
+      card instead, see ../port/esp32/README ("ODROID-GO launcher").
 
   ESP32-CAM
       There is no USB port. Use a 3.3V USB-serial adapter:
@@ -254,8 +254,8 @@ mode by itself. At each reset the boot ROM prints a line of garbage at
     heap                            free memory
     reboot
 
-See port/esp32/README and port/esp8266/README for the details of each
-port, and README for the language.
+See ../port/esp32/README and ../port/esp8266/README for the details of each
+port, and ../README for the language.
 
 
 5. Troubleshooting

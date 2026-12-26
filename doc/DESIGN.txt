@@ -3,7 +3,7 @@
 
 This document records the principles, trade-offs and internal mechanisms
 of esh, so that it can be extended later without having to rediscover
-them. README describes the language for users, PORTING.txt the port
+them. ../README describes the language for users, PORTING.txt the port
 interface and how to add commands. This file explains *why* things are
 the way they are.
 

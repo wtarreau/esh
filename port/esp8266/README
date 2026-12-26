@@ -3,7 +3,7 @@ esh for the ESP8266 (ESP8266_RTOS_SDK)
 
 This project builds the sources of ../esp32 with ESP8266_RTOS_SDK v3.4,
 for ESP8266 boards with 4 MB of flash such as the Wemos D1 mini. See
-../../HOWTO-ESP.txt for the installation of the SDK, which needs its own
+../../doc/HOWTO-ESP.txt for the installation of the SDK, which needs its own
 tools and must not be used in a terminal where ESP-IDF was set up.
 
     . ~/espressif/esp8266/env.sh     # the SDK's environment
@@ -52,7 +52,7 @@ The first boot formats the file system, which takes a few seconds
 before the banner.
 
 Updates: partitions.csv holds two application slots of 960 kB, ota_0
-at 0x10000 and ota_1 at 0x110000, for "ota" (see GUIDE.txt), which
+at 0x10000 and ota_1 at 0x110000, for "ota" (see ../../doc/GUIDE.txt), which
 installs a new build/esh.bin from a web server while the current one
 runs, the files and settings staying:
 
@@ -86,8 +86,8 @@ Everything described in ../esp32/README applies, except:
   - one telnet session at once by default (2 at most), each shell task
     having 10 kB of stack, 6 kB of which for nesting; the password is
     printed at startup like on ESP32
-  - the shell has the smaller limits suggested in PORTING.txt: lines of
-    128 characters, 8 nested calls, "source" or "$(..)" (the stack
+  - the shell has the smaller limits suggested in ../../doc/PORTING.txt:
+    lines of 128 characters, 8 nested calls, "source" or "$(..)" (the stack
     check stops them earlier if needed; "profile" takes one while it
     runs, "autorun" none), 2 kB
     captured by "$(..)" and pipes, 8 kB scripts (taken from the heap
