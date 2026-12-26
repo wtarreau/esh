@@ -62,7 +62,7 @@ Then, for QEMU:
 
 2.3. Building and flashing
 
-    cd esp32shell/port/esp32
+    cd esh/port/esp32
     idf.py set-target esp32             # or esp32c3, esp32s3... (once;
                                         # it resets the configuration)
     idf.py menuconfig                   # optional: menu "esh"
@@ -136,7 +136,7 @@ in its own build directory, so that switching between them does not
 reset the configuration:
 
     . ~/espressif/esp32/esp-idf/export.sh
-    cd esp32shell/port/esp32
+    cd esh/port/esp32
     echo CONFIG_ESH_QEMU_ETH=y > /tmp/qemu.defaults
     idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig \
         -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;/tmp/qemu.defaults" \
@@ -230,7 +230,7 @@ serves the other.)
 
 3.3. Building and flashing
 
-    cd esp32shell/port/esp8266
+    cd esh/port/esp8266
     idf.py menuconfig                   # optional: menu "esh"
     idf.py build
     idf.py -p /dev/ttyUSB0 flash monitor

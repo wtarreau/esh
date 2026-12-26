@@ -12,7 +12,7 @@ This port needs ESP-IDF 5.x (tested with 5.4). From this directory:
     idf.py build flash monitor
 
 It also needs espux, the hardware and system layer shared with ebasic,
-in a repository next to esp32shell's (../espux from its top directory),
+in a repository next to esh's (../espux from its top directory),
 or elsewhere given with "idf.py -DESPUX_PATH=dir build". It has the
 drivers: the console, the display and its font, the SD card, the flash's
 file system, the RAM disk, the SPI bus, the GPIO, ADC, PWM, I2C and the
@@ -454,7 +454,7 @@ in its own tasks while the application goes on:
     }
 
   - The project adds the component with
-    "set(EXTRA_COMPONENT_DIRS path/to/esp32shell/port/esp32/components)"
+    "set(EXTRA_COMPONENT_DIRS path/to/esh/port/esp32/components)"
     and "REQUIRES esh" in its main component.
   - esh initializes nothing but the IP stack (which its sockets need, and
     which can be started more than once) and the console driver, unless

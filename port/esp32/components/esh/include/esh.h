@@ -6,7 +6,7 @@
  * The component registers and starts nothing by itself: the application
  * calls esh_init(), registers the command groups it wants, and starts the
  * services it wants (the shell on the console, telnet, the Bluetooth
- * keyboard, buttons). The firmware of esp32shell (main/main.c) does all
+ * keyboard, buttons). The firmware of esh (main/main.c) does all
  * of them; esh_start() does the same from an esh_config:
  *
  *     void app_main(void)
